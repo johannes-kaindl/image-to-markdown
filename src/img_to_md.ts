@@ -7,6 +7,7 @@ import type { ImgItem } from "./img_to_md_state";
 import { diffLines, type DiffLine } from "./vendor/kit/diff";
 import { DEFAULT_FM_MAP, type FrontmatterMap } from "./frontmatter_map";
 import { errorMessage } from "./vendor/kit/error-message";
+import { escapeRegExp } from "./vendor/kit/regexp-escape";
 
 export const IMAGE_EXTS = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "heif"];
 export const SUPPORTED_EXTS = ["png", "jpg", "jpeg", "webp", "gif"];
@@ -131,7 +132,7 @@ export function rewriteTranscript(
   map: FrontmatterMap = DEFAULT_FM_MAP,
 ): string {
   const esc = (s: string) => s.replace(/"/g, '\\"');
-  const kEsc = (k: string) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");   // Key defensiv escapen (Regex-Metazeichen)
+  const kEsc = escapeRegExp;   // Key defensiv escapen (Regex-Metazeichen), code-kit regexp-escape
   const fm = locateFrontmatter(old);
   // Fallback nur theoretisch — Override wirkt ausschließlich auf unsere Transkript-Notizen, die immer Frontmatter haben.
   let frontmatter = fm !== null ? fm.raw : `${map.authorTranscribed}: "${esc(o.model)}"`;

@@ -1,4 +1,4 @@
-import { Plugin, WorkspaceLeaf, Notice, Editor, Menu, getLanguage, Platform } from "obsidian";
+import { Plugin, WorkspaceLeaf, Notice, Editor, Menu, getLanguage, Platform, type TFile } from "obsidian";
 import { migrateVisionModel, defaultSettings, ImageToMarkdownSettings, ImageToMarkdownSettingTab, migrateEndpoints, fmMapFromSettings } from "./settings";
 import { mergeSettings } from "./vendor/kit/settings";
 import { setHttp } from "./vision_client";
@@ -36,6 +36,9 @@ import type { DescribeProviderApi, DescribeProviderError } from "./vendor/kit/de
 import { createDescribeProviderApi, type DescribeRawOut } from "./describe_provider";
 import { createOcrProviderApi, shortcutResultToOcr } from "./ocr_provider";
 import { createNote } from "./vendor/kit-obsidian/create-note";
+import { openNote } from "./vendor/kit-obsidian/open-note";
+import { resolveLinkTarget } from "./vendor/kit-obsidian/resolve-link";
+import { openSidebarView } from "./vendor/kit-obsidian/sidebar-view";
 import { vaultDirname } from "./vendor/kit/vault-path";
 import { errorMessage } from "./vendor/kit/error-message";
 
@@ -68,7 +71,7 @@ export default class ImageToMarkdownPlugin extends Plugin {
 
   private openPath = (p: string): void => {
     const f = this.app.vault.getFileByPath(p);
-    if (f !== null) void this.app.workspace.getLeaf(false).openFile(f);
+    if (f !== null) void openNote(this.app, f);
   };
 
   onunload(): void {
@@ -351,7 +354,7 @@ export default class ImageToMarkdownPlugin extends Plugin {
         if (!r.ok) throw new Error(r.message);
         return r.path;
       },
-      resolveImage: (link, src) => { const f = this.app.metadataCache.getFirstLinkpathDest(link, src); return f ? { path: f.path, ext: f.extension } : null; },
+      resolveImage: (link, src) => { const f = this.linkedFile(link, src); return f ? { path: f.path, ext: f.extension } : null; },
       readImageDataUrl: async (p, ext) => binaryToDataUrl(await this.app.vault.adapter.readBinary(p), ext),
       // Ohne Stream (Befehl „Transcribe active note“, Kontextmenü): die Fristen bleiben die der Volltext-Antwort.
       transcribe: (dataUrl) => this.callLlm(this.imageMessages(dataUrl, resolvePromptText(this.settings.promptPreset, this.settings.visionPrompt)), { stream: false }),
@@ -368,7 +371,7 @@ export default class ImageToMarkdownPlugin extends Plugin {
         const cache = f !== null ? this.app.metadataCache.getFileCache(f) : null;
         return (cache?.frontmatterLinks ?? []).map(fl => ({ key: fl.key, link: fl.link }));
       },
-      resolveLink: (link, fromPath) => this.app.metadataCache.getFirstLinkpathDest(link, fromPath)?.path ?? null,
+      resolveLink: (link, fromPath) => this.linkedFile(link, fromPath)?.path ?? null,
       frontmatterValue: (notePath, key) => {
         const f = this.app.vault.getFileByPath(notePath);
         if (f === null) return null;
@@ -403,7 +406,7 @@ export default class ImageToMarkdownPlugin extends Plugin {
         const items: ImgItem[] = [];
         for (const e of findImageEmbeds(content)) {
           if (seen.has(e.link)) continue; seen.add(e.link);
-          const resolved = this.app.metadataCache.getFirstLinkpathDest(e.link, sourcePath);
+          const resolved = this.linkedFile(e.link, sourcePath);
           const existingTranscriptPath = resolved ? (findExistingTranscript(lookup, resolved.path, this.fmMap()) ?? undefined) : undefined;
           const existingDescriptionPath = resolved ? (findExistingDescription(lookup, resolved.path, this.fmMap()) ?? undefined) : undefined;
           if (e.kind === "pdf") {
@@ -424,7 +427,7 @@ export default class ImageToMarkdownPlugin extends Plugin {
         let filePath: string; let ext: string;
         if (item.selfSource) { filePath = sourcePath; ext = item.ext; }
         else {
-          const resolved = this.app.metadataCache.getFirstLinkpathDest(item.link, sourcePath);
+          const resolved = this.linkedFile(item.link, sourcePath);
           if (!resolved) throw new Error(t("core.imageNotFound", item.link));
           filePath = resolved.path; ext = resolved.extension;
         }
@@ -480,7 +483,7 @@ export default class ImageToMarkdownPlugin extends Plugin {
         let filePath: string; let ext: string;
         if (item.selfSource) { filePath = sourcePath; ext = item.ext; }
         else {
-          const resolved = this.app.metadataCache.getFirstLinkpathDest(item.link, sourcePath);
+          const resolved = this.linkedFile(item.link, sourcePath);
           if (!resolved) throw new Error(t("core.imageNotFound", item.link));
           filePath = resolved.path; ext = resolved.extension;
         }
@@ -547,18 +550,15 @@ export default class ImageToMarkdownPlugin extends Plugin {
   }
 
   async activateImgMdView() {
-    const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE_IMGMD);
-    if (existing.length) { await this.app.workspace.revealLeaf(existing[0]); return; }
-    const leaf = this.app.workspace.getRightLeaf(false);
-    if (!leaf) return;
-    await leaf.setViewState({ type: VIEW_TYPE_IMGMD, active: true });
-    // revealLeaf auch hier — nicht nur im Zweig darueber. setViewState ERZEUGT das Blatt,
-    // klappt aber den rechten Split nicht auf: ist er zu (der Normalzustand eines frischen
-    // Vaults), entsteht die View mit 0x0 px und der erste Klick aufs Ribbon-Icon tut
-    // sichtbar nichts. Erst der zweite nahm den Zweig oben und oeffnete sie. Gemessen am
-    // 2026-08-30 im GUI-Smoke (Pruefpunkt A2) — 498 Unit-Tests sehen das nicht, weil es
-    // keine Aussage ueber Zustand ist, sondern ueber Sichtbarkeit.
-    await this.app.workspace.revealLeaf(leaf);
+    // Kit `openSidebarView`: vorhandenes Blatt aufdecken, sonst rechts anlegen und aufdecken (revealLeaf auch am neuen Blatt, sonst
+    // entsteht die View im zugeklappten Split mit 0x0 px; gemessen 2026-08-30 im GUI-Smoke, Prüfpunkt A2).
+    await openSidebarView(this.app.workspace, VIEW_TYPE_IMGMD);
+  }
+
+  /** Datei zu einem Link oder Embed-Ziel, wie Obsidian beim Klick auflöst (Kit `resolveLinkTarget`); `null`, wenn keine passt. */
+  private linkedFile(link: string, sourcePath: string): TFile | null {
+    const r = resolveLinkTarget(this.app, link, sourcePath);
+    return r.ok ? r.file : null;
   }
 
   async saveSettings() { await this.saveData(this.settings); }

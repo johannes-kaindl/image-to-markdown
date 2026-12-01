@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.111.0, src/obsidian/model-bar.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.115.0, src/obsidian/model-bar.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Modellzeile (UI-STANDARD § 8, neu in 0.67.0): eine Zeile, in der man sieht, welches Modell eine Aufgabe benutzt, und es wechselt — Dropdown mit den Modellen
  * des aktiven Endpunkts (seit 0.87.0 aller Endpunkte, gruppiert), „Endpunkte verwalten …“, Neu-laden-Knopf und optional die Denk-Steuerung. Läuft eigenständig in jeder Seitenleiste und im
@@ -9,6 +9,20 @@
  * Reihenfolge `[Modell][Warnzeichen][Denkstufe][Neu laden]`, **ohne sichtbare Beschriftung** (`label` steht im `aria-label`, `showLabel` holt sie zurück) und **einzeilig**:
  * die Wurzel ist ein Container (`container-type: inline-size`), die Elemente liegen in einer inneren Flex-Zeile ohne Umbruch. Bei Enge schrumpft zuerst die Denkstufe auf ihr Zeichen
  * (Container unter 340 px, seit 0.77.1), danach kürzt nur der Modellname. Die Denk-Steuerung ist in der Zeile immer das Dropdown mit den Stufen des Modells (`inModelBar`).
+ *
+ * ## Hinweiszeile: der Grund einer Warnung ist ohne Überfahren lesbar (seit Welle 39)
+ *
+ * Solange gewarnt wird (Endpunkt antwortet nicht `hintUnreachable`, antwortet ohne Liste `hintNoList`, verwaiste Wahl `orphaned`), steht der Grund **als Text unter der Zeile** (`okit-model-bar-hint`,
+ * ein Kind der Wurzel, nicht der inneren Flex-Zeile; bricht um). Form des Status-Indikators (`buildStatus`/`paintStatus`, `okit-status is-warning`, Zeichen `alert-triangle` in `--text-warning`, Text in `--text-muted`),
+ * wie die Qualitätszeile des Auftrags-Fensters (`prompt-panel.ts`, `okit-prompt-panel-quality`); die Regeln stehen in `MODEL_BAR_CSS` selbst, ein Träger braucht `STATUS_INDICATOR_CSS` dafür nicht. Ohne Warnung ist die Zeile
+ * `is-hidden` (keine leere Zeile, die Modellzeile ist so hoch wie vorher). **Screenreader:** die Hinweiszeile ist Live-Region (`role="status"`) und trägt den Text genau einmal; das Zeichen in der Zeile ist `aria-hidden`
+ * und behält sein `aria-label` nur, weil Obsidian daraus den Tooltip beim Überfahren zeichnet (aria-hidden blendet es für Screenreader aus, den Tooltip nicht). Gleicher Text wird beim Neuzeichnen nicht neu geschrieben
+ * (die Live-Region sagte ihn sonst bei jedem `update()` wieder an). **Warum sichtbar statt Tooltip:** am Telefon gibt es kein Überfahren, und Johannes sah in koda-agent beim Überfahren keinen Hinweis
+ * (Task „Modellzeile — das Warnzeichen erklärt sich nicht“, 2026-12-01). **Gemessen** im Pilot `model-bar-hinweis` (Obsidian 1.15.1): der Tooltip am Zeichen erscheint dort nach 1,6 s über `aria-label`
+ * (Treffer `elementFromPoint` ist das Zeichen, `pointer-events: auto`, das `svg` `none`), beim ersten Überfahren eines Laufs einmal erst im zweiten Versuch; warum er in koda-agent ausblieb, ist nicht gemessen.
+ * Die Hinweiszeile ist in 30 von 30 Lagen sichtbar und unverdeckt (Seitenleiste 260 und 520 px, mobil 390 und 320 px, Chat-Fenster), Kontrast 6,19 bis 10,02 : 1.
+ * **Dauerzustand:** „keine Liste“ hält für einen Endpunkt, der nie eine liefert (llm-endpoint-manager `apple-shortcuts`, `listModels` liefert `[]`; ebenso ein OpenAI-kompatibler Server, dessen `/v1/models` scheitert);
+ * die Hinweiszeile kostet dann dauerhaft eine bis zwei Zeilen (Chat-Fenster mobil 390 px: Zeile 44 → 90 px).
  *
  * ## Rangfolge bei Enge: Name vor Wort (Entscheidung Johannes, 2026-11-15)
  *
@@ -51,7 +65,7 @@
  *   Ein gewähltes, nicht gelistetes Modell bleibt gewählt, markiert „(gespeichert)“.
  * - **Laden:** der aktive Endpunkt zuerst (`llm.models()`, wie bisher), danach die übrigen parallel im Hintergrund (`llm.modelsOf(id)`); jede Gruppe zeichnet, sobald ihre Liste da ist, ein hängender Host hält nur seine Gruppe auf „lädt …“. Neu laden holt alle mit `force`.
  *   `onRefreshed` meldet weiter einmal je Laden das Ergebnis des aktiven Endpunkts.
- * - **Verwaiste Wahl** (der festgelegte Endpunkt ist abgeschaltet, gelöscht oder ohne Schlüssel): die Zeile zeigt „Automatisch“ mit Warnzeichen und dem Grund im Tooltip; die gespeicherte Wahl bleibt unangetastet. Eine **Alt-Wahl** `{ model }` ohne Endpunkt steht in der Gruppe des automatischen Endpunkts
+ * - **Verwaiste Wahl** (der festgelegte Endpunkt ist abgeschaltet, gelöscht oder ohne Schlüssel): die Zeile zeigt „Automatisch“ mit Warnzeichen und dem Grund in der Hinweiszeile (seit Welle 39) und im Tooltip; die gespeicherte Wahl bleibt unangetastet. Eine **Alt-Wahl** `{ model }` ohne Endpunkt steht in der Gruppe des automatischen Endpunkts
  *   („gilt für den automatischen Endpunkt“) und wird nie still umgeschrieben; jede neue Wahl bindet den Endpunkt.
  * - **Der geschlossene Zustand** zeigt nur den Modellnamen (bei „Standard“ „Standard (<Modell>)“); Endpunkt und voller Name stehen im Tooltip („<Modell> — <Endpunkt>“).
  * - **Kein Nachzeichnen in die offene Liste:** trifft etwas ein, während das Dropdown Fokus hat, zeichnet die Zeile erst bei `blur` oder bei `pointerdown` (nach einer Wahl behält das Dropdown den Fokus). Die Wahl des Nutzers und `update()` zeichnen sofort.
@@ -85,6 +99,7 @@ import { errorMessage } from "../kit/error-message";
 import type { ApiErrorCode, EndpointChoice, ModelBarEndpoint } from "../kit/endpoint-source";
 import { findEndpointManager, onEndpointManagerChanged, openEndpointManagerSettings } from "./endpoint-source";
 import { resolveModelBarStrings, type ModelBarStringsOverride } from "./model-bar-strings";
+import { buildStatus, paintStatus } from "./status-indicator";
 import { buildThinkingControl, type ThinkingControlOptions } from "./thinking-control";
 
 /** Ein wählbarer Endpunkt in der Modellzeile (seit 0.87.0). Der Typ liegt seit Welle 35 in `pure/endpoint-source` (damit `llm-connection` die Modellzeile nicht mehr mitzieht); hier unter demselben Namen weitergereicht. */
@@ -184,8 +199,9 @@ export function buildModelBar(opts: ModelBarOptions): ModelBar {
   if (opts.showLabel === true && opts.label !== undefined) rowEl.createSpan({ cls: "okit-model-bar-label", text: opts.label });
   const select = rowEl.createEl("select", { cls: "dropdown okit-model-bar-select" });
   select.setAttribute("aria-label", opts.label !== undefined ? st.modelFor(opts.label) : st.model);
-  // Das Zeichen für „Endpunkt antwortet nicht“ / „keine Liste“: Form und Text, nicht nur Farbe (CORE-META-20); der Hinweis steht auch am Dropdown.
-  const warnEl = rowEl.createSpan({ cls: "okit-model-bar-warn is-hidden", attr: { role: "img" } });
+  // Das Zeichen für „Endpunkt antwortet nicht“ / „keine Liste“ / verwaiste Wahl markiert die Zeile; den Grund trägt seit Welle 39 die sichtbare Hinweiszeile darunter (`hintLine`).
+  // Für Screenreader ist das Zeichen verborgen (`aria-hidden`), damit der Grund genau einmal angesagt wird; sein `aria-label` bleibt, weil Obsidian daraus den Tooltip beim Überfahren zeichnet.
+  const warnEl = rowEl.createSpan({ cls: "okit-model-bar-warn is-hidden", attr: { "aria-hidden": "true" } });
   setIcon(warnEl, "alert-triangle");
   /** Das Modell, dessen Stufen die Denk-Steuerung anbietet: das gesendete, sonst der Auswahlname. `sentModel` und `model` der Quelle gehören zusammen; hat die Wahl der Zeile sie überholt
    *  (`setModel` läuft noch, oder ein Adapter wählt anderswo), gilt `modelInUse()`. „Automatisch“ (leer) heißt: das Standard-Modell des Endpunkts. */
@@ -198,6 +214,22 @@ export function buildModelBar(opts: ModelBarOptions): ModelBar {
   const thinkCtl = opts.thinking ? buildThinkingControl({ model: modelForLevels, ...opts.thinking, containerEl: rowEl, inModelBar: true }) : null;
   const refreshBtn = rowEl.createEl("button", { cls: "clickable-icon okit-model-bar-refresh", attr: { type: "button", "aria-label": st.refresh } });
   setIcon(refreshBtn, "refresh-cw");
+  // Die Hinweiszeile (seit Welle 39): der Grund der Warnung als Text unter der Zeile, ohne Überfahren und am Telefon lesbar. Form des Status-Indikators (`okit-status is-warning`, wie die Qualitätszeile
+  // des Auftrags-Fensters), als Live-Region (`role="status"`); ohne Warnung `is-hidden` (keine leere Zeile).
+  const hintLine = buildStatus(root, "okit-model-bar-hint is-hidden", { idleIcon: null });
+  hintLine.statusEl.setAttribute("role", "status");
+  /** Zeichen und Hinweiszeile für einen Hinweis (leer: keiner). Gleicher Text wird nicht neu geschrieben, sonst sagte die Live-Region ihn bei jedem Neuzeichnen wieder an. */
+  const paintHint = (hint: string): void => {
+    warnEl.toggleClass("is-hidden", hint === "");
+    hintLine.statusEl.toggleClass("is-hidden", hint === "");
+    if (hint === "") {
+      warnEl.removeAttribute("aria-label");
+      if (hintLine.labelEl.textContent !== "") paintStatus(hintLine, "idle", "");
+      return;
+    }
+    warnEl.setAttribute("aria-label", hint);
+    if (hintLine.labelEl.textContent !== hint) paintStatus(hintLine, "warning", hint);
+  };
   const statusEl = root.createSpan({ cls: "okit-model-bar-status", attr: { role: "status", "aria-live": "polite" } });
 
   let list: ModelListResult | null = null;
@@ -213,6 +245,9 @@ export function buildModelBar(opts: ModelBarOptions): ModelBar {
   const report = (error: unknown): void => { try { opts.onError?.(error); } catch { /* ein Fehler des Konsumenten stört die Zeile nicht */ } };
   const message = errorMessage;
   const endpointsNow = (): ModelBarEndpoint[] => { try { return llm.endpoints(); } catch (e) { report(e); return []; } };
+  /** Name eines verwaisten Endpunkts für den Hinweis: `llm.endpoints()` nennt nur eingeschaltete (ein abgeschalteter fehlt dort), der Manager kennt auch ihn (`get(id)`). Ohne Manager oder ohne Eintrag
+   *  (gelöscht) bleibt die Kennung, sonst stünde in der sichtbaren Hinweiszeile eine UUID (Welle 39, gemessen im Pilot `model-bar-hinweis`: „d is switched off“ statt des Namens). */
+  const orphanLabel = (id: string): string => { try { const label = findEndpointManager(opts.app)?.get(id)?.label; return label !== undefined && label !== "" ? label : id; } catch { return id; } };
 
   /** Der Aktionseintrag: Funktion → sie; `undefined` → Manager-Tab, wenn ein Manager da ist (jedes Zeichnen frisch gelesen); sonst keiner. */
   const otherEndpoint = (): (() => void) | null => {
@@ -251,8 +286,7 @@ export function buildModelBar(opts: ModelBarOptions): ModelBar {
     const shown = entries(current).find((e) => e.value === current)?.label ?? "";
     const tip = hint !== "" ? hint : shown;
     if (tip !== "") select.setAttribute("title", tip); else select.removeAttribute("title");
-    warnEl.toggleClass("is-hidden", hint === "");
-    if (hint !== "") { warnEl.setAttribute("aria-label", hint); warnEl.setAttribute("title", hint); } else { warnEl.removeAttribute("aria-label"); warnEl.removeAttribute("title"); }
+    paintHint(hint);
     applyDisabled();
   };
 
@@ -304,7 +338,7 @@ export function buildModelBar(opts: ModelBarOptions): ModelBar {
     const hintEp = selEp ?? autoEp;
     const result = hintEp ? lists.get(hintEp.id) : undefined;
     const hint = orphan && choice.endpointId !== undefined
-      ? st.orphaned(reason ?? "not-found", labelOf(eps.find((e) => e.id === choice.endpointId), choice.endpointId))
+      ? st.orphaned(reason ?? "not-found", labelOf(eps.find((e) => e.id === choice.endpointId), orphanLabel(choice.endpointId)))
       : result === undefined ? "" : !result.reachable ? st.hintUnreachable : result.models.length === 0 ? st.hintNoList : "";
     let tip = hint;
     if (tip === "") {
@@ -315,8 +349,7 @@ export function buildModelBar(opts: ModelBarOptions): ModelBar {
       } else tip = autoLabel;
     }
     select.setAttribute("title", tip);
-    warnEl.toggleClass("is-hidden", hint === "");
-    if (hint !== "") { warnEl.setAttribute("aria-label", hint); warnEl.setAttribute("title", hint); } else { warnEl.removeAttribute("aria-label"); warnEl.removeAttribute("title"); }
+    paintHint(hint);
     applyDisabled();
   };
 
@@ -479,6 +512,8 @@ export function buildModelBar(opts: ModelBarOptions): ModelBar {
  *  Flex-Reihe auf null), die Elemente liegen in der inneren Zeile `okit-model-bar-row` (eine Container-Abfrage stylt nie den Container selbst). Rangfolge bei Enge (seit 0.76.0, Schwelle 340 px seit 0.77.1; gemessen mit dem Pilot `model-bar-breite`: bei 296 px Containerbreite zeigt das offene Dropdown von `google/gemma-4-e4b` 9 von 18 Zeichen, gefaltet 17; ab 340 px zeigt es 11, `qwen3.8-27b` ganz): unter 340 px
  *  Containerbreite schrumpft die Denkstufe auf ihr Zeichen (der Eintrag beginnt mit ihm, das geschlossene Dropdown wird beschnitten; Liste und Name tragen den vollen Namen, `thinkingLevelGlyph`), das Symbol davor bleibt (mit `.okit-model-bar` und `select` davor: die Regel muss `.okit-thinking-control select` aus `THINKING_CONTROL_CSS` schlagen, die Reihenfolge der kopierten Konstanten ist egal), danach kürzt nur der Modellname (Mindestbreite 6 em, Auslassung); Warnzeichen und Neu laden behalten ihre Breite.
  *  Erst unter dem Soll-Bereich bricht die Zeile um, als Netz, damit nie ein Bedienelement überläuft. Die Bereichssyntax trifft auch gebrochene Breiten (259,5 px).
+ *  Die Hinweiszeile (seit Welle 39) steht unter der inneren Zeile, mit zwei Klassen (`.okit-model-bar .okit-model-bar-hint`), damit sie `.okit-status` aus `STATUS_INDICATOR_CSS` schlägt, egal in welcher Reihenfolge der Träger die Konstanten kopiert;
+ *  das Zeichen bekommt eine Zeilenhöhe (`1.4em`), damit es bei umbrochenem Text neben der ersten Zeile steht.
  *  Die Ansage ist für Augen unsichtbar, aber nicht `display: none` (ein Screenreader läse sie sonst nicht). Der Ladezustand dreht das Symbol; `prefers-reduced-motion`
  *  hält es an. Herkunft der Maße: vault-rag `styles.css` (`vault-rag-chat-model-row`), lingotuner (`lt-model`, `lt-model-refresh`). */
 export const MODEL_BAR_CSS = `
@@ -490,6 +525,11 @@ export const MODEL_BAR_CSS = `
 .okit-model-bar-warn { flex: 0 0 auto; display: inline-flex; color: var(--text-warning); }
 .okit-model-bar-warn.is-hidden { display: none; }
 .okit-model-bar-warn svg { width: var(--icon-xs); height: var(--icon-xs); }
+.okit-model-bar .okit-model-bar-hint { display: flex; align-items: flex-start; gap: var(--size-2-2); margin-top: var(--size-2-2); font-size: var(--font-ui-small); line-height: 1.4; color: var(--text-muted); }
+.okit-model-bar .okit-model-bar-hint.is-hidden { display: none; }
+.okit-model-bar .okit-model-bar-hint .okit-status-icon { flex: 0 0 auto; display: inline-flex; align-items: center; height: 1.4em; color: var(--text-warning); }
+.okit-model-bar .okit-model-bar-hint .okit-status-icon svg { width: var(--icon-xs); height: var(--icon-xs); }
+.okit-model-bar .okit-model-bar-hint .okit-status-label { min-width: 0; overflow-wrap: anywhere; }
 .okit-model-bar-refresh { flex: 0 0 auto; }
 /* Tippfläche auf Mobil (44 px, das Symbol bleibt klein): gemessen 30 × 26 ohne diese Regel. */
 .is-mobile button.clickable-icon.okit-model-bar-refresh { min-width: calc(var(--size-4-10) + var(--size-4-1)); min-height: calc(var(--size-4-10) + var(--size-4-1)); display: inline-flex; align-items: center; justify-content: center; }

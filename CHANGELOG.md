@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Fixed
+- Two transcript or description notes created at the same moment under the same name no longer silently overwrite each other: the note path is now reserved while it is being written (obsidian-kit 0.115.0).
+
+### Changed
+- The model row explains its warning sign in a visible line below the row instead of only in a tooltip, so the reason is readable on a phone too.
+
 ## [0.36.0] — 2026-11-25
 
 ### Changed

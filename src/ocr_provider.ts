@@ -1,5 +1,6 @@
 import { OCR_PROVIDER_API_VERSION, type OcrOptions, type OcrProviderApi, type OcrProviderError, type OcrProviderErrorCode } from "./vendor/kit/ocr-provider";
 import type { ShortcutResult } from "./vendor/kit-obsidian/shortcuts-bridge";
+import { isAbortError, raceAbort } from "./vendor/kit/race-abort";
 
 /** Anbieter-API v1 (Spec Baustein 4/D) — dünner Adapter über `deps.extractText`, Muster
  *  `lingotuner/src/core/api.ts` (Anbieter-Muster der REGISTRY): der Vertrag selbst kommt aus
@@ -19,23 +20,13 @@ export function createOcrProviderApi(deps: OcrProviderDeps): OcrProviderApi {
     async extractText(vaultPath, opts) {
       const signal = opts?.signal;
       if (signal?.aborted) return ABORTED;
-      const call = deps.extractText(vaultPath, signal ? { signal } : undefined);
-      if (!signal) return call;
-      let onAbort: (() => void) | undefined;
-      const gone = new Promise<OcrProviderError>((resolve) => {
-        onAbort = () => resolve(ABORTED);
-        signal.addEventListener("abort", onAbort, { once: true });
-      });
+      if (!signal) return deps.extractText(vaultPath, undefined);
+      // code-kit `raceAbort`: Abbruch gewinnt auch den Gleichstand, ein später Fehler des Backends bleibt behandelt; hier als Fehlerwert `aborted`.
       try {
-        const out = await Promise.race([call, gone]);
-        return signal.aborted ? ABORTED : out;
+        return await raceAbort(() => deps.extractText(vaultPath, { signal }), signal);
       } catch (e) {
-        if (signal.aborted || (e instanceof Error && e.name === "AbortError")) return ABORTED;
+        if (signal.aborted || isAbortError(e)) return ABORTED;
         throw e;
-      } finally {
-        if (onAbort) signal.removeEventListener("abort", onAbort);
-        // Verlor der Wettlauf, darf ein spät abgelehnter Backend-Aufruf nicht unbehandelt bleiben.
-        call.catch(() => undefined);
       }
     },
   };

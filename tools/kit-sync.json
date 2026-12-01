@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.111.0"
+      "ref": "0.115.0"
     },
     "code-kit": {
-      "ref": "0.91.1"
+      "ref": "0.96.0"
     }
   },
   "targets": [
@@ -20,7 +20,8 @@
         "override-guard",
         "frontmatter",
         "filename-sanitizer-source",
-        "vault-path"
+        "vault-path",
+        "link-target"
       ],
       "rewrite": [
         [
@@ -69,7 +70,9 @@
         "rel-path",
         "folder-scope",
         "fold-case",
-        "i18n"
+        "i18n",
+        "regexp-escape",
+        "race-abort"
       ]
     },
     {
@@ -134,7 +137,12 @@
         "status-indicator",
         "thinking-control",
         "create-note",
-        "safe-file-name"
+        "safe-file-name",
+        "path-reservation",
+        "plugin-settings",
+        "open-note",
+        "resolve-link",
+        "sidebar-view"
       ],
       "rewrite": [
         [

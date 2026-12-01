@@ -1,5 +1,6 @@
 import { FrontmatterMap } from "./frontmatter_map";
 import { locateFrontmatter } from "./vendor/kit/frontmatter";
+import { escapeRegExp } from "./vendor/kit/regexp-escape";
 
 export type MappingChange = { field: keyof FrontmatterMap; from: string; to: string };
 
@@ -16,9 +17,7 @@ function fmBlock(content: string): string | null {
   return span !== null ? span.raw : null;
 }
 
-function kEsc(key: string): string {
-  return key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
+const kEsc = escapeRegExp;
 
 function hasKey(block: string, key: string): boolean {
   return new RegExp(`^${kEsc(key)}:`, "m").test(block);
