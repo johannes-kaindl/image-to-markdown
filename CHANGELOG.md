@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+## [0.37.0] — 2026-12-01
+
 ### Fixed
 - Two transcript or description notes created at the same moment under the same name no longer silently overwrite each other: the note path is now reserved while it is being written (obsidian-kit 0.115.0).
 
