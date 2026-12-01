@@ -2,10 +2,7 @@
 
 > [🇬🇧 English](https://github.com/johannes-kaindl/image-to-markdown/blob/main/README.md) · 🇩🇪 Deutsch
 
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/image-to-markdown/blob/main/LICENSE)
-[![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/image-to-markdown/blob/main/LICENSE-DOCS)
-[![Release](https://img.shields.io/github/v/release/johannes-kaindl/image-to-markdown?label=release)](https://github.com/johannes-kaindl/image-to-markdown/releases)
-![Platform](https://img.shields.io/badge/platform-Obsidian%201.11.4%2B%20·%20desktop%20%26%20mobile-7c3aed)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/image-to-markdown/blob/main/LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/image-to-markdown/blob/main/LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/image-to-markdown?label=release)](https://github.com/johannes-kaindl/image-to-markdown/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.11.4%2B%20·%20desktop%20%26%20mobile-7c3aed)
 
 **Transkribiert Bilder und PDFs einer Notiz per lokalem Vision-LLM nach Markdown — komplett offline, nicht-destruktiv, live in die Sidebar gestreamt.**
 
@@ -48,8 +45,7 @@
 
 **Nachbessern per Feedback** — das Transkript zurechtreden, ohne neu zu starten:
 
-<a href="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/refine.png"><img src="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/thumbs/refine.png" width="380" alt="Eine Transkript-Karte mit scrollbarem Verlauf: die Originaltranskription, eine Feedback-Runde mit der Überschrift „You: …“ und darunter das Nachbesserungs-Feld"></a>
-<sub>Vorschau anklicken für den Screenshot in voller Auflösung.</sub>
+<a href="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/refine.png"><img src="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/thumbs/refine.png" width="380" alt="Eine Transkript-Karte mit scrollbarem Verlauf: die Originaltranskription, eine Feedback-Runde mit der Überschrift „You: …“ und darunter das Nachbesserungs-Feld"></a> <sub>Vorschau anklicken für den Screenshot in voller Auflösung.</sub>
 
 **Idempotent** — eine bereits transkribierte Quelle wird markiert statt still verdoppelt:
 
@@ -67,103 +63,32 @@
 
 Image to Markdown wandelt eingebettete Bilder und PDFs einer Obsidian-Notiz — Scans, Screenshots, fotografierte Seiten — mit einem OpenAI-kompatiblen Vision-Modell auf der eigenen Maschine in editierbares Markdown um. Nichts verlässt den Rechner. Die Quellnotiz wird nie überschrieben: jedes Bild und jede PDF bekommt eine eigene Transkript-Notiz, und der Original-Embed wird durch einen Embed dieser neuen Notiz ersetzt — kein Datenverlust, keine Duplikate, nichts an Cloud oder Dritte.
 
-- **Sidebar-View.** Das Ribbon-Icon `scan-text` (Label „Image → Markdown") öffnet die Sidebar
-  „Bildtranskription". Sie zeigt alle eingebetteten Bilder der aktiven Notiz als Checkbox-Liste (alle
-  vorausgewählt; nicht unterstützte Formate deaktiviert). Der Button „Transkribieren" streamt
-  die Antwort des Vision-Modells **live** in eine Karte pro Bild — mit aufklappbarem
-  Gedanken-/Thinking-Block bei Reasoning-Modellen und einem Kopier-Button. Pro Karte gibt es
-  „Notiz anlegen", außerdem im Fußbereich einen farbigen „Anwenden"-Button, sobald mindestens eine
-  Karte fertig ist. Karten sind read-only; rohes Markdown im pre-wrap. Nach dem Schreiben fällt das
-  behandelte Bild beim Re-Scan aus der Liste.
-- **Beschreiben-Modus.** Ein Moduswähler neben der Modellauswahl in der Sidebar — „Transkribieren" /
-  „Beschreiben" — bestimmt, was der Lauf-Button tut: statt Text aus einem Bild zu ziehen, erzeugt
-  „Beschreiben" eine Beschreibung, ideal für textarme Bilder (Fotos, Diagramme, Whiteboards), damit
-  du sie über die Suche wiederfindest, obwohl kein Text drinsteht. Das Ergebnis ist nicht-destruktiv
-  und zeigt Bild und Beschreibung zusammen auf einer Karte, mit editierbarer **Kategorie** (aus
-  einer konfigurierbaren Taxonomie, als Vorschlagsliste angeboten) und freien **Tags** — beides
-  editierbar, bevor du auf „Beschreibung speichern" klickst. Transkript und Beschreibung zum selben
-  Bild koexistieren unabhängig.
-- **Nachbessern per Feedback.** Ist eine Transkript-Karte fertig, gibst du im Feld „Nachbessern"
-  (Platzhalter „Feedback, z. B. Tabellen als GFM") Prosa-Feedback ein — „diese Tabelle als GFM",
-  „Überschriften-Ebene falsch" — und das Modell schreibt das ganze Dokument neu. Jede Karte behält
-  einen konversationellen Verlauf (das Modell sieht das Original plus die Runden, auf denen die Version aufbaut, die du nachbesserst — wählst du eine frühere Version, werden spätere Runden, von denen du zurückgesprungen bist, nicht mitgeschickt), als
-  scrollbarer Verlauf gerendert mit der Ursprungstranskription als erstem, gleichwertigem Eintrag,
-  einem aufklappbaren Denkprozess je Runde und einem **[Kopieren] [Notiz anlegen]**-Aktionspaar auf
-  jeder Version, sodass du frei wählst, welche du schreibst. Der Fußbereich bietet links „Ergebnisse
-  verwerfen" und rechts einen farbigen „Anwenden"-Button, der die aktuellste Version schreibt.
-  Text-only (kein Bild-Re-Grounding), komplett in-session, und — ist die Notiz schon geschrieben —
-  läuft ein erneutes Schreiben über dasselbe Diff-Gate weiter unten.
-- **PDF-Transkription (Sidebar).** Eingebettete PDFs erscheinen in derselben Sidebar wie Bilder.
-  Den gewünschten Seitenbereich wählen (Default: alle Seiten), dann „Transkribieren" klicken —
-  jede Seite wird über das gebündelte pdf.js gerendert und seitenweise transkribiert. Pro PDF
-  entsteht eine Transkript-Notiz, der PDF-Embed wird ersetzt (genau wie bei Bildern). Limits:
-  `pdfMaxPages` (konfigurierbar) und `pdfRenderScale` (Slider 1.0–4.0, mobil kleiner, OOM-Schutz);
-  der Seitentrenner der zusammengeführten Notiz (`pdfPageSeparator`) ist konfigurierbar. Kein CDN —
-  pdf.js ist vollständig offline gebündelt.
+- **Sidebar-View.** Das Ribbon-Icon `scan-text` (Label „Image → Markdown") öffnet die Sidebar „Bildtranskription". Sie zeigt alle eingebetteten Bilder der aktiven Notiz als Checkbox-Liste (alle vorausgewählt; nicht unterstützte Formate deaktiviert). Der Button „Transkribieren" streamt die Antwort des Vision-Modells **live** in eine Karte pro Bild — mit aufklappbarem Gedanken-/Thinking-Block bei Reasoning-Modellen und einem Kopier-Button. Pro Karte gibt es „Notiz anlegen", außerdem im Fußbereich einen farbigen „Anwenden"-Button, sobald mindestens eine Karte fertig ist. Karten sind read-only; rohes Markdown im pre-wrap. Nach dem Schreiben fällt das behandelte Bild beim Re-Scan aus der Liste.
+- **Beschreiben-Modus.** Ein Moduswähler neben der Modellauswahl in der Sidebar — „Transkribieren" / „Beschreiben" — bestimmt, was der Lauf-Button tut: statt Text aus einem Bild zu ziehen, erzeugt „Beschreiben" eine Beschreibung, ideal für textarme Bilder (Fotos, Diagramme, Whiteboards), damit du sie über die Suche wiederfindest, obwohl kein Text drinsteht. Das Ergebnis ist nicht-destruktiv und zeigt Bild und Beschreibung zusammen auf einer Karte, mit editierbarer **Kategorie** (aus einer konfigurierbaren Taxonomie, als Vorschlagsliste angeboten) und freien **Tags** — beides editierbar, bevor du auf „Beschreibung speichern" klickst. Transkript und Beschreibung zum selben Bild koexistieren unabhängig.
+- **Nachbessern per Feedback.** Ist eine Transkript-Karte fertig, gibst du im Feld „Nachbessern" (Platzhalter „Feedback, z. B. Tabellen als GFM") Prosa-Feedback ein — „diese Tabelle als GFM", „Überschriften-Ebene falsch" — und das Modell schreibt das ganze Dokument neu. Jede Karte behält einen konversationellen Verlauf (das Modell sieht das Original plus die Runden, auf denen die Version aufbaut, die du nachbesserst — wählst du eine frühere Version, werden spätere Runden, von denen du zurückgesprungen bist, nicht mitgeschickt), als scrollbarer Verlauf gerendert mit der Ursprungstranskription als erstem, gleichwertigem Eintrag, einem aufklappbaren Denkprozess je Runde und einem **[Kopieren] [Notiz anlegen]**-Aktionspaar auf jeder Version, sodass du frei wählst, welche du schreibst. Der Fußbereich bietet links „Ergebnisse verwerfen" und rechts einen farbigen „Anwenden"-Button, der die aktuellste Version schreibt. Text-only (kein Bild-Re-Grounding), komplett in-session, und — ist die Notiz schon geschrieben — läuft ein erneutes Schreiben über dasselbe Diff-Gate weiter unten.
+- **PDF-Transkription (Sidebar).** Eingebettete PDFs erscheinen in derselben Sidebar wie Bilder. Den gewünschten Seitenbereich wählen (Default: alle Seiten), dann „Transkribieren" klicken — jede Seite wird über das gebündelte pdf.js gerendert und seitenweise transkribiert. Pro PDF entsteht eine Transkript-Notiz, der PDF-Embed wird ersetzt (genau wie bei Bildern). Limits: `pdfMaxPages` (konfigurierbar) und `pdfRenderScale` (Slider 1.0–4.0, mobil kleiner, OOM-Schutz); der Seitentrenner der zusammengeführten Notiz (`pdfPageSeparator`) ist konfigurierbar. Kein CDN — pdf.js ist vollständig offline gebündelt.
 - **Eigenständige Datei als Quelle.** Ist die aktive Datei selbst eine PDF oder ein Bild — direkt in Obsidian geöffnet, nicht in eine Notiz eingebettet — zeigt die Sidebar sie als einzelnen Eintrag mit dem Label **„diese Datei"** an und behandelt sie als Transkriptions-Quelle. Der Seitenbereich ist bei PDFs wie gewohnt wählbar; Bilder zeigen eine einzelne Karte. Die Transkript-Notiz wird am **„Standard-Speicherort für neue Notizen"** (`app.fileManager.getNewFileParent`) angelegt, da es keine Quellnotiz gibt. Das Frontmatter enthält kein `source_note`-Feld; `source_pdf`/`source_image`, `created`, `transcribed_by` (bei PDFs auch `pages`) werden wie üblich geschrieben. Die Quelldatei wird nicht verändert. Idempotenz und Override gelten wie gewohnt.
-- **Abgeschnittene Transkripte stehen in der Notiz, nicht nur auf dem Bildschirm.** Hört das
-  Modell am Token-Limit auf (`finish_reason: "length"`), sagt das nicht mehr nur die
-  Sidebar-Karte, sondern auch die geschriebene Notiz — über ein Frontmatter-Feld
-  `truncated: true`. Der Schlüssel wird **nur bei `true`** geschrieben: seine Abwesenheit heißt
-  „vollständig **oder** unbekannt", denn vor dieser Version geschriebene Notizen wissen nichts
-  über ihre Vollständigkeit. Wird eine abgeschnittene Notiz erneut transkribiert und ist dann
-  vollständig, verschwindet der Schlüssel wieder. Wie alle anderen Schlüssel ist er unter
-  „Frontmatter-Mapping" umbenennbar.
+- **Abgeschnittene Transkripte stehen in der Notiz, nicht nur auf dem Bildschirm.** Hört das Modell am Token-Limit auf (`finish_reason: "length"`), sagt das nicht mehr nur die Sidebar-Karte, sondern auch die geschriebene Notiz — über ein Frontmatter-Feld `truncated: true`. Der Schlüssel wird **nur bei `true`** geschrieben: seine Abwesenheit heißt „vollständig **oder** unbekannt", denn vor dieser Version geschriebene Notizen wissen nichts über ihre Vollständigkeit. Wird eine abgeschnittene Notiz erneut transkribiert und ist dann vollständig, verschwindet der Schlüssel wieder. Wie alle anderen Schlüssel ist er unter „Frontmatter-Mapping" umbenennbar.
 
- Bereits transkribierte Quellen werden automatisch erkannt:
-  Hat eine Notiz ein `source_pdf`- oder `source_image`-Frontmatter-Feld, das auf die Quelldatei
-  auflöst, zeigt die Sidebar **„✓ Transkript vorhanden"** mit einem **„öffnen"**-Link statt erneut
-  zu transkribieren. Solche Einträge sind zunächst abgewählt; die Zeilen-Checkbox erneut anhaken und
-  transkribieren erzwingt eine neue Transkription (der Tooltip der Zeile lautet „erneut transkribieren
-  überschreibt") — die bestehende Notiz wird überschrieben, das vollständige Frontmatter (bis auf
-  `transcribed_by`/`pages`) bleibt erhalten. Das Überschreiben selbst läuft über das im Folgenden
-  beschriebene Diff-Gate.
-- **Diff vor dem Überschreiben.** Die einzige Operation, die vorhandenen Inhalt ersetzt — eine
-  opt-in Neu-Transkription, die eine bereits bestehende Transkript-Notiz überschreibt — ist
-  abgesichert: ein nativer Dialog mit dem Titel **„\<Datei\> überschreiben?"** zeigt einen
-  zeilenweisen Diff alt↔neu, mit einer Checkbox pro Änderungsstelle (Default: alle angehakt) — so
-  kannst du gezielt alte und neue Zeilen mischen; hakst du alle ab, passiert nichts (No-op, es wird
-  nichts geschrieben). Bestätigen mit **„Übernehmen"** oder abbrechen mit **„Abbrechen"**. Die
-  `+`/`-`-Marker sind farbunabhängig lesbar (Barrierefreiheit bei Rot-Grün-Sehschwäche).
-  In-Session-Wiederholungen — z. B. eine beim ersten Versuch fehlgeschlagene PDF-Seite nachtragen —
-  laufen ohne diese Rückfrage, und das Gate vergleicht den tatsächlichen Notiz-Inhalt auf der
-  Festplatte, sodass es auch dann korrekt feuert, wenn du die Notiz zwischen zwei Überschreibungen
-  derselben Sitzung von Hand bearbeitet hast.
-- **Ergebnisse überstehen einen Notizwechsel.** Ein fertig transkribiertes, noch nicht übernommenes
-  Ergebnis in der Seitenleiste geht nicht mehr verloren, wenn du zwischendurch die Notiz wechselst,
-  die Seitenleiste zuklappst oder eine andere Ansicht öffnest — kommst du in derselben Sitzung zur
-  Quelle zurück, ist das vorläufige Ergebnis wieder da (pro Quelldatei gemerkt). Ein Button
-  „Ergebnisse verwerfen" räumt es explizit weg; ein erneutes Transkribieren derselben Quelle
-  ersetzt es. Nach einem Obsidian-Neustart ist es weg (die Quelle liegt ja vor → neu transkribieren).
+ Bereits transkribierte Quellen werden automatisch erkannt: Hat eine Notiz ein `source_pdf`- oder `source_image`-Frontmatter-Feld, das auf die Quelldatei auflöst, zeigt die Sidebar **„✓ Transkript vorhanden"** mit einem **„öffnen"**-Link statt erneut zu transkribieren. Solche Einträge sind zunächst abgewählt; die Zeilen-Checkbox erneut anhaken und transkribieren erzwingt eine neue Transkription (der Tooltip der Zeile lautet „erneut transkribieren überschreibt") — die bestehende Notiz wird überschrieben, das vollständige Frontmatter (bis auf `transcribed_by`/`pages`) bleibt erhalten. Das Überschreiben selbst läuft über das im Folgenden beschriebene Diff-Gate.
+- **Diff vor dem Überschreiben.** Die einzige Operation, die vorhandenen Inhalt ersetzt — eine opt-in Neu-Transkription, die eine bereits bestehende Transkript-Notiz überschreibt — ist abgesichert: ein nativer Dialog mit dem Titel **„\<Datei\> überschreiben?"** zeigt einen zeilenweisen Diff alt↔neu, mit einer Checkbox pro Änderungsstelle (Default: alle angehakt) — so kannst du gezielt alte und neue Zeilen mischen; hakst du alle ab, passiert nichts (No-op, es wird nichts geschrieben). Bestätigen mit **„Übernehmen"** oder abbrechen mit **„Abbrechen"**. Die `+`/`-`-Marker sind farbunabhängig lesbar (Barrierefreiheit bei Rot-Grün-Sehschwäche). In-Session-Wiederholungen — z. B. eine beim ersten Versuch fehlgeschlagene PDF-Seite nachtragen — laufen ohne diese Rückfrage, und das Gate vergleicht den tatsächlichen Notiz-Inhalt auf der Festplatte, sodass es auch dann korrekt feuert, wenn du die Notiz zwischen zwei Überschreibungen derselben Sitzung von Hand bearbeitet hast.
+- **Ergebnisse überstehen einen Notizwechsel.** Ein fertig transkribiertes, noch nicht übernommenes Ergebnis in der Seitenleiste geht nicht mehr verloren, wenn du zwischendurch die Notiz wechselst, die Seitenleiste zuklappst oder eine andere Ansicht öffnest — kommst du in derselben Sitzung zur Quelle zurück, ist das vorläufige Ergebnis wieder da (pro Quelldatei gemerkt). Ein Button „Ergebnisse verwerfen" räumt es explizit weg; ein erneutes Transkribieren derselben Quelle ersetzt es. Nach einem Obsidian-Neustart ist es weg (die Quelle liegt ja vor → neu transkribieren).
 - **Endpoint-Fallback-Liste.** Statt eines einzelnen Vision-Endpunkts nimmt das Plugin eine geordnete Liste entgegen. Bei jedem Resolve (Sidebar-Refresh oder nach einem fehlgeschlagenen Aufruf mit einem automatischen Retry) werden die Endpunkte der Reihe nach angepingt und der erste erreichbare genutzt. Der aktive Endpunkt ist im Settings-Tab markiert und wird in der Sidebar-Statuszeile als **„verbunden via \<Endpunkt\>"** angezeigt. Der Settings-Tab rendert ein dynamisches Feld pro Eintrag — ein leeres Abschlussfeld ist der „Neu hinzufügen"-Einstieg; ein Feld leeren und verlassen entfernt den Eintrag. Jedes Feld zeigt ein eigenes Erreichbarkeits-Icon (Kreis-Haken / Kreis-X / Ladekreis) plus barrierefreien Titeltext. Eine einzige gesyncte `data.json` funktioniert damit auf allen Geräten: `localhost:1234` zuerst (das Gerät mit LM Studio), dann eine LAN-IP als Fallback (z.B. erreichbar vom Handy via WireGuard). Jeder Eintrag kann seinen **eigenen API-Schlüssel** tragen (Passwortfeld neben der Adresse) — so stehen ein lokaler Server und ein gehosteter Anbieter in derselben Kette; ohne Schlüssel geht gar kein `Authorization`-Header raus. **Die Schlüssel liegen im Schlüsselbund von Obsidian** (Einstellungen → Schlüsselbund), nicht in der `data.json`: ein Schlüssel aus einer älteren Version zieht beim ersten Auflösen der Endpunkte automatisch dorthin um, und eine gesyncte `data.json` trägt ihn nicht mehr — das Schlüsselfeld auf jedem Gerät prüfen. Migration ist automatisch: sowohl ein vorhandenes `visionEndpoint`-Feld als auch eine reine String-Liste werden still in die aktuelle Form überführt — kein manueller Eingriff nötig.
 
 - **LLM Endpoint Manager.** Ist das Plugin **LLM Endpoint Manager** installiert, kommen die Endpunkte (samt Schlüsseln) stattdessen von ihm: Der Einstellungen-Tab bietet dann eine Endpunkt- und Modellwahl sowie einen Knopf, der deine lokalen Endpunkte in den Manager übernimmt; die lokale Liste bleibt als Rückfall erhalten, wenn der Manager aus ist. Meldet der Manager keinen Endpunkt, gibt es keinen Rückfall auf die lokale Liste. **Claude (Anthropic-API) ist ein Opt-in:** hat der Manager einen Claude-Eintrag, wählst du ihn in der Modellzeile selbst aus, dann gehen deine Bilder an Anthropic; „Automatisch“ nimmt ihn nie, auch wenn er vorn in der Liste des Managers steht.
 - **Denkstufe.** Ein Dropdown neben der Modellauswahl (Gehirn-Icon, dann die Stufen des gewählten Modells: Aus / Niedrig / Mittel / Hoch, bei Claude bis Sehr hoch und Maximal) steuert, wie viel ein Hybrid-Modell nachdenkt — praktisch, wenn ein großes Reasoning-Modell sonst lange denkt, bevor du das Ergebnis bekommst. Die Wahl bleibt erhalten (Standard: aus). Modelle, die sich nicht abschalten lassen (z. B. gpt-oss/harmony, Gemma 4 in LM Studio), beginnen die Liste bei „Niedrig"; genau diese niedrigste Stufe wird gesendet.
-- **Konfigurierbares Frontmatter-Mapping.** Alle Frontmatter-Schlüssel der erzeugten Notizen — plus
-  der `type`-Wert selbst — lassen sich unter „Frontmatter-Mapping" in den Einstellungen an dein
-  eigenes Vault-Schema anpassen (z. B. `kind` → `type`) — einheitlich für Transkript-, PDF- und
-  Beschreibungs-Notizen. Beim späteren Ändern eines Keys wird eine **vaultweite Migration** der
-  bestehenden Notizen angeboten — mit Diff-Vorschau pro Notiz und Drei-Wege-Bestätigung
-  (migrieren & anwenden / ohne Migration anwenden / abbrechen).
-- **Zweisprachige Oberfläche (Deutsch / English)** — alle nutzersichtbaren Texte folgen der
-  Sprach-Einstellung von Obsidian; Englisch ist kanonisch, Deutsch wird automatisch geliefert.
-  Die Sprache wird einmalig beim Laden des Plugins erkannt (zum Wechseln neu laden).
-- **Command** „Bilder der aktiven Notiz transkribieren" (`transcribe-active-note`) —
-  Batch-Transkription ohne Sidebar.
+- **Konfigurierbares Frontmatter-Mapping.** Alle Frontmatter-Schlüssel der erzeugten Notizen — plus der `type`-Wert selbst — lassen sich unter „Frontmatter-Mapping" in den Einstellungen an dein eigenes Vault-Schema anpassen (z. B. `kind` → `type`) — einheitlich für Transkript-, PDF- und Beschreibungs-Notizen. Beim späteren Ändern eines Keys wird eine **vaultweite Migration** der bestehenden Notizen angeboten — mit Diff-Vorschau pro Notiz und Drei-Wege-Bestätigung (migrieren & anwenden / ohne Migration anwenden / abbrechen).
+- **Zweisprachige Oberfläche (Deutsch / English)** — alle nutzersichtbaren Texte folgen der Sprach-Einstellung von Obsidian; Englisch ist kanonisch, Deutsch wird automatisch geliefert. Die Sprache wird einmalig beim Laden des Plugins erkannt (zum Wechseln neu laden).
+- **Command** „Bilder der aktiven Notiz transkribieren" (`transcribe-active-note`) — Batch-Transkription ohne Sidebar.
 - **Command** „Bildtranskription öffnen" (`open-sidebar`) — öffnet die Sidebar.
-- **Editor-Kontextmenü** „Image → Markdown" (Icon `scan-text`) — nur das Bild unter dem Cursor.
-  (PDFs werden über das Kontextmenü nicht unterstützt — Sidebar verwenden.)
+- **Editor-Kontextmenü** „Image → Markdown" (Icon `scan-text`) — nur das Bild unter dem Cursor. (PDFs werden über das Kontextmenü nicht unterstützt — Sidebar verwenden.)
 
-Sichtbares Thinking: `reasoning_content` aus dem Stream plus inline `<think>`-Tags landen im
-Gedanken-Block. Das Reasoning ist ephemer und geht nie in die LLM-History ein.
+Sichtbares Thinking: `reasoning_content` aus dem Stream plus inline `<think>`-Tags landen im Gedanken-Block. Das Reasoning ist ephemer und geht nie in die LLM-History ein.
 
 ## Voraussetzungen
 
 - Obsidian 1.11.4+ (Desktop oder Mobile) — API-Schlüssel liegen im Schlüsselbund von Obsidian, das braucht diese Version.
-- Ein OpenAI-kompatibler lokaler Server mit einem **vision-fähigen** Modell — z.B.
-  [LM Studio](https://lmstudio.ai), [Ollama](https://ollama.com) oder ein MLX-Server. In den
-  Einstellungen konfigurierbar; nichts verlässt die Maschine (offline-first, keine Cloud, kein
-  VPN).
+- Ein OpenAI-kompatibler lokaler Server mit einem **vision-fähigen** Modell — z.B. [LM Studio](https://lmstudio.ai), [Ollama](https://ollama.com) oder ein MLX-Server. In den Einstellungen konfigurierbar; nichts verlässt die Maschine (offline-first, keine Cloud, kein VPN).
 
 ## Installation
 
@@ -173,10 +98,7 @@ Gedanken-Block. Das Reasoning ist ephemer und geht nie in die LLM-History ein.
 
 ### Manuell
 
-`main.js`, `manifest.json` und `styles.css` aus dem
-[letzten Release](https://github.com/johannes-kaindl/image-to-markdown/releases) nach
-`<vault>/.obsidian/plugins/image-to-markdown/` legen, dann unter **Settings → Community
-plugins** aktivieren.
+`main.js`, `manifest.json` und `styles.css` aus dem [letzten Release](https://github.com/johannes-kaindl/image-to-markdown/releases) nach `<vault>/.obsidian/plugins/image-to-markdown/` legen, dann unter **Settings → Community plugins** aktivieren.
 
 ### From source
 
@@ -187,34 +109,23 @@ npm install
 npm run build   # → main.js
 ```
 
-Danach `main.js`, `manifest.json` und `styles.css` nach
-`<vault>/.obsidian/plugins/image-to-markdown/` kopieren und Obsidian neu laden.
+Danach `main.js`, `manifest.json` und `styles.css` nach `<vault>/.obsidian/plugins/image-to-markdown/` kopieren und Obsidian neu laden.
 
 ## Verwendung
 
-1. Das Plugin auf den lokalen Vision-Server ausrichten (siehe [Konfiguration](#konfiguration)
-   weiter unten) und sicherstellen, dass das Modell geladen ist.
+1. Das Plugin auf den lokalen Vision-Server ausrichten (siehe [Konfiguration](#konfiguration) weiter unten) und sicherstellen, dass das Modell geladen ist.
 2. Eine Notiz mit eingebetteten Bildern oder PDFs öffnen.
-3. Auf das Ribbon-Icon **„Image → Markdown"** klicken (oder den Command **„Bildtranskription öffnen"**
-   ausführen), um die Sidebar **„Bildtranskription"** zu öffnen. Die eingebetteten Bilder und PDFs erscheinen als
-   vorausgewählte Checkbox-Liste; nicht unterstützte Formate sind deaktiviert.
-4. Auf **„Transkribieren"** klicken. Jedes ausgewählte Bild oder jede PDF bekommt eine Karte, die sich live mit
-   dem gestreamten Markdown füllt. Bei Reasoning-Modellen den Gedanken-Block aufklappen, um dem
-   Modell beim Denken zuzusehen; über den Kopier-Button das rohe Markdown übernehmen.
-5. Auf **„Notiz anlegen"** einer einzelnen Karte klicken oder mit dem Fußbereich-Button **„Anwenden"** alle
-   fertigen Transkripte auf einmal schreiben. Jedes Bild und jede PDF wird zu einer Transkript-Notiz, und sein Embed in
-   der Quellnotiz wird durch einen Embed der neuen Notiz ersetzt.
+3. Auf das Ribbon-Icon **„Image → Markdown"** klicken (oder den Command **„Bildtranskription öffnen"** ausführen), um die Sidebar **„Bildtranskription"** zu öffnen. Die eingebetteten Bilder und PDFs erscheinen als vorausgewählte Checkbox-Liste; nicht unterstützte Formate sind deaktiviert.
+4. Auf **„Transkribieren"** klicken. Jedes ausgewählte Bild oder jede PDF bekommt eine Karte, die sich live mit dem gestreamten Markdown füllt. Bei Reasoning-Modellen den Gedanken-Block aufklappen, um dem Modell beim Denken zuzusehen; über den Kopier-Button das rohe Markdown übernehmen.
+5. Auf **„Notiz anlegen"** einer einzelnen Karte klicken oder mit dem Fußbereich-Button **„Anwenden"** alle fertigen Transkripte auf einmal schreiben. Jedes Bild und jede PDF wird zu einer Transkript-Notiz, und sein Embed in der Quellnotiz wird durch einen Embed der neuen Notiz ersetzt.
 
-Lieber ohne Sidebar? Den Command **„Bilder der aktiven Notiz transkribieren"** ausführen, um die
-aktive Notiz im Batch zu transkribieren. Oder im Editor mit Rechtsklick auf ein Bild
-**„Image → Markdown"** wählen, um nur das Bild unter dem Cursor zu transkribieren.
+Lieber ohne Sidebar? Den Command **„Bilder der aktiven Notiz transkribieren"** ausführen, um die aktive Notiz im Batch zu transkribieren. Oder im Editor mit Rechtsklick auf ein Bild **„Image → Markdown"** wählen, um nur das Bild unter dem Cursor zu transkribieren.
 
 ### Konfiguration
 
 Setting-Heading in Obsidian: **„Vision (Image → Markdown)"**.
 
-<a href="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/settings.png"><img src="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/thumbs/settings.png" width="380" alt="Der Einstellungen-Tab des Plugins: die Endpunkt-Liste mit Erreichbarkeits-Icons und Schlüsselfeld, Modell-Auswahl und Vision-Test, das Prompt-Feld, die PDF-Einstellungen mit dem Render-Scale-Regler sowie die Beschreibungs-Kategorien"></a>
-<sub>Vorschau anklicken für den Screenshot in voller Auflösung.</sub>
+<a href="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/settings.png"><img src="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/thumbs/settings.png" width="380" alt="Der Einstellungen-Tab des Plugins: die Endpunkt-Liste mit Erreichbarkeits-Icons und Schlüsselfeld, Modell-Auswahl und Vision-Test, das Prompt-Feld, die PDF-Einstellungen mit dem Render-Scale-Regler sowie die Beschreibungs-Kategorien"></a> <sub>Vorschau anklicken für den Screenshot in voller Auflösung.</sub>
 
 | Einstellung | Default | Hinweis |
 |---|---|---|
@@ -232,46 +143,28 @@ Setting-Heading in Obsidian: **„Vision (Image → Markdown)"**.
 
 Default-Prompt:
 
-> Transkribiere den Text im Bild exakt nach Markdown. Erhalte die Struktur: Überschriften,
-> Absätze, \*\*Hervorhebungen\*\*, Listen und Tabellen. Gib nur das Markdown aus, keine
-> Kommentare.
+> Transkribiere den Text im Bild exakt nach Markdown. Erhalte die Struktur: Überschriften, Absätze, \*\*Hervorhebungen\*\*, Listen und Tabellen. Gib nur das Markdown aus, keine Kommentare.
 
-**Endpoint-Tipp:** die Base-URL **ohne** abschließendes `/v1` eintragen — der Client hängt
-`/v1` selbst an (`normalizeEndpoint` strippt ein abschließendes `/v1`; beide Formen werden
-akzeptiert).
+**Endpoint-Tipp:** die Base-URL **ohne** abschließendes `/v1` eintragen — der Client hängt `/v1` selbst an (`normalizeEndpoint` strippt ein abschließendes `/v1`; beide Formen werden akzeptiert).
 
-Der Settings-Tab zeigt außerdem einen **Verbindungs-Status** mit „**Verbindung prüfen**" sowie
-eine **„Vision-Fähigkeit"**-Zeile mit „**Vision testen**"-Button, der aktiv prüft, ob das gewählte
-Modell wirklich Bilder lesen kann — Details im [Handbuch](https://github.com/johannes-kaindl/image-to-markdown/blob/main/docs/manual/reference.md#vision-capability-detection).
+Der Settings-Tab zeigt außerdem einen **Verbindungs-Status** mit „**Verbindung prüfen**" sowie eine **„Vision-Fähigkeit"**-Zeile mit „**Vision testen**"-Button, der aktiv prüft, ob das gewählte Modell wirklich Bilder lesen kann — Details im [Handbuch](https://github.com/johannes-kaindl/image-to-markdown/blob/main/docs/manual/reference.md#vision-capability-detection).
 
 ## Funktionsweise
 
-- Für jedes ausgewählte Bild baut das Plugin einen multimodalen chat-completions-Request (das
-  Bild im `content`-Array) an den konfigurierten OpenAI-kompatiblen Vision-Endpoint und streamt
-  das Markdown zurück (SSE; `content` + `reasoning_content`).
-- Es schreibt eine Transkript-Notiz pro Bild (gebündelt, read-once/write-once, keine Race) mit
-  `transcribed_by`-Frontmatter (Modell aus `response.model`) und ersetzt den Bild-Embed in der
-  Quellnotiz durch einen Embed der neuen Notiz. Nicht-destruktiv, idempotent.
+- Für jedes ausgewählte Bild baut das Plugin einen multimodalen chat-completions-Request (das Bild im `content`-Array) an den konfigurierten OpenAI-kompatiblen Vision-Endpoint und streamt das Markdown zurück (SSE; `content` + `reasoning_content`).
+- Es schreibt eine Transkript-Notiz pro Bild (gebündelt, read-once/write-once, keine Race) mit `transcribed_by`-Frontmatter (Modell aus `response.model`) und ersetzt den Bild-Embed in der Quellnotiz durch einen Embed der neuen Notiz. Nicht-destruktiv, idempotent.
 
 Architektur- und Modul-Layout stehen in [docs/internal/architecture.md](https://github.com/johannes-kaindl/image-to-markdown/blob/main/docs/internal/architecture.md).
 
 ## Unterstützte Formate
 
 - **An das Modell gesendet:** PNG, JPG, JPEG, WebP, GIF.
-- **Erkannt, aber übersprungen** (mit Notice): BMP, HEIC, HEIF. HEIC/HEIF ist iOS-Default und
-  wird von Vision-Modellen abgelehnt → iOS auf „Maximal kompatibel" / „Most Compatible" stellen
-  oder vorher konvertieren. Beim Überspringen erscheint eine Notice à la:
-  `Format .heic nicht unterstützt (HEIC? iOS auf „Maximal kompatibel")`.
+- **Erkannt, aber übersprungen** (mit Notice): BMP, HEIC, HEIF. HEIC/HEIF ist iOS-Default und wird von Vision-Modellen abgelehnt → iOS auf „Maximal kompatibel" / „Most Compatible" stellen oder vorher konvertieren. Beim Überspringen erscheint eine Notice à la: `Format .heic nicht unterstützt (HEIC? iOS auf „Maximal kompatibel")`.
 
 ## Gotchas
 
-- **`/v1`-Footgun:** ein Endpoint mit abschließendem `/v1` ergab früher
-  `…/v1/v1/chat/completions`. LM Studio antwortet auf falsche Pfade mit HTTP 200 + Fehler-Body
-  (kein echter Fehler) → `res.ok` true, Stream leer → still ein leeres Transkript. Behoben durch
-  `normalizeEndpoint()` (strippt abschließendes `/v1` plus Slashes).
-- **LM Studio ignoriert das `model`-Feld** im Request und nutzt das geladene Modell → das
-  tatsächlich genutzte Modell wird aus `response.model` gelesen und landet im
-  `transcribed_by`-Frontmatter der Transkript-Notiz.
+- **`/v1`-Footgun:** ein Endpoint mit abschließendem `/v1` ergab früher `…/v1/v1/chat/completions`. LM Studio antwortet auf falsche Pfade mit HTTP 200 + Fehler-Body (kein echter Fehler) → `res.ok` true, Stream leer → still ein leeres Transkript. Behoben durch `normalizeEndpoint()` (strippt abschließendes `/v1` plus Slashes).
+- **LM Studio ignoriert das `model`-Feld** im Request und nutzt das geladene Modell → das tatsächlich genutzte Modell wird aus `response.model` gelesen und landet im `transcribed_by`-Frontmatter der Transkript-Notiz.
 - **Vision-Endpoint-Default ist `:1234` (LM Studio); ein MLX-Server hört auf `:8080`.** Nur eine Neuinstallation bekommt den Default, eine gespeicherte Liste bleibt unberührt.
 
 ## Dokumentation
@@ -292,19 +185,15 @@ npm run build   # prod-Bundle → main.js
 npm test        # vitest
 ```
 
-Konventionen (Branch-Modell, Conventional Commits, Qualitäts-Gates vor Commit) stehen in
-[AGENTS.md](https://github.com/johannes-kaindl/image-to-markdown/blob/main/AGENTS.md).
+Konventionen (Branch-Modell, Conventional Commits, Qualitäts-Gates vor Commit) stehen in [AGENTS.md](https://github.com/johannes-kaindl/image-to-markdown/blob/main/AGENTS.md).
 
 Das kanonische Repository liegt auf [Forgejo](https://git.jkaindl.de/jkaindl/image-to-markdown); GitHub (`johannes-kaindl/image-to-markdown`) bekommt Branch und Tag nur bei einem Release.
 
 ## Sicherheit
 
-Bilddaten werden ausschließlich an den vom Nutzer konfigurierten **lokalen** Endpoint gesendet —
-keine Telemetrie, nichts an Cloud oder Dritte. Der Vertrauensanker ist der lokale Server, den
-der Nutzer kontrolliert.
+Bilddaten werden ausschließlich an den vom Nutzer konfigurierten **lokalen** Endpoint gesendet — keine Telemetrie, nichts an Cloud oder Dritte. Der Vertrauensanker ist der lokale Server, den der Nutzer kontrolliert.
 
-Sicherheitslücken bitte **nicht** öffentlich als Issue melden, sondern per E-Mail an
-[code@jkaindl.de](mailto:code@jkaindl.de) (gerne PGP-verschlüsselt).
+Sicherheitslücken bitte **nicht** öffentlich als Issue melden, sondern per E-Mail an [code@jkaindl.de](mailto:code@jkaindl.de) (gerne PGP-verschlüsselt).
 
 ## Verwandtes
 
@@ -312,8 +201,7 @@ Sicherheitslücken bitte **nicht** öffentlich als Issue melden, sondern per E-M
 
 ## Lizenz
 
-- Code: [AGPL-3.0-or-later](https://github.com/johannes-kaindl/image-to-markdown/blob/main/LICENSE). Eine kommerzielle Dual-License ist auf Anfrage verfügbar,
-  falls die AGPL-Copyleft nicht passt.
+- Code: [AGPL-3.0-or-later](https://github.com/johannes-kaindl/image-to-markdown/blob/main/LICENSE). Eine kommerzielle Dual-License ist auf Anfrage verfügbar, falls die AGPL-Copyleft nicht passt.
 - Dokumentation/Text: [CC BY-SA 4.0](https://github.com/johannes-kaindl/image-to-markdown/blob/main/LICENSE-DOCS).
 
 Copyright © 2026 Johannes Kaindl.

@@ -4,10 +4,7 @@
 
 **Transcribe images and PDFs in a note to Markdown with a local vision LLM — fully offline, non-destructive, streaming live into the sidebar.**
 
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/image-to-markdown/blob/main/LICENSE)
-[![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/image-to-markdown/blob/main/LICENSE-DOCS)
-[![Release](https://img.shields.io/github/v/release/johannes-kaindl/image-to-markdown?label=release)](https://github.com/johannes-kaindl/image-to-markdown/releases)
-![Platform](https://img.shields.io/badge/platform-Obsidian%201.11.4%2B%20·%20desktop%20%26%20mobile-7c3aed)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/image-to-markdown/blob/main/LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/image-to-markdown/blob/main/LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/image-to-markdown?label=release)](https://github.com/johannes-kaindl/image-to-markdown/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.11.4%2B%20·%20desktop%20%26%20mobile-7c3aed)
 
 <p align="center"><img src="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/hero.png" width="820" alt="A note embedding a three-page PDF on the left, the “IMG → MD” sidebar on the right mid-transcription: one card per page, the first streaming Markdown live"></p>
 
@@ -48,8 +45,7 @@
 
 **Refine with feedback** — talk the transcript into shape without starting over:
 
-<a href="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/refine.png"><img src="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/thumbs/refine.png" width="380" alt="A transcript card with a scrollable history: the original transcription, a feedback round headed “You: …”, and the refine input below"></a>
-<sub>Click the preview for the full-resolution screenshot.</sub>
+<a href="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/refine.png"><img src="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/thumbs/refine.png" width="380" alt="A transcript card with a scrollable history: the original transcription, a feedback round headed “You: …”, and the refine input below"></a> <sub>Click the preview for the full-resolution screenshot.</sub>
 
 **Idempotent** — an already-transcribed source is marked instead of silently duplicated:
 
@@ -129,8 +125,7 @@ Prefer to skip the sidebar? Run the command **"Transcribe images in the active n
 
 Open **Settings → Community plugins → Image to Markdown**. The settings live under the heading **"Vision (Image → Markdown)"**.
 
-<a href="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/settings.png"><img src="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/thumbs/settings.png" width="380" alt="The plugin's settings tab: the endpoint list with per-entry reachability icons and an API key field, the model picker and vision test, the prompt area, the PDF settings with the render-scale slider, and the description categories"></a>
-<sub>Click the preview for the full-resolution screenshot.</sub>
+<a href="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/settings.png"><img src="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/thumbs/settings.png" width="380" alt="The plugin's settings tab: the endpoint list with per-entry reachability icons and an API key field, the model picker and vision test, the prompt area, the PDF settings with the render-scale slider, and the description categories"></a> <sub>Click the preview for the full-resolution screenshot.</sub>
 
 | Setting | What it does | Default |
 |---|---|---|

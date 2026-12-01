@@ -1,10 +1,6 @@
 # GUI-Smoke — Prüfpunkte gegen ein laufendes Obsidian
 
-Die vitest-Suite prüft den Kern ohne Obsidian (`img_to_md.ts`, `backlinks.ts`, `pdf_to_md.ts` …).
-Was sie **nicht** sieht, ist die Naht zum Host: ob die Sidebar-View im echten Workspace
-entsteht, ob `metadataCache` die Backlinks liefert, aus denen die Idempotenz-Anzeige folgt,
-und ob pdf.js mit seinem als Blob-URL eingebetteten Worker im Renderer wirklich lädt. Genau
-dort liegen die Fehler, die einem Nutzer zuerst begegnen.
+Die vitest-Suite prüft den Kern ohne Obsidian (`img_to_md.ts`, `backlinks.ts`, `pdf_to_md.ts` …). Was sie **nicht** sieht, ist die Naht zum Host: ob die Sidebar-View im echten Workspace entsteht, ob `metadataCache` die Backlinks liefert, aus denen die Idempotenz-Anzeige folgt, und ob pdf.js mit seinem als Blob-URL eingebetteten Worker im Renderer wirklich lädt. Genau dort liegen die Fehler, die einem Nutzer zuerst begegnen.
 
 ⚠️ **Der Smoke läuft in einer Zweitinstanz, nie in der laufenden Instanz.** Die laufende Obsidian-Instanz ist geteilte Infrastruktur — ein `quit` trifft die Instanz, an der möglicherweise eine andere Session arbeitet, und zerstört deren Zustand. Deshalb gibt es keinen Standardport: `--port` ist Pflicht, ohne ihn bricht der Treiber mit Exit 2 ab.
 
@@ -30,22 +26,9 @@ python3 ~/.claude/hooks/obsidian-cdp-lock.py acquire --label image-to-markdown \
 
 **Die Bilanz hat vier Zustände** (CORE-TEST-19): grün · rot · übersprungen · nichts gemessen. Die Soll-Liste (40 Punkte) ist der Nenner. Übersprungen sind nur die Modell-Punkte G1–G3 ohne `--with-model`; wirft ein Punkt, ohne dass sein Gegenstand erreicht wurde, steht er als „nichts gemessen" da und der Lauf endet mit Exit 1, ein Abbruch des Treibers mit Exit 2.
 
-**Vor dem Lauf gehört ein Deploy des gebauten Repo-Stands in den Vault, gegen den gemessen
-wird.** Der Treiber erzwingt das seit 2026-09-02 mit `requireEigenerBuild` (zentral in
-`tools/obsidian-cdp/vault.ts`): er vergleicht die `main.js` im Vault per sha1 mit der frisch
-gebauten und bricht ab, wenn dort ein anderer Build liegt — eine Store-Installation etwa.
-Die trägt dieselbe Versionsnummer, weshalb A1 sie nicht sehen kann; am 2026-08-30 standen
-workspace-weit 69 von 150 grünen Prüfpunkten auf Code, der nicht belegt der Repo-Stand war.
-Den geprüften Pfad holt der Guard aus der **laufenden** Instanz (`app.vault.adapter.basePath`),
-nicht aus dem konfigurierten Staging-Pfad: der Treiber dockt per `--vault` an ein beliebiges
-Fenster an, und geprüft werden muss, was gemessen wird. Fehlt die frisch gebaute `main.js`,
-bleibt nur der schwache Nachweis (Store-Suffix) — der Lauf warnt dann, statt abzubrechen,
-und die Warnung steht auch unter der Schlussbilanz.
+**Vor dem Lauf gehört ein Deploy des gebauten Repo-Stands in den Vault, gegen den gemessen wird.** Der Treiber erzwingt das seit 2026-09-02 mit `requireEigenerBuild` (zentral in `tools/obsidian-cdp/vault.ts`): er vergleicht die `main.js` im Vault per sha1 mit der frisch gebauten und bricht ab, wenn dort ein anderer Build liegt — eine Store-Installation etwa. Die trägt dieselbe Versionsnummer, weshalb A1 sie nicht sehen kann; am 2026-08-30 standen workspace-weit 69 von 150 grünen Prüfpunkten auf Code, der nicht belegt der Repo-Stand war. Den geprüften Pfad holt der Guard aus der **laufenden** Instanz (`app.vault.adapter.basePath`), nicht aus dem konfigurierten Staging-Pfad: der Treiber dockt per `--vault` an ein beliebiges Fenster an, und geprüft werden muss, was gemessen wird. Fehlt die frisch gebaute `main.js`, bleibt nur der schwache Nachweis (Store-Suffix) — der Lauf warnt dann, statt abzubrechen, und die Warnung steht auch unter der Schlussbilanz.
 
-**Der Kernlauf braucht kein Modell.** Das ist Absicht: ein Smoke, der einen erreichbaren
-Vision-Endpoint voraussetzt, ist nicht reproduzierbar grün — er misst dann die Laune eines
-LLM mit. Die Punkte, die zwingend einen Lauf brauchen, stehen unter `--with-model` und
-bleiben optional.
+**Der Kernlauf braucht kein Modell.** Das ist Absicht: ein Smoke, der einen erreichbaren Vision-Endpoint voraussetzt, ist nicht reproduzierbar grün — er misst dann die Laune eines LLM mit. Die Punkte, die zwingend einen Lauf brauchen, stehen unter `--with-model` und bleiben optional.
 
 ## Prüfpunkte
 
@@ -93,11 +76,7 @@ ML6 bis ML8 teilen **eine** Sitzung des Fake-Managers: das Abo des Plugins auf d
 
 ### Nur mit `--with-model` — **geplant, noch nicht gebaut**
 
-Der Treiber kennt das Flag und die Skip-Mechanik; **Prüfpunkte dieser Art gibt es bisher
-keine.** Das steht hier als Absicht, nicht als Abdeckung — eine Checkliste, die Punkte
-führt, die nichts messen, ist schlimmer als eine kurze: sie wird beim Zitieren zu
-behaupteter Abdeckung. Erkennbar ist der Zustand auch am Lauf selbst, der weder eine
-Ergebniszeile noch ein „übersprungen" für sie ausgibt.
+Der Treiber kennt das Flag und die Skip-Mechanik; **Prüfpunkte dieser Art gibt es bisher keine.** Das steht hier als Absicht, nicht als Abdeckung — eine Checkliste, die Punkte führt, die nichts messen, ist schlimmer als eine kurze: sie wird beim Zitieren zu behaupteter Abdeckung. Erkennbar ist der Zustand auch am Lauf selbst, der weder eine Ergebniszeile noch ein „übersprungen" für sie ausgibt.
 
 | # | Punkt | Was gemessen werden soll |
 | --- | --- | --- |
@@ -106,9 +85,7 @@ Ergebniszeile noch ein „übersprungen" für sie ausgibt.
 
 ## Was Handarbeit bleibt
 
-Nicht mechanisch entscheidbar und deshalb bewusst nicht automatisiert: ob der Stream sich
-flüssig anfühlt, ob eine Transkription inhaltlich gut ist, ob die Karten im dunklen Theme
-gut aussehen.
+Nicht mechanisch entscheidbar und deshalb bewusst nicht automatisiert: ob der Stream sich flüssig anfühlt, ob eine Transkription inhaltlich gut ist, ob die Karten im dunklen Theme gut aussehen.
 
 ## Durchläufe
 
