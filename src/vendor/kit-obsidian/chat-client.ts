@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.115.0, src/obsidian/chat-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.116.0, src/obsidian/chat-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Ein Chat-Aufruf gegen `/v1/chat/completions` (OpenAI-kompatibel) — Streaming, Tool-Calls,
  *  Abbruch, Idle-Timeout, Fehlerbody, Fallback ohne Stream. Kein `obsidian`-Import: der Transport
  *  wird injiziert (`chat-transport.ts` liefert XHR und `requestUrl`), die Uhr ebenso. Damit ist
@@ -59,13 +59,14 @@
  *  Ausdruck samt dem Wort „Bearer“. `redactions` zählt verschiedene Werte, nicht Vorkommen.
  *  `redact: false` schaltet alles ab. */
 import { parseSSE, type ToolCallDelta } from "../kit/sse";
-import { familyFromName } from "../kit/sampling-profiles";
+import { familyFromName, isTruncated } from "../kit/sampling-profiles";
 import { ThinkSplitter, type ThinkSplitResult } from "../kit/think-splitter";
 import { normalizeEndpoint } from "../kit/endpoint";
 import { authHeaders, type EndpointConfig } from "../kit/endpoint_config";
 import { errorMessageFromText } from "../kit/error_body";
 import { createRedactionSession, DEFAULT_REDACT_RULES, type RedactionSession, type RedactRules } from "../kit/redact";
 import { realClock, type ClockPort } from "./clock";
+import { isRecord } from "../kit/is-record";
 
 /** Der Transport-Vertrag der Koda-Linie (koda-agent, kuro-gamification, neurovim-obsidian):
  *  schickt `body` als JSON, reicht jeden neuen Rohtext-Abschnitt an `onChunk` und löst mit dem
@@ -218,10 +219,6 @@ const DETAIL_CAP = 200;
 // („prompt is too long: 213461 tokens > 200000 maximum“, Welle 23).
 const OVERFLOW_RE = /context (length|window)|too many tokens|maximum context length|prompt is too long/i;
 const RESERVED = new Set(["model", "messages", "stream", "tools"]);
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
 
 function oneLine(s: string): string {
   const t = s.replace(/\s+/g, " ").trim();
@@ -559,7 +556,7 @@ export function createChatClient(opts: ChatClientOptions): ChatClient {
 
     // Abgeschnitten OHNE Text (bei Reasoning-Modellen der Normalfall: das Denken verbraucht das
     // Budget) ist ein Fehler, keine leere Erfolgsmeldung — REGISTRY „Abgeschnittene LLM-Antwort".
-    if (finishReason === "length" && content === "") return fail("truncated", "finish_reason: length, no text");
+    if (isTruncated(finishReason) && content === "") return fail("truncated", "finish_reason: length, no text");
 
     return {
       ok: true,
@@ -568,7 +565,7 @@ export function createChatClient(opts: ChatClientOptions): ChatClient {
       toolCalls: session ? toolCalls.map((t) => ({ ...t, arguments: restoreInJson(session, t.arguments) })) : toolCalls,
       ...(finishReason !== undefined ? { finishReason } : {}),
       ...(model !== undefined ? { model } : {}),
-      truncated: finishReason === "length",
+      truncated: isTruncated(finishReason),
       streamed,
       timing: timing(),
       redactions,

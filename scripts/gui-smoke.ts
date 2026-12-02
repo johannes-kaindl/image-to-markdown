@@ -670,12 +670,11 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
   },
   {
     key: "E3",
-    titel: "Einstellungen: jedes Oeffnen baut den Tab neu auf, auch das zweite und dritte (der Oeffnen-Haken bleibt nach hide() installiert)",
+    titel: "Einstellungen: jedes Oeffnen zeichnet die Zusatz-Zeilen neu, auch das zweite und dritte",
     async run(cdp) {
-      // Kit-Vertrag `installTabRefreshOnOpen` (Obsidian 1.14.5): das Oeffnen ruft `renderTab()`, nicht `display()`. Wer den Haken in `hide()` abbaut,
-      // baut nur beim ersten Oeffnen auf. Gemessen wird, wie oft der VOLLE Aufbau des Plugins (`renderFallback`, der Rueckruf des Hakens) laeuft: ein
-      // Zaehler auf der Instanz, drei Mal oeffnen und schliessen, der Zaehler muss bei jedem Oeffnen steigen. (Eine Marke im Tab-Container reichte nicht:
-      // auch die native Fassung leert ihn, der Punkt blieb mit abgebautem Haken gruen — gemessen 2026-10-25 an der Mutation.)
+      // Floor 1.15.1, kein `display()`: der Host zeichnet aus den Definitionen und laesst beim erneuten Zeigen die `render`-Hatches neu laufen ("Letzte Anfrage"
+      // und Abweichungen sind dann aktuell). Gezaehlt wird ein Hatch (`renderConnection`) ueber einen Zaehler auf der Instanz: drei Mal oeffnen und
+      // schliessen, der Zaehler muss bei jedem Oeffnen steigen.
       const zaehler: number[] = [];
       try {
         for (let i = 1; i <= 3; i++) {
@@ -687,8 +686,8 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
             if (!tab || tab.id !== ${JSON.stringify(PLUGIN_ID)}) return JSON.stringify({ fehler: "Tab ging nicht auf" });
             if (!tab.__w27Aufbauten) {
               tab.__w27Aufbauten = 0;
-              const orig = tab.renderFallback.bind(tab);
-              tab.renderFallback = () => { tab.__w27Aufbauten++; return orig(); };
+              const orig = tab.renderConnection.bind(tab);
+              tab.renderConnection = (s) => { tab.__w27Aufbauten++; return orig(s); };
             }
             return JSON.stringify({ n: tab.__w27Aufbauten });
           `);
@@ -702,7 +701,7 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
       }
       // Der Zaehler haengt nach dem ersten Aufbau ein: gezaehlt werden die Aufbauten ab dem zweiten Oeffnen, jedes muss ihn erhoehen.
       const ok = zaehler.length === 3 && zaehler[1]! > zaehler[0]! && zaehler[2]! > zaehler[1]!;
-      return { ok, detail: `Aufbauten nach dem 1./2./3. Oeffnen: ${zaehler.join(" / ")} (je Oeffnen muss er steigen; mit abgebautem Haken bleibt er stehen)` };
+      return { ok, detail: `Aufbauten nach dem 1./2./3. Oeffnen: ${zaehler.join(" / ")} (Hatch-Laeufe, je Oeffnen muss er steigen)` };
     },
   },
   {

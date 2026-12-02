@@ -1,4 +1,4 @@
-// vendored from code-kit@0.96.0, src/ts/pure/error_body.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.97.0, src/ts/pure/error_body.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Lesbare Fehlermeldung aus einem JSON-Fehlerkörper eines OpenAI-kompatiblen bzw.
  *  FastAPI-/DRF-artigen Servers. Eine Kaskade über vier Quellen, mehr nicht — kein
  *  Transport, kein Status-Wissen, keine Übersetzung. Wer nichts findet, bekommt `null`
@@ -43,6 +43,8 @@
  *  `extractChatContent`, `ChatHttpError`/`PaperlessHttpError`, `chatErrorMessage`.
  *  Eigene Kandidaten mit eigener Zählung und teils offener Bauform-Frage. */
 
+import { isRecord } from "./is-record";
+
 /** Steuert, wie viel der Aufrufer über den Körper schon weiss. */
 export interface ErrorBodyOptions {
   /** `true`, wenn der Aufrufer NOCH NICHT weiss, ob der Körper überhaupt ein Fehler ist —
@@ -57,10 +59,6 @@ export interface ErrorBodyOptions {
    *  Default `false`: der Aufrufer kam bereits über einen Fehlerpfad (Status != 2xx, oder
    *  die Content-Extraktion hat schon `null` geliefert) und darf jedes Feld lesen. */
   bodyMayBeSuccess?: boolean;
-}
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
 /** Getrimmter String oder null — leer und nur-Whitespace zählen als „nicht vorhanden". */

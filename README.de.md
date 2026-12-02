@@ -87,7 +87,7 @@ Sichtbares Thinking: `reasoning_content` aus dem Stream plus inline `<think>`-Ta
 
 ## Voraussetzungen
 
-- Obsidian 1.11.4+ (Desktop oder Mobile) — API-Schlüssel liegen im Schlüsselbund von Obsidian, das braucht diese Version.
+- Obsidian 1.15.1+ (Desktop oder Mobile).
 - Ein OpenAI-kompatibler lokaler Server mit einem **vision-fähigen** Modell — z.B. [LM Studio](https://lmstudio.ai), [Ollama](https://ollama.com) oder ein MLX-Server. In den Einstellungen konfigurierbar; nichts verlässt die Maschine (offline-first, keine Cloud, kein VPN).
 
 ## Installation

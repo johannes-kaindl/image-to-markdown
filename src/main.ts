@@ -1,4 +1,4 @@
-import { Plugin, WorkspaceLeaf, Notice, Editor, Menu, getLanguage, Platform, type TFile } from "obsidian";
+import { Plugin, WorkspaceLeaf, Notice, Editor, Menu, Platform, type TFile } from "obsidian";
 import { migrateVisionModel, defaultSettings, ImageToMarkdownSettings, ImageToMarkdownSettingTab, migrateEndpoints, fmMapFromSettings } from "./settings";
 import { mergeSettings } from "./vendor/kit/settings";
 import { setHttp } from "./vision_client";
@@ -19,7 +19,8 @@ import { ImgToMdView, VIEW_TYPE_IMGMD, ImgToMdViewDeps } from "./img_to_md_view"
 import { ImgItem } from "./img_to_md_state";
 import { buildDescribePrompt } from "./describe";
 import { buildRefineMessages } from "./refine";
-import { setLang, pickLang, t, getLang } from "./i18n";
+import { t, getLang } from "./i18n";
+import { initPluginLanguage } from "./vendor/kit-obsidian/plugin-language";
 import { binaryToDataUrl } from "./vendor/kit/data-url";
 import { localDate } from "./vendor/kit/local-stamp";
 import { pdfPageCount, renderPdfPage, extractPdfPageText } from "./pdf_render";
@@ -67,20 +68,15 @@ export default class ImageToMarkdownPlugin extends Plugin {
    *  gesetzt (Muster lingotuner): sobald das Plugin-Objekt sichtbar ist, soll `api` da sein. */
   api!: OcrProviderApi & DescribeProviderApi;
   private shortcutsBridge!: ShortcutsBridge;
-  private settingTab?: ImageToMarkdownSettingTab;
 
   private openPath = (p: string): void => {
     const f = this.app.vault.getFileByPath(p);
     if (f !== null) void openNote(this.app, f);
   };
 
-  onunload(): void {
-    this.settingTab?.dispose();   // der Öffnen-Haken des Tabs wird erst hier abgenommen, nicht in hide()
-  }
-
   async onload() {
     setHttp(obsidianHttp);   // nur noch für die Fähigkeits-Probe der Settings
-    setLang(pickLang(getLanguage()));
+    initPluginLanguage();
     const saved = (await this.loadData()) as Partial<ImageToMarkdownSettings> | null;
     this.settings = mergeSettings(defaultSettings(), saved);
     // Anfrage-Einstellungen: laden, Altfeld `suppressThinking` nachziehen und danach entfernen.
@@ -136,8 +132,7 @@ export default class ImageToMarkdownPlugin extends Plugin {
       describeRaw: (p, o) => this.describeRawViaLlm(p, o),
     });
 
-    this.settingTab = new ImageToMarkdownSettingTab(this.app, this);
-    this.addSettingTab(this.settingTab);
+    this.addSettingTab(new ImageToMarkdownSettingTab(this.app, this));
     this.registerView(VIEW_TYPE_IMGMD, (leaf: WorkspaceLeaf) => new ImgToMdView(leaf, this.makeImgViewDeps()));
     this.addRibbonIcon("scan-text", "Image → Markdown", () => this.activateImgMdView());
     this.addCommand({ id: "open-sidebar", name: t("cmd.openSidebar"), callback: () => this.activateImgMdView() });

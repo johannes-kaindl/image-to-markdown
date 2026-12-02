@@ -1,46 +1,58 @@
-import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { PluginSettingTab } from "obsidian";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import type { Setting } from "obsidian";
 import { ImageToMarkdownSettingTab, defaultSettings } from "../src/settings";
 
-// Kit-Vertrag `installTabRefreshOnOpen` (gemessen an Obsidian 1.14.5): das Öffnen ruft `renderTab()`, nicht `display()`. Der Haken baut den Tab
-// nur dann bei JEDEM Öffnen neu auf, solange er installiert bleibt; ein Abbau in `hide()` ließ ihn nach dem ersten Schließen verschwinden.
-const NATIVE = vi.fn();
-type Proto = { renderTab?: () => void };
-
-beforeEach(() => { (PluginSettingTab.prototype as Proto).renderTab = NATIVE; NATIVE.mockClear(); });
-afterEach(() => { delete (PluginSettingTab.prototype as Proto).renderTab; vi.restoreAllMocks(); });
-
+// Floor 1.15.1: der Host zeichnet aus `getSettingDefinitions()` und ruft beim erneuten Zeigen die `render`-Hatches neu; ein Neuzeichnen
+// nach einer Aenderung ist `update()`. Der Tab hat deshalb weder `display()` noch einen Oeffnen-Haken.
 function makeTab() {
-  const plugin = { settings: defaultSettings(), model: "", activeEndpoint: null, llm: { hideSettings: vi.fn() }, onSourceResolved: undefined } as never;
-  const tab = new ImageToMarkdownSettingTab({} as never, plugin);
-  const rebuild = vi.spyOn(tab as unknown as { renderFallback(): void }, "renderFallback").mockImplementation(() => {});
-  return { tab, rebuild };
+  const plugin = {
+    settings: defaultSettings(), model: "", activeEndpoint: null,
+    llm: { hideSettings: vi.fn() }, onSourceResolved: (() => {}) as (() => void) | undefined,
+    offerFmMigration: vi.fn(() => Promise.resolve()),
+  };
+  return { plugin, tab: new ImageToMarkdownSettingTab({} as never, plugin as never) };
 }
 
-describe("Einstellungen-Tab: der Öffnen-Haken", () => {
-  it("jedes Öffnen baut den Tab neu auf, auch nach hide()", () => {
-    const { tab, rebuild } = makeTab();
-    const open = (): void => { (tab as unknown as Proto).renderTab?.(); };
-    open();
-    tab.hide();
-    open();
-    tab.hide();
-    open();
-    expect(rebuild).toHaveBeenCalledTimes(3);
-    expect(NATIVE).not.toHaveBeenCalled();
+/** Der Hatch einer Frontmatter-Key-Zeile, gezeichnet gegen ein Feld, das `eingabe` enthaelt; liefert den blur-Ausloeser. */
+function fmFeld(tab: ImageToMarkdownSettingTab, eingabe: string): () => void {
+  const gruppen = tab.getSettingDefinitions() as unknown as Array<{ items?: Array<{ render?: (s: Setting) => void }> }>;
+  const zeile = gruppen[gruppen.length - 1]!.items![1]!;
+  let blur: () => void = () => { throw new Error("kein blur registriert"); };
+  const text = {
+    setPlaceholder() { return text; }, setValue() { return text; }, getValue: () => eingabe,
+    inputEl: { addEventListener: (_e: string, fn: () => void) => { blur = fn; } },
+  };
+  zeile.render!({ addText: (cb: (t: typeof text) => void) => { cb(text); } } as unknown as Setting);
+  return () => blur();
+}
+
+afterEach(() => { vi.restoreAllMocks(); });
+
+describe("Einstellungen-Tab ohne display()", () => {
+  it("traegt keine eigene display()-Methode", () => {
+    expect(Object.prototype.hasOwnProperty.call(ImageToMarkdownSettingTab.prototype, "display")).toBe(false);
   });
 
-  it("hide() lässt den Haken stehen: renderTab bleibt die Funktion des Hakens, nicht die native", () => {
-    const { tab } = makeTab();
-    const hook = (tab as unknown as Proto).renderTab;
-    expect(hook).not.toBe(NATIVE);
-    tab.hide();
-    expect((tab as unknown as Proto).renderTab).toBe(hook);
+  it("zeichnet nach einem geaenderten Frontmatter-Key ueber update() neu", async () => {
+    const { tab, plugin } = makeTab();
+    const update = vi.spyOn(tab, "update").mockImplementation(() => {});
+    fmFeld(tab, "neuer_key")();
+    await vi.waitFor(() => { expect(update).toHaveBeenCalledTimes(1); });
+    expect(plugin.offerFmMigration).toHaveBeenCalledTimes(1);
   });
 
-  it("dispose() (aus onunload) nimmt den Haken ab: renderTab ist wieder die native Funktion", () => {
-    const { tab } = makeTab();
-    tab.dispose();
-    expect((tab as unknown as Proto).renderTab).toBe(NATIVE);
+  it("zeichnet bei unveraendertem Key nicht neu", () => {
+    const { tab, plugin } = makeTab();
+    const update = vi.spyOn(tab, "update").mockImplementation(() => {});
+    fmFeld(tab, "")();   // leer = Default = unveraendert
+    expect(plugin.offerFmMigration).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("hide() verwirft die Modell-Listen und haengt die Faehigkeits-Anzeige ab", () => {
+    const { tab, plugin } = makeTab();
+    tab.hide();
+    expect(plugin.llm.hideSettings).toHaveBeenCalledTimes(1);
+    expect(plugin.onSourceResolved).toBeUndefined();
   });
 });

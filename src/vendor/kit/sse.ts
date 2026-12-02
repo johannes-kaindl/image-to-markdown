@@ -1,9 +1,32 @@
-// vendored from code-kit@0.96.0, src/ts/pure/sse.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.97.0, src/ts/pure/sse.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { isRecord } from "./is-record";
+
 /** Ein `tool_calls`-Delta aus einem SSE-Chunk; `id`/`name` stehen nur im ersten Chunk eines Aufrufs. */
 export interface ToolCallDelta { index: number; id?: string; name?: string; argsDelta?: string }
 
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
+/** Token counts a server reports for one answer. Every field is optional: a field the server did not send stays absent, never `0`. `cachedTokens` is the
+ *  part of the prompt the server served from its cache (OpenAI `usage.prompt_tokens_details.cached_tokens`, llama.cpp `timings.cache_n`). */
+export interface SseUsage { promptTokens?: number; completionTokens?: number; totalTokens?: number; cachedTokens?: number }
+
+const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
+
+/** The counts one parsed chunk carries (OpenAI form `usage`, llama.cpp `timings.cache_n`), or `undefined` when it carries none. `usage: null`
+ *  (what OpenAI puts in every chunk but the last when `stream_options.include_usage` is on) is no usage. */
+function readUsage(j: { usage?: unknown; timings?: unknown }): SseUsage | undefined {
+  const out: SseUsage = {};
+  if (isRecord(j.usage)) {
+    const u = j.usage;
+    const set = (k: keyof SseUsage, v: number | undefined): void => { if (v !== undefined) out[k] = v; };
+    set("promptTokens", num(u.prompt_tokens));
+    set("completionTokens", num(u.completion_tokens));
+    set("totalTokens", num(u.total_tokens));
+    if (isRecord(u.prompt_tokens_details)) set("cachedTokens", num(u.prompt_tokens_details.cached_tokens));
+  }
+  if (out.cachedTokens === undefined && isRecord(j.timings)) {
+    const n = num(j.timings.cache_n);
+    if (n !== undefined) out.cachedTokens = n;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 /** Akkumuliert OpenAI-SSE-Deltas (content + Reasoning) aus einem (Teil-)Buffer;
@@ -24,18 +47,24 @@ function isRecord(v: unknown): v is Record<string, unknown> {
  *  gilt die Position im Array. Anders als content/Reasoning wird hier NUR `delta` gelesen, nie der
  *  `message`-Fallback: ein volles Message-Objekt ist keine Delta-Folge. Leeres Array, wenn keins da ist.
  *
+ *  `usage` = die Token-Zählung des Servers (OpenAI-Form: `usage.prompt_tokens`/`completion_tokens`/`total_tokens`, gecachte Prompt-Token aus
+ *  `usage.prompt_tokens_details.cached_tokens` oder llama.cpps `timings.cache_n`). Der Schluss-Chunk trägt sie bei leerem `choices`; `usage: null` der
+ *  Zwischen-Chunks zählt nicht. Je Feld gilt der letzte Wert im Buffer; ohne Zählung im Buffer bleibt `usage` `undefined` (nie `{}`, nie `0`).
+ *  Der Server schickt sie nur, wenn der Aufrufer `stream_options: { include_usage: true }` sendet (llama.cpp und LM Studio je nach Version auch ohne).
+ *
  *  Der Transport (`streamSSE`) bleibt bewusst plugin-lokal: er divergiert je nach Runtime
  *  (fetch ReadableStream vs. XMLHttpRequest, PROF-OBS-12) und ist nicht teilbar.
  *
  *  @example
  *  parseSSE('data: {"choices":[{"delta":{"content":"Hi"}}]}\n')
  *  // → { content: ["Hi"], reasoning: [], toolCalls: [], model: undefined, finishReason: undefined, rest: "", done: false } */
-export function parseSSE(buffer: string): { content: string[]; reasoning: string[]; toolCalls: ToolCallDelta[]; model?: string; finishReason?: string; rest: string; done: boolean } {
+export function parseSSE(buffer: string): { content: string[]; reasoning: string[]; toolCalls: ToolCallDelta[]; model?: string; finishReason?: string; usage?: SseUsage; rest: string; done: boolean } {
   const content: string[] = [];
   const toolCalls: ToolCallDelta[] = [];
   const reasoning: string[] = [];
   let model: string | undefined;
   let finishReason: string | undefined;
+  let usage: SseUsage | undefined;
   let done = false;
   const lines = buffer.split(/\r\n|\n|\r/);
   const rest = lines.pop() ?? "";
@@ -46,8 +75,10 @@ export function parseSSE(buffer: string): { content: string[]; reasoning: string
     if (data === "[DONE]") { done = true; continue; }
     try {
       type Delta = { content?: string; tool_calls?: unknown; reasoning_content?: string; reasoning?: string; thinking?: string };
-      const j = JSON.parse(data) as { model?: string; choices?: { delta?: Delta; message?: Delta; finish_reason?: string | null }[] };
+      const j = JSON.parse(data) as { model?: string; usage?: unknown; timings?: unknown; choices?: { delta?: Delta; message?: Delta; finish_reason?: string | null }[] };
       if (model === undefined && typeof j.model === "string") model = j.model;
+      const u = readUsage(j);
+      if (u) usage = { ...usage, ...u };
       const c0 = j.choices?.[0];
       if (finishReason === undefined && typeof c0?.finish_reason === "string" && c0.finish_reason) finishReason = c0.finish_reason;
       const d = c0?.delta ?? c0?.message;
@@ -69,5 +100,5 @@ export function parseSSE(buffer: string): { content: string[]; reasoning: string
       if (reason !== undefined) reasoning.push(reason);
     } catch { /* unvollständig — sollte bei kompletten Zeilen nicht passieren */ }
   }
-  return { content, reasoning, toolCalls, model, finishReason, rest, done };
+  return { content, reasoning, toolCalls, model, finishReason, usage, rest, done };
 }

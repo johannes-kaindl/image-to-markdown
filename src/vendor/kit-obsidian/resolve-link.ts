@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.115.0, src/obsidian/resolve-link.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.116.0, src/obsidian/resolve-link.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Resolves a link text or an embed's `src` to a vault file the way Obsidian resolves a wikilink: relative to the note that holds the
  *  link, vault-absolute, or by the shortest path (`metadataCache.getFirstLinkpathDest`). A plugin-own lookup would differ from the
  *  rest of the vault and surprise the user (3d-codeblocks `src/obsidian/file-source.ts`, header). The split of the text is

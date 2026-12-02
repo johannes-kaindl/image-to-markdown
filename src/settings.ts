@@ -7,7 +7,7 @@ import type { PdfPageSeparator } from "./pdf_to_md";
 import { DEFAULT_FM_MAP, type FrontmatterMap } from "./frontmatter_map";
 import { helpSettingDefinition, githubHelpUrls } from "./vendor/kit-obsidian/help-setting";
 import { DEFAULT_REQUEST_SETTINGS, type RequestSettings } from "./vendor/kit/sampling-profiles";
-import { renderSettingDefinitions, settingBodyHost, refreshSettingsTab, installTabRefreshOnOpen } from "./vendor/kit-obsidian/settings_walker";
+import { settingBodyHost } from "./vendor/kit-obsidian/settings_walker";
 import { fillMissingRowModels, migrateEndpointList, type EndpointConfig } from "./vendor/kit/endpoint_config";
 import { FolderSuggest } from "./vendor/kit-obsidian/folder-suggest";
 import type { EndpointChoice } from "./vendor/kit/endpoint-source";
@@ -146,20 +146,11 @@ export function makeVisionTestImage(token: string = VISION_TEST_TOKEN): string {
 
 export class ImageToMarkdownSettingTab extends PluginSettingTab {
   private confirmedModels = new Set<string>();
-  /** Cleanups der render-Hatches aus dem Fallback-Pfad — vor jedem Rebuild ausführen. */
-  private cleanupPrevious: () => void = () => { /* erster Lauf: nichts aufzuräumen */ };
   /** Von der Capability-Hatch gesetzt; das Modell-Dropdown ruft sie nach einem Wechsel. */
   private showCaps: (model: string) => void = () => { /* bis die Capability-Zeile gerendert ist */ };
 
-  private removeRefreshHook: () => void = () => { /* bis der Konstruktor es setzt */ };
-
   constructor(app: App, private plugin: ImageToMarkdownPlugin) {
     super(app, plugin);
-    // „Letzte Anfrage“ und Abweichungen sollen beim Oeffnen des Tabs aktuell sein (Rezept 6).
-    // Der volle Rebuild ist `renderFallback()`, NICHT `refresh()`: `refresh()` ruft in Obsidian >= 1.13 das
-    // native `update()`, das `renderTab()` aufruft — und das ist hier der Hook selbst (Rekursionsschutz),
-    // der Tab bliebe beim ersten Oeffnen leer (Smoke E1, Kaltstart).
-    this.removeRefreshHook = installTabRefreshOnOpen(this, () => { this.renderFallback(); });
   }
 
   /** Vertragspflicht der Kit-Verbindung: `hideSettings()` verwirft die Modell-Listen des Tabs. Ohne
@@ -169,11 +160,8 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
   hide(): void {
     this.plugin.llm.hideSettings();
     this.plugin.onSourceResolved = undefined;
-    super.hide();   // der Öffnen-Haken bleibt installiert: das Öffnen ruft renderTab(), und ohne Haken baute der Tab nur beim ersten Mal neu auf
+    super.hide();
   }
-
-  /** Nimmt den Öffnen-Haken ab. Gehört in `onunload` des Plugins, nicht in `hide()` (Kit-Vertrag `installTabRefreshOnOpen`). */
-  dispose(): void { this.removeRefreshHook(); }
 
   /** Probe der Settings-UI (Fähigkeits-Anzeige): gegen den aufgelösten Endpunkt, GANZE Config, weil
    *  der Schlüssel nach dem Schlüsselbund-Umzug nicht mehr in den Settings steht, sondern nur in
@@ -184,16 +172,13 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
   }
 
   // ── Die eine Wahrheit ──────────────────────────────────────────────────────
-  // Ab Obsidian 1.13 fragt der Host diese Struktur ab und ruft display() nie; nur so
-  // erscheinen die Einstellungen in der Settings-Suche. minAppVersion ist 1.11.4, dort
-  // gibt es die deklarative API noch nicht — deshalb zeichnet display() DIESELBE
-  // Struktur mit der klassischen Setting-API nach (Kit-Walker). Kein zweiter
-  // Definitionsbaum, der auseinanderlaufen kann.
+  // Der Host zeichnet aus dieser Struktur (Floor 1.15.1, kein `display()`); nur so
+  // erscheinen die Einstellungen in der Settings-Suche. Beim erneuten Zeigen laufen die
+  // `render`-Hatches neu („Letzte Anfrage“ und Abweichungen sind dann aktuell).
   //
   // Zeilen mit generischem Control sind deklarativ; alles Stateful (Endpunkt-Liste mit
   // Live-Erreichbarkeit, asynchron befülltes Modell-Dropdown, Taxonomie-Liste, die
-  // migrationsauslösenden Frontmatter-Felder) sind `render`-Hatches: EIN Code, der in
-  // beiden Pfaden unverändert läuft.
+  // migrationsauslösenden Frontmatter-Felder) sind `render`-Hatches.
   getSettingDefinitions(): SettingDefinitionItem[] {
     const fmFields: Array<[keyof FrontmatterMap, string]> = [
       ["sourceImage", "settings.fmMap.sourceImage"],
@@ -211,8 +196,7 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
       ["kindDescription", "settings.fmMap.kindDescription"],
     ];
     return [
-      // §8 Hilfe-Zeile: erstes Element, vor jeder Überschrift. Der Walker-Fallback zeichnet sie
-      // für ältere Obsidian-Versionen von selbst, kein zweiter Aufruf in display().
+      // §8 Hilfe-Zeile: erstes Element, vor jeder Überschrift.
       helpSettingDefinition({
         ...githubHelpUrls("image-to-markdown"),
         texts: {
@@ -231,9 +215,8 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
             render: (s: Setting) => { this.renderCapability(s); } },
           { name: t("settings.prompt.name"), desc: t("settings.prompt.desc"),
             render: (s: Setting) => { this.renderPrompt(s); } },
-          // min/max sind die UI-Seite derselben Grenze, die setControlValue erzwingt: das
-          // native 1.13-Zahlenfeld zeigt sie an, der Fallback (Textfeld) kennt sie nicht —
-          // deshalb bleibt die Prüfung in setControlValue die verbindliche.
+          // min/max sind die UI-Seite derselben Grenze, die setControlValue erzwingt; die
+          // Prüfung dort bleibt die verbindliche.
           { name: t("settings.pdfMaxPages.name"), desc: t("settings.pdfMaxPages.desc"),
             control: { type: "number", key: "pdfMaxPages", min: 1, max: 500 } },
           { name: t("settings.pdfRenderScale.name"), desc: t("settings.pdfRenderScale.desc"),
@@ -294,8 +277,7 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
 
   async setControlValue(key: string, value: unknown): Promise<void> {
     const settings = this.plugin.settings as unknown as Record<string, unknown>;
-    // pdfMaxPages kommt aus einem Textfeld (die klassische API kennt kein Zahlenfeld) —
-    // ungültige oder unsinnige Eingaben werden verworfen statt gespeichert, sonst landet
+    // Zahlenfelder: ungültige oder unsinnige Eingaben werden verworfen statt gespeichert, sonst landet
     // NaN in den Settings und die PDF-Schleife läuft ins Leere.
     if (key === "pdfMaxPages") {
       const n = Number(value);
@@ -311,7 +293,7 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
     await this.plugin.saveSettings();
   }
 
-  // ── Render-Hatches (ein Code, beide Pfade) ────────────────────────────────
+  // ── Render-Hatches ───────────────────────────────────────────────────────
 
   /** Endpunkt-Quelle, lokale Liste und Abschnitt „Anfrage“ — die verbindlichen §8-Bausteine aus dem Kit,
    *  gezeichnet von `createLlmConnection().renderSettings` in EINEM eigenen Host (es leert ihn beim
@@ -400,7 +382,7 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
           const updated = applyTaxonomyEdit(before, i, tx.getValue(), isAdder);
           if (updated.length === before.length && updated.every((e, k) => e === before[k])) return;   // unverändert → kein Re-Render
           this.plugin.settings.describeTaxonomy = updated;
-          void this.plugin.saveSettings().then(() => { this.refresh(); });
+          void this.plugin.saveSettings().then(() => { this.update(); });
         });
       });
       if (!isAdder) {
@@ -409,7 +391,7 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
           .setTooltip(t("settings.taxonomy.remove"))
           .onClick(() => {
             this.plugin.settings.describeTaxonomy = applyTaxonomyEdit(this.plugin.settings.describeTaxonomy, i, "", false);
-            void this.plugin.saveSettings().then(() => { this.refresh(); });
+            void this.plugin.saveSettings().then(() => { this.update(); });
           }));
       }
     });
@@ -433,35 +415,9 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
         const candidate: FrontmatterMap = { ...oldMap, [field]: tx.getValue().trim() || DEFAULT_FM_MAP[field] };
         if (candidate[field] === oldMap[field]) return;   // unverändert → kein Diff, kein Re-Render
         void this.plugin.offerFmMigration(oldMap, candidate)
-          .then(() => { this.refresh(); })
-          .catch((e: unknown) => { console.error("[i2m-migration]", e); this.refresh(); });
+          .then(() => { this.update(); })
+          .catch((e: unknown) => { console.error("[i2m-migration]", e); this.update(); });
       });
     });
-  }
-
-  // ── Imperativer Fallback (Obsidian < 1.13) ────────────────────────────────
-
-  // display() ist seit Obsidian 1.13 deprecated, bleibt aber der Fallback-Override für
-  // minAppVersion < 1.13. Interne Re-Renders gehen über refresh(), damit kein deprecated
-  // this.display()-Aufruf entsteht (Community-Review SOURCE-CODE-Check).
-  display(): void { this.renderFallback(); }
-
-  /** Zeichnet die Definitionen mit der klassischen Setting-API nach. Eigene Methode, damit
-   *  interne Re-Renders sie direkt aufrufen können, statt über das deprecated display(). */
-  private renderFallback(): void {
-    this.cleanupPrevious();
-    this.containerEl.empty();
-    this.cleanupPrevious = renderSettingDefinitions(
-      this.containerEl,
-      this.getSettingDefinitions(),
-      this,
-      this.app,
-    );
-  }
-
-  /** Re-Render nach einer Struktur-Änderung: nutzt die native 1.13-update()-API, wenn der
-   *  Host sie mitbringt, sonst den vollen Rebuild über den Fallback-Pfad. */
-  private refresh(): void {
-    refreshSettingsTab(this, () => { this.renderFallback(); });
   }
 }

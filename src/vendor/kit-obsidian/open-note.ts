@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.115.0, src/obsidian/open-note.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.116.0, src/obsidian/open-note.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** open-note — eine Notiz im Arbeitsbereich zeigen: Datei, Pfad oder Linktext, ein Aufruf (Welle 38, Divergenz-Lauf).
  *
  *  Vertrag: `openNote(app, target, opts?) → Promise<OpenNoteResult>`.

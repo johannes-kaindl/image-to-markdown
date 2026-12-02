@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.115.0"
+      "ref": "0.116.0"
     },
     "code-kit": {
-      "ref": "0.96.0"
+      "ref": "0.97.0"
     }
   },
   "targets": [
@@ -72,7 +72,8 @@
         "fold-case",
         "i18n",
         "regexp-escape",
-        "race-abort"
+        "race-abort",
+        "is-record"
       ]
     },
     {
@@ -142,7 +143,9 @@
         "plugin-settings",
         "open-note",
         "resolve-link",
-        "sidebar-view"
+        "sidebar-view",
+        "plugin-language",
+        "raster-canvas"
       ],
       "rewrite": [
         [

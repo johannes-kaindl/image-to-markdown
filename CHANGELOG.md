@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Changed
+- Image to Markdown now needs Obsidian 1.15.1 or newer (`minAppVersion` raised from 1.11.4). The settings page is drawn only from the declarative definitions, the old `display()` fallback is gone (obsidian-kit 0.116.0, code-kit 0.97.0).
+
+### Fixed
+- A PDF page that is too large to be turned into a picture at the chosen render scale now reports an error instead of sending an empty image to the model.
+
 ## [0.37.0] — 2026-12-01
 
 ### Fixed

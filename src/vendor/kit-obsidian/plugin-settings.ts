@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.115.0, src/obsidian/plugin-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.116.0, src/obsidian/plugin-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** plugin-settings — den Einstellungs-Tab eines Plugins öffnen (Welle 38, Divergenz-Lauf).
  *
  *  Vertrag: `openPluginSettings(app, pluginId) → boolean`. Öffnet das Einstellungsfenster (`app.setting.open()`) und darin den Tab `pluginId` (`openTabById`); `open()` allein landet auf dem zuletzt benutzten Tab (mailstone `src/main.ts:600`). Rückgabe `true`, wenn danach der Tab `pluginId` aktiv ist; `false`, wenn `app.setting` fehlt oder nicht die erwartete Form hat, wenn Obsidian wirft, oder wenn es keinen Tab dieser Id gibt (dann bleibt das Fenster auf dem zuletzt benutzten Tab offen). Der Aufrufer zeigt bei `false` eine Notice, wo die Einstellungen stehen (3d-codeblocks `src/main.ts:309`, svg-studio `src/main.ts:131`), oder ignoriert es.

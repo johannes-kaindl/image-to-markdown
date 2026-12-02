@@ -1,7 +1,8 @@
 import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
 import { PDF_WORKER_SRC } from "./pdf-worker-src.generated";
 import { reconstructPdfText } from "./pdf_to_md";
-import { base64ToBytes } from "./vendor/kit/data-url";
+import { base64ToBytes, binaryToDataUrl } from "./vendor/kit/data-url";
+import { encodeCanvas } from "./vendor/kit-obsidian/raster-canvas";
 
 let workerReady = false;
 
@@ -37,7 +38,10 @@ export async function renderPdfPage(bytes: ArrayBuffer, page: number, scale: num
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("2D-Canvas-Context nicht verfügbar");
     await pdfPage.render({ canvasContext: ctx, viewport }).promise;
-    return canvas.toDataURL("image/png");
+    // `toDataURL` liefert bei einer zu großen Fläche still "data:," — das Kit meldet den Fehler.
+    const png = await encodeCanvas(canvas);
+    if (!png.ok) throw new Error(png.detail);
+    return binaryToDataUrl(png.bytes, "png");
   } finally { await doc.destroy(); }
 }
 
