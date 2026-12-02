@@ -6,7 +6,7 @@ We will do this together, one step at a time, with a concrete example. This is n
 
 What you need before we start:
 
-- Obsidian 1.11.4 or newer (Desktop or Mobile).
+- Obsidian 1.15.1 or newer (Desktop or Mobile).
 - A few minutes and one note with an embedded image of some text — a scanned page, a whiteboard photo, a screenshot of a document. Anything readable.
 
 Let's go.
