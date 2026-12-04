@@ -149,6 +149,48 @@ Default-Prompt:
 
 Der Settings-Tab zeigt außerdem einen **Verbindungs-Status** mit „**Verbindung prüfen**" sowie eine **„Vision-Fähigkeit"**-Zeile mit „**Vision testen**"-Button, der aktiv prüft, ob das gewählte Modell wirklich Bilder lesen kann — Details im [Handbuch](https://github.com/johannes-kaindl/image-to-markdown/blob/main/docs/manual/reference.md#vision-capability-detection).
 
+## Command line
+
+Das Plugin meldet Befehle am Command Line Interface von Obsidian an (dort in den allgemeinen Einstellungen einzuschalten; es gibt die Schnittstelle seit Obsidian 1.12.2, dieses Plugin braucht ohnehin 1.15.1). Aufruf: `obsidian <befehl>`, gegen die laufende Desktop-App, Antworten auf Englisch (ein Fehlertext vom Modellserver kommt in der Sprache der App). `vault=<Name>` steht **vor** dem Befehl: Ein Plugin-Befehl in einem Vault, der nicht der Standard-Vault ist, wird nur so erreicht, ohne antwortet das CLI `Error: Command … not found`. Für Skripte `format=json` anhängen und `ok` lesen: Der Exit-Code des CLI ist auch bei Fehlern 0 (`obsidian-shell run` macht daraus 20).
+
+Alle Befehle **lesen nur**; Transkript- und Beschreibungs-Notizen entstehen in der Seitenleiste.
+
+| Befehl | Parameter | Wirkung |
+|---|---|---|
+| `image-to-markdown:status` | | Nennt die Befehle und die Einstellungen, die ihr Verhalten bestimmen (keine Endpunkt-Adresse, kein Schlüssel) |
+| `image-to-markdown:check-connection` | | Löst den Vision-Endpunkt neu auf, wie die Statuszeile der Seitenleiste, und sagt, ob einer antwortet |
+| `image-to-markdown:extract-text` | `path=` oder `file=` (ein Bild: png, jpg, jpeg, webp, gif) | Liefert den Text, den das Vision-Modell im Bild liest |
+| `image-to-markdown:describe-image` | `path=` oder `file=`; wahlweise `language=en\|de`, `length=short\|normal\|long`, `categories=a,b` | Liefert eine Beschreibung mit Kategorie und Schlagwörtern |
+| `image-to-markdown:fm-migration-preview` | `field=<Eintrag der Frontmatter-Zuordnung>`, `key=<neuer Name>` | Listet die Notizen, die eine Änderung dieses Eintrags umschreiben würde, und die mit Schlüsselkonflikt |
+
+Beispiele (JSON-Antworten auf die tragenden Felder gekürzt):
+
+```text
+$ obsidian image-to-markdown:extract-text file=receipt.png
+Read 31 characters from pics/receipt.png; nothing was written.
+TOTAL 42
+thank you for shopping
+
+$ obsidian image-to-markdown:describe-image path=pics/receipt.png format=json
+{"ok":true,"effect":"none","data":{"image":"pics/receipt.png","text":"An invented receipt with a total.","category":"receipt","tags":["shop","total"],"model":"stand-in-vision"}, …}
+
+$ obsidian image-to-markdown:check-connection format=json
+{"ok":true,"effect":"none","data":{"reachable":true,"endpoint_source":"local","model":"stand-in-vision","backend":"unknown","reason":null}, …}
+
+$ obsidian image-to-markdown:fm-migration-preview field=sourceImage key=origin
+Changing sourceImage from "source_image" to "origin" would rewrite 1 note of the vault and skip 1 with a key conflict. Nothing was written.
+rewrite: out/Ours.md
+conflict: out/Clash.md
+
+$ obsidian image-to-markdown:extract-text path=pics/receipt.png format=json
+{"ok":false,"error":{"code":"refused","message":"no vision endpoint is reachable","hint":"Check the endpoint in the settings, or run image-to-markdown:check-connection."}, …}
+```
+
+- **Das Bild geht an den eingestellten Endpunkt**, wie aus der Seitenleiste.
+- **Wartezeit:** `check-connection`, `extract-text` und `describe-image` antworten nach 240 Sekunden `failed`. Eine vom Server abgeschnittene Antwort ist nicht als solche markiert.
+- **Abgelehnt:** `extract-text`, solange als OCR-Weg „Apple-Kurzbefehl“ eingestellt ist; beide Bildbefehle, wenn kein Endpunkt erreichbar ist. PDFs werden in der Seitenleiste transkribiert.
+- **Frontmatter-Zuordnung:** Der Befehl ist eine Vorschau. Die Änderung selbst wird in den Einstellungen vorgenommen und dort Notiz für Notiz geprüft.
+
 ## Funktionsweise
 
 - Für jedes ausgewählte Bild baut das Plugin einen multimodalen chat-completions-Request (das Bild im `content`-Array) an den konfigurierten OpenAI-kompatiblen Vision-Endpoint und streamt das Markdown zurück (SSE; `content` + `reasoning_content`).

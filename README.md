@@ -145,6 +145,48 @@ Open **Settings → Community plugins → Image to Markdown**. The settings live
 
 Next to the input fields the settings tab shows a **connection status** indicator with a **"Test connection"** button, and a **"Vision capability"** row with a **"Test vision"** button that confirms whether the selected model can actually read images — see the [manual reference](https://github.com/johannes-kaindl/image-to-markdown/blob/main/docs/manual/reference.md#vision-capability-detection).
 
+## Command line
+
+The plugin adds commands to Obsidian's command line interface (it has to be switched on in Obsidian's general settings; the interface exists since Obsidian 1.12.2, and this plugin needs 1.15.1 anyway). They run as `obsidian <command>`, work against the running desktop app and answer in English (an error text that comes from the model server is passed on in the language of the app). Put `vault=<name>` **in front of** the command to pick a vault: a plugin command in a vault that is not the default vault is reached only that way, without it the CLI answers `Error: Command … not found`. Add `format=json` for scripts and read `ok` in that answer: the exit code of the CLI is 0 for errors too (`obsidian-shell run` turns such an answer into exit code 20).
+
+All commands **only read**; transcript and description notes are written in the sidebar.
+
+| Command | Parameters | What it does |
+|---|---|---|
+| `image-to-markdown:status` | | Lists the commands and the settings that decide what they do (no endpoint address, no key) |
+| `image-to-markdown:check-connection` | | Resolves the vision endpoint anew, like the status line of the sidebar, and says whether one answers |
+| `image-to-markdown:extract-text` | `path=` or `file=` (one image: png, jpg, jpeg, webp, gif) | Returns the text the vision model reads in the image |
+| `image-to-markdown:describe-image` | `path=` or `file=`; optional `language=en\|de`, `length=short\|normal\|long`, `categories=a,b` | Returns a description with category and tags |
+| `image-to-markdown:fm-migration-preview` | `field=<entry of the frontmatter mapping>`, `key=<new name>` | Lists the notes a change of that entry would rewrite, and those with a key conflict |
+
+Examples (JSON answers shortened to the fields that carry the result):
+
+```text
+$ obsidian image-to-markdown:extract-text file=receipt.png
+Read 31 characters from pics/receipt.png; nothing was written.
+TOTAL 42
+thank you for shopping
+
+$ obsidian image-to-markdown:describe-image path=pics/receipt.png format=json
+{"ok":true,"effect":"none","data":{"image":"pics/receipt.png","text":"An invented receipt with a total.","category":"receipt","tags":["shop","total"],"model":"stand-in-vision"}, …}
+
+$ obsidian image-to-markdown:check-connection format=json
+{"ok":true,"effect":"none","data":{"reachable":true,"endpoint_source":"local","model":"stand-in-vision","backend":"unknown","reason":null}, …}
+
+$ obsidian image-to-markdown:fm-migration-preview field=sourceImage key=origin
+Changing sourceImage from "source_image" to "origin" would rewrite 1 note of the vault and skip 1 with a key conflict. Nothing was written.
+rewrite: out/Ours.md
+conflict: out/Clash.md
+
+$ obsidian image-to-markdown:extract-text path=pics/receipt.png format=json
+{"ok":false,"error":{"code":"refused","message":"no vision endpoint is reachable","hint":"Check the endpoint in the settings, or run image-to-markdown:check-connection."}, …}
+```
+
+- **The image leaves for the configured endpoint**, as it does from the sidebar.
+- **Waiting:** `check-connection`, `extract-text` and `describe-image` answer `failed` after 240 seconds. A reply the server cut off is not marked as such.
+- **Refused:** `extract-text` while the OCR method is "Apple Shortcut"; both image commands when no endpoint is reachable. PDFs are transcribed in the sidebar.
+- **Frontmatter mapping:** the command is a preview. The change itself is made, and reviewed note by note, in the settings.
+
 ## How it works
 
 For each selected image, the plugin builds a multimodal chat-completions request — the image lives in the `content` array — to the configured OpenAI-compatible vision endpoint, and streams the Markdown back over SSE (`content` plus `reasoning_content`). It then writes one transcript note per image with a `transcribed_by` frontmatter field (the model name taken from `response.model`, because some servers such as LM Studio ignore the request's `model` field and use the loaded model instead) and replaces the image embed in the source note with an embed of the new note. The result is non-destructive and idempotent.
