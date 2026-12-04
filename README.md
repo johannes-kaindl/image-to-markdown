@@ -183,7 +183,7 @@ $ obsidian image-to-markdown:extract-text path=pics/receipt.png format=json
 ```
 
 - **The image leaves for the configured endpoint**, as it does from the sidebar.
-- **Waiting:** `check-connection`, `extract-text` and `describe-image` answer `failed` after 240 seconds. A reply the server cut off is not marked as such.
+- **Waiting:** `extract-text` and `describe-image` wait up to 240 seconds and can end in an error (`failed`) when the model is loaded cold, that is, has to be loaded first. `check-connection` gives each entry of the endpoint list 5 seconds to answer the reachability probe; above that lies the same limit of 240 seconds for the whole command. A reply the server cut off is not marked as such.
 - **Refused:** `extract-text` while **Text extraction path** is set to "Apple Shortcut"; both image commands when no endpoint is reachable. PDFs are transcribed in the sidebar.
 - **Frontmatter mapping:** the command is a preview. The change itself is made, and reviewed note by note, in the settings.
 

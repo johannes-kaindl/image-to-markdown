@@ -187,7 +187,7 @@ $ obsidian image-to-markdown:extract-text path=pics/receipt.png format=json
 ```
 
 - **Das Bild geht an den eingestellten Endpunkt**, wie aus der Seitenleiste.
-- **Wartezeit:** `check-connection`, `extract-text` und `describe-image` antworten nach 240 Sekunden `failed`. Eine vom Server abgeschnittene Antwort ist nicht als solche markiert.
+- **Wartezeit:** `extract-text` und `describe-image` warten bis zu 240 Sekunden und können mit einem Fehler (`failed`) enden, wenn das Modell kalt ist, also erst geladen werden muss. `check-connection` gibt jedem Eintrag der Endpunkt-Liste 5 Sekunden für die Erreichbarkeitsprobe; darüber liegt dieselbe Frist von 240 Sekunden für den ganzen Befehl. Eine vom Server abgeschnittene Antwort ist nicht als solche markiert.
 - **Abgelehnt:** `extract-text`, solange als **Text-Erkennungsweg** „Apple-Kurzbefehl“ eingestellt ist; beide Bildbefehle, wenn kein Endpunkt erreichbar ist. PDFs werden in der Seitenleiste transkribiert.
 - **Frontmatter-Zuordnung:** Der Befehl ist eine Vorschau. Die Änderung selbst wird in den Einstellungen vorgenommen und dort Notiz für Notiz geprüft.
 
