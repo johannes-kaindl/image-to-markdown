@@ -66,6 +66,9 @@ describe_provider.ts Anbieter-API v1 `describeImage` (Kit-Vertrag `describe-prov
                     die Pflichten des Anbieters (nie leerer `text`, `category` wortgleich aus `categories`, schon
                     abgebrochenes Signal → `aborted` ohne Backend). Das Backend (`main.ts::describeRawViaLlm`) ist immer das
                     Vision-LLM ohne Denken, nie der Kurzbefehl; PDF ist `unsupported`. Reiner Kern.
+cli.ts              Die Befehle am Obsidian-CLI (`image-to-markdown:status` und lesende Aktionen) auf der Kit-Hilfe
+                    `cli-actions`: dünne Übersetzer, die Plugin-API, `checkConnection` und `planFmMigration` rufen.
+                    Ohne direkten obsidian-Import; angemeldet in `main.ts::registerCli`.
 resolve_endpoint.ts Konstanten rund um die Endpunkt-Quelle (`ENDPOINT_CALLER`); die Auflösung macht die
                     Kit-Verbindung.
 diff_modal.ts       DiffModal (Modal): Zeilen-Diff alt↔neu mit Checkbox pro Hunk (Default: alle an),

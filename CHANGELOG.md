@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Added
+- Commands for Obsidian's command line interface: `image-to-markdown:status`, `check-connection`, `extract-text` and `describe-image` (one image each, through the same plugin API other plugins use) and `fm-migration-preview` (which notes a change of the frontmatter mapping would rewrite). All of them only read; writing stays in the app.
+
 ## [0.38.0] — 2026-12-02
 
 ### Changed

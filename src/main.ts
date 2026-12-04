@@ -27,7 +27,9 @@ import { pdfPageCount, renderPdfPage, extractPdfPageText } from "./pdf_render";
 import { writePdfTranscript, countNonWhitespace, PDF_TEXTLAYER_MIN_CHARS } from "./pdf_to_md";
 import { DiffModal } from "./diff_modal";
 import { CardCache } from "./card_cache";
-import { diffMappings, planMigration } from "./fm_migration";
+import { diffMappings, planMigration, type MigrationPlan } from "./fm_migration";
+import { cliState, imageCliActions } from "./cli";
+import { registerCliActions } from "./vendor/kit-obsidian/cli-actions";
 import { askMigration } from "./migration_modal";
 import type { FrontmatterMap } from "./frontmatter_map";
 import { copyToClipboard } from "./vendor/kit-obsidian/clipboard";
@@ -131,6 +133,7 @@ export default class ImageToMarkdownPlugin extends Plugin {
       defaultLang: () => getLang(),
       describeRaw: (p, o) => this.describeRawViaLlm(p, o),
     });
+    this.registerCli();
 
     this.addSettingTab(new ImageToMarkdownSettingTab(this.app, this));
     this.registerView(VIEW_TYPE_IMGMD, (leaf: WorkspaceLeaf) => new ImgToMdView(leaf, this.makeImgViewDeps()));
@@ -157,6 +160,37 @@ export default class ImageToMarkdownPlugin extends Plugin {
       menu.addItem(item => item.setTitle("Image → Markdown").setIcon("scan-text").onClick(() => void runImgToMd(this.makeImgIO(), f.path, { onlyRaw: raw, map: this.fmMap() })));
     }));
     this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.refreshImgViews()));
+  }
+
+  /** Die Befehle am Obsidian-CLI (`image-to-markdown:status` und die Aktionen aus `cli.ts`); auf einer App ohne die API geschieht nichts. */
+  private registerCli(): void {
+    registerCliActions(this, imageCliActions({
+      api: this.api,
+      ocrMethod: () => this.settings.ocrMethod,
+      checkConnection: () => this.checkConnection(),
+      endpointSource: () => this.endpointSource(),
+      fmMap: () => this.fmMap(),
+      planFmMigration: (oldMap, newMap) => this.planFmMigration(oldMap, newMap),
+      timers: window,
+    }), {
+      state: () => cliState(this.settings, {
+        endpointSource: this.endpointSource(),
+        model: this.model,
+        resolveReason: this.llm.source().reason,
+        sidebarOpen: this.app.workspace.getLeavesOfType(VIEW_TYPE_IMGMD).length > 0,
+      }),
+    });
+  }
+
+  private endpointSource(): "manager" | "local" {
+    return findEndpointManager(this.app) ? "manager" : "local";
+  }
+
+  /** Endpunkt neu auflösen und die Denk-Knöpfe nachziehen: Statuszeile der Sidebar und CLI `check-connection`. */
+  async checkConnection() {
+    const src = await this.llm.resolve({ force: true });
+    this.refreshThinkingControls();
+    return src;
   }
 
   /** Nachrichten für ein Bild (Text-Prompt + Bild als image_url-Data-URL). Bildteile baut das Plugin
@@ -302,9 +336,7 @@ export default class ImageToMarkdownPlugin extends Plugin {
     const changes = diffMappings(oldMap, newMap);
     if (changes.length === 0) return;
 
-    const files = this.app.vault.getMarkdownFiles();
-    const withContent = await Promise.all(files.map(async f => ({ path: f.path, content: await this.app.vault.read(f) })));
-    const plan = planMigration(withContent, oldMap, newMap);
+    const plan = await this.planFmMigration(oldMap, newMap);
 
     if (plan.migrations.length === 0 && plan.conflicts.length === 0) {
       this.settings.frontmatterMap = newMap;
@@ -334,6 +366,13 @@ export default class ImageToMarkdownPlugin extends Plugin {
     } catch (e) {
       console.error("[i2m-migration]", e);
     }
+  }
+
+  /** Liest alle Notizen und plant die Migration, ohne zu schreiben: Dialog der Einstellungen und CLI `fm-migration-preview`. */
+  private async planFmMigration(oldMap: FrontmatterMap, newMap: FrontmatterMap): Promise<MigrationPlan> {
+    const files = this.app.vault.getMarkdownFiles();
+    const withContent = await Promise.all(files.map(async f => ({ path: f.path, content: await this.app.vault.read(f) })));
+    return planMigration(withContent, oldMap, newMap);
   }
 
   private makeImgIO(): ImgToMdIO {
@@ -516,8 +555,7 @@ export default class ImageToMarkdownPlugin extends Plugin {
       getMode: () => this.settings.mode,
       setMode: (m) => { this.settings.mode = m; void this.saveSettings(); },
       connectionStatus: async () => {
-        const src = await this.llm.resolve({ force: true });
-        this.refreshThinkingControls();
+        const src = await this.checkConnection();
         return { ok: src.config !== null, endpoint: src.config?.url ?? null };
       },
       // Mit Manager gibt es keinen lokalen Rückfall — ohne aufgelösten Endpunkt bleibt die Liste leer.
