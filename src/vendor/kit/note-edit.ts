@@ -113,8 +113,7 @@ function replaceDiff(editor: EditorHandle, cur: string, next: string): void {
   editor.replaceRange(next.slice(a, next.length - b), posAt(cur, a), posAt(cur, cur.length - b));
 }
 
-/** Vergleichsform zweier Notiztexte: ohne führendes BOM, `\r\n` als `\n`. */
-/** Der Text ohne führenden BOM und mit `\n` als Zeilenende: so führt ihn der Quell-Editor, und so speichert Obsidian eine dort offene Notiz. */
+/** Vergleichsform eines Notiztexts: ohne führenden BOM, `\r\n` als `\n`. So führt ihn der Quell-Editor, und so speichert Obsidian eine dort offene Notiz. */
 export function plainNoteText(text: string): string { return (text.startsWith(BOM) ? text.slice(1) : text).replace(/\r\n/g, "\n"); }
 
 /** Derselbe Stand im Sinn von `swapNote` (S1): gleich nach Abzug eines führenden BOM und mit `\r\n` als `\n`. */
