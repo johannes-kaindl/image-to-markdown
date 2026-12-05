@@ -58,9 +58,9 @@ npm run version-bump 0.3.0        # Version synct package.json/manifest.json/ver
 
 ## Context index
 
-- Bevor du `src/main.ts` oder in der App (`src/vendor/kit-app/image-to-markdown/`) `obsidian/app.ts`, `obsidian/settings.ts`, `core/img-to-md.ts` oder eine andere Datei der LLM-Anbindung (`core/vision-client.ts`, `obsidian/llm-call.ts`, `core/capabilities.ts`, `core/request-params.ts`) liest oder änderst: `.claude/rules/llm-verbindung.md` (Endpunkt-Quelle, Verbindung, Server-Eigenheiten).
+- Bevor du `src/main.ts` oder in der App `src/vendor/kit-app/image-to-markdown/obsidian/app.ts`, `src/vendor/kit-app/image-to-markdown/obsidian/settings.ts`, `src/vendor/kit-app/image-to-markdown/core/img-to-md.ts` oder eine andere Datei der LLM-Anbindung (`src/vendor/kit-app/image-to-markdown/core/vision-client.ts`, `src/vendor/kit-app/image-to-markdown/obsidian/llm-call.ts`, `src/vendor/kit-app/image-to-markdown/core/capabilities.ts`, `src/vendor/kit-app/image-to-markdown/core/request-params.ts`) liest oder änderst: `.claude/rules/llm-verbindung.md` (Endpunkt-Quelle, Verbindung, Server-Eigenheiten).
 - Bevor du unter `src/vendor/` liest oder änderst oder das Kit neu vendorst: `.claude/rules/vendor-kit.md`.
-- Bevor du den PDF-Weg (App: `core/pdf-to-md.ts`, `obsidian/pdf-render.ts`; Plugin: `src/main.ts`) oder `scripts/build-pdf-worker.mjs` änderst: `.claude/rules/pdf.md`.
+- Bevor du den PDF-Weg (`src/vendor/kit-app/image-to-markdown/core/pdf-to-md.ts`, `src/vendor/kit-app/image-to-markdown/obsidian/pdf-render.ts`; Plugin: `src/main.ts`) oder `scripts/build-pdf-worker.mjs` änderst: `.claude/rules/pdf.md`.
 - Vor Änderungen an Modulstruktur oder Dateinamen: `docs/internal/architecture.md`.
 - Bevor du eine Entscheidung „bewusst so“ übernimmst: `docs/internal/decisions.md`.
 - Bevor du den GUI-Smoke fährst oder änderst: `docs/SMOKE.md`, `../.claude/rules/gui-smoke-treiber.md`, `../.claude/rules/obsidian-instanz.md`, `../.claude/rules/cdp-lock.md`, `../.claude/rules/staging-vaults.md`.
