@@ -47,7 +47,6 @@ Every filename below is referenced by at least one doc; together they are the co
 | `pdf-sidebar.png` | `README.md`, `README.de.md` (Features) | The sidebar list with an **embedded PDF**: the file name, **"N pages"**, and the **"Page [ ] to [ ]"** range inputs. The "pick your pages" state before pressing Transcribe. |
 | `pdf-streaming.png` | `README.md`, `README.de.md` (Features) | PDF transcription in progress: **one card per page** (`<name> · page k/n`), at least one streaming live. Shows that a PDF becomes one note from many page cards. |
 | `exists-open.png` | `README.md`, `README.de.md` (idempotency) | A sidebar entry whose source already has a transcript: the **"✓ transcript exists"** badge + **"open"** link, checkbox **off** (override is opt-in). |
-| `diff-modal.png` | `README.md`, `README.de.md` (non-destructive / idempotency) | The **"Overwrite `<file>`?"** diff modal shown before an opt-in re-transcribe overwrites an existing transcript note: a line-by-line diff with a **checkbox per changed hunk** (selective apply, all ticked by default) and the **"Cancel"** / **"Apply"** buttons. |
 | `sidebar-streaming.png` | `README.md`, `README.de.md` (Features) | A single transcription card with the **finished** Markdown (headings, bullet list, GFM table), the collapsed **thinking block** and the **copy button**. ⚠️ The name says streaming, the image shows the **result** — deliberately: the live stream is already carried by `hero.png` and `pdf-streaming.png`, and this shot's job is to show what comes out. Renaming it would break the URLs in both READMEs for no gain. |
 | `describe-mode.png` | `README.md`, `README.de.md` (Features) | The sidebar's mode switch **"Transcribe"** / **"Describe"** (with **"Describe"** active) plus a finished description card: image + description text, an editable **Category** field (with taxonomy suggestions) and free-form **Tags**, and the **"Save description"** button. |
 | `refine.png` | `README.md`, `README.de.md` (Features) | A transcript card mid-refinement: the **"Refine"** feedback field, a scrollable history with the original transcription plus at least one refinement round, a per-round expandable **thinking** block, a **[Copy] [Create note]** action pair on each version, and the sidebar footer's **"Discard results"** / **"Apply"** buttons. |
@@ -78,14 +77,6 @@ Every filename below is referenced by at least one doc; together they are the co
 
 - **Shows:** a sidebar list entry for a source (image or PDF) that **already has a transcript**: the **"✓ transcript exists"** badge and a clickable **"open"** link, with the checkbox **unchecked** (re-transcribing/overwriting is opt-in via ticking it). Easiest to produce by opening the transcript note itself — its embedded source appears here as "exists".
 - **Frame:** crop to the one list row. Width ~900–1200 px.
-
-### `diff-modal.png`
-
-- **Shows:** the diff-confirm modal that gates the plugin's one destructive operation — re-transcribing a source whose transcript note already exists, with **override ticked**. Title reads **"Overwrite `<file>`?"**. Below it, a line-by-line diff of old vs. new content, grouped into
-
-  **hunks**: each changed hunk has its own **checkbox** (ticked by default — this is the selective-apply feature, so untick at least one to show that it is possible), unchanged context lines have none. `+`/`-` markers should be visible on the changed lines. Footer has **"Cancel"** and a highlighted **"Apply"** button (`mod-warning`).
-- **Tip:** produce it by re-transcribing (with the row checkbox ticked) a source that already has a transcript note, ideally one you hand-edited slightly first so the diff has a few hunks to show off the per-hunk checkboxes.
-- **Frame:** the modal only. Width ~800–1100 px.
 
 ### `sidebar-streaming.png`
 
@@ -167,7 +158,7 @@ Every filename below is referenced by at least one doc; together they are the co
 1. **Set Obsidian to English** (*Settings → About → Language → English*, reload) so the UI strings match this contract. Switch back to your language afterwards.
 
 2. **Demo vault — built, not hand-made.** `npm run build && npm run shots -- --setup` creates it from `docs/images/fixture/` at `$STAGING_VAULTS_DIR/image-to-markdown`, with this repo's build deployed into it (**not** whatever the plugin store installed — those carry the same version number and are indistinguishable from the outside). The fixture ships:
-   - `Field notes.md` — embeds `field-notes.png` plus a `photo.heic` for the disabled state (`tutorial-sidebar.png`), and `Field notes (transcript).md` gives it an existing transcript for the idempotency shots (`exists-open.png`, `diff-modal.png`).
+   - `Field notes.md` — embeds `field-notes.png` plus a `photo.heic` for the disabled state (`tutorial-sidebar.png`), and `Field notes (transcript).md` gives it an existing transcript for the idempotency shots (`exists-open.png`).
    - `Trail handbook.md` — embeds a three-page born-digital PDF **with a real text layer**, for the PDF shots and the "use embedded PDF text" path.
    - `Water cycle.md` — a schematic for describe mode; `Reading list.md` — no images at all, for the empty state.
 
