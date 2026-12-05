@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Changed
+- The plugin code now lives in obsidian-kit as the app `image-to-markdown` and is vendored into this repository; the plugin itself only mounts it and ships pdf.js with its worker. Behaviour, settings, commands, the plugin API v1 and the stylesheet are unchanged.
+
 ### Added
 - Commands for Obsidian's command line interface: `image-to-markdown:status`, `check-connection`, `extract-text` and `describe-image` (one image each, through the same plugin API other plugins use) and `fm-migration-preview` (which notes a change of the frontmatter mapping would rewrite). All of them only read; writing stays in the app.
 

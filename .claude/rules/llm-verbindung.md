@@ -1,17 +1,20 @@
 ---
 paths:
   - "src/main.ts"
-  - "src/settings.ts"
-  - "src/vision_client.ts"
-  - "src/llm_call.ts"
-  - "src/http.ts"
-  - "src/capabilities.ts"
-  - "src/request_params.ts"
-  - "src/resolve_endpoint.ts"
-  - "src/ocr_provider.ts"
-  - "src/img_to_md.ts"
-  - "scripts/gui-smoke.ts"
+  - "src/vendor/kit-app/image-to-markdown/index.ts"
+  - "src/vendor/kit-app/image-to-markdown/obsidian/app.ts"
+  - "src/vendor/kit-app/image-to-markdown/obsidian/settings.ts"
+  - "src/vendor/kit-app/image-to-markdown/obsidian/llm-call.ts"
+  - "src/vendor/kit-app/image-to-markdown/obsidian/http.ts"
+  - "src/vendor/kit-app/image-to-markdown/core/vision-client.ts"
+  - "src/vendor/kit-app/image-to-markdown/core/capabilities.ts"
+  - "src/vendor/kit-app/image-to-markdown/core/request-params.ts"
+  - "src/vendor/kit-app/image-to-markdown/core/resolve-endpoint.ts"
+  - "src/vendor/kit-app/image-to-markdown/core/ocr-api.ts"
+  - "src/vendor/kit-app/image-to-markdown/core/img-to-md.ts"
 ---
+
+Der Code liegt seit Welle 42 im obsidian-kit; Dateinamen ohne Wurzel meinen `src/vendor/kit-app/image-to-markdown/` (im Kit `src/apps/image-to-markdown/`). Geändert wird im Kit.
 
 # LLM-Anbindung, Endpunkt-Quelle und Vision — Gotchas
 
@@ -19,7 +22,7 @@ Gotchas zur Kit-Verbindung `createLlmConnection` (`plugin.llm`) und zum Vision-W
 
 ## Verbindung
 
-- **Der Chat-Weg ist die Kit-Verbindung `createLlmConnection` (`plugin.llm`), nicht ein eigener Client.** Seit Welle 15 (0.28.0). Fristen sind die des Kits und statisch: Idle 120 s, erster Chunk 600 s (JIT-ladendes Modell, großes Bild), ohne Stream 900 s. Die Nicht-Stream-Aufrufe (Befehl, Kontextmenü, Anbieter-API, Vision-Test) laufen mit `stream: false`. Die Fehlertexte baut `llm_call.ts::chatOutOrThrow` aus `kind` über `t("chat.err.*")`.
+- **Der Chat-Weg ist die Kit-Verbindung `createLlmConnection` (`plugin.llm`), nicht ein eigener Client.** Seit Welle 15 (0.28.0). Fristen sind die des Kits und statisch: Idle 120 s, erster Chunk 600 s (JIT-ladendes Modell, großes Bild), ohne Stream 900 s. Die Nicht-Stream-Aufrufe (Befehl, Kontextmenü, Anbieter-API, Vision-Test) laufen mit `stream: false`. Die Fehlertexte baut `obsidian/llm-call.ts::chatOutOrThrow` aus `kind` über `t("chat.err.*")`.
 - **Die Verbindung schwärzt Geheimnisse vor dem Senden (umkehrbar, Bildteile nie).** Das Anfrage-Profil (Modus `transform`) und der Abschnitt „Anfrage“ kommen ebenfalls aus der Verbindung.
 - **Der Schlüssel kommt aus `(await llm.resolve()).config`, nicht aus den Settings.** Er liegt im Obsidian-Schlüsselbund.
 
@@ -30,7 +33,7 @@ Gotchas zur Kit-Verbindung `createLlmConnection` (`plugin.llm`) und zum Vision-W
 - **`settings.choice` hält die Wahl gegenüber dem Manager und gilt nur mit Manager** (ein Modellname ist an seinen Endpunkt gebunden).
 - **Es gibt keine eigene Modell-Zeile mehr (Welle 17).** Die Fähigkeits-Anzeige folgt über `onResolved` dem Modell der Zeile — **nur bei geändertem Modell**, sonst ruft ihre Probe die Auflösung im Kreis (gemessen: Renderer hing, F1–V1 Zeitüberschreitung).
 - **Ein Manager ohne Endpunkt ergibt KEINEN lokalen Rückfall** (Kit-Vertrag).
-- **GUI-Smoke F1–F3 legen einen Fake-Manager in den Plugin-Slot und stellen den Slot im `finally` und im Abbruch-Handler zurück;** V1–V5 prüfen Schlüssel, Schlüsselbund, Nicht-Stream, Schwärzung und das Fehlen der Einstellung „Stufenwahl im Chat“ gegen einen Fake-Endpunkt. **CL1/CL2 legen einen Fake-Manager mit Claude-Eintrag VORN an:** `transports: { anthropic: "explicit" }` (`main.ts`) hält „Automatisch“ von Claude fern, die ausdrückliche Wahl nimmt ihn; ohne den Opt-in gingen Bilder bei Claude als erstem Eintrag ohne Rückfrage an einen Cloud-Anbieter. Die Wire (`anthropic-wire`, aus code-kit) lässt ein Bild mit einem anderen Typ als JPEG, PNG, GIF, WebP still weg; `tests/anthropic_images.test.ts` sichert `SUPPORTED_EXTS`.
+- **GUI-Smoke F1–F3 legen einen Fake-Manager in den Plugin-Slot und stellen den Slot im `finally` und im Abbruch-Handler zurück;** V1–V5 prüfen Schlüssel, Schlüsselbund, Nicht-Stream, Schwärzung und das Fehlen der Einstellung „Stufenwahl im Chat“ gegen einen Fake-Endpunkt. **CL1/CL2 legen einen Fake-Manager mit Claude-Eintrag VORN an:** `transports: { anthropic: "explicit" }` (`obsidian/app.ts`) hält „Automatisch“ von Claude fern, die ausdrückliche Wahl nimmt ihn; ohne den Opt-in gingen Bilder bei Claude als erstem Eintrag ohne Rückfrage an einen Cloud-Anbieter. Die Wire (`anthropic-wire`, aus code-kit) lässt ein Bild mit einem anderen Typ als JPEG, PNG, GIF, WebP still weg; `tests/anthropic_images.test.ts` sichert `SUPPORTED_EXTS`.
 
 ## Server-Eigenheiten
 

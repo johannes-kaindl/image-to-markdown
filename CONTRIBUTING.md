@@ -39,7 +39,7 @@ Run these locally before you commit, and make sure they're green:
 
 The project is test-driven, so new behavior should arrive with tests.
 
-All user-facing strings (UI labels, commands, notices) go through the i18n module (`src/i18n.ts`) with English canonical + German translation; never hard-code UI text — see [`AGENTS.md`](AGENTS.md) § Conventions (PROF-OBS-07).
+All user-facing strings (UI labels, commands, notices) go through the i18n module (texts in `src/apps/image-to-markdown/strings.ts` of the obsidian-kit library, vendored into this repo) with English canonical + German translation; never hard-code UI text — see [`AGENTS.md`](AGENTS.md) § Conventions (PROF-OBS-07).
 
 ## Where to work
 
