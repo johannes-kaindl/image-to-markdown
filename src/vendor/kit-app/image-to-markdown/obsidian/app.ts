@@ -202,7 +202,8 @@ export class ImageToMarkdownApp {
 
   /** Nachrichten für ein Bild (Text-Prompt + Bild als image_url-Data-URL). Bildteile baut das Plugin
    *  selbst — die Verbindung nimmt fertige `messages`. */
-  private imageMessages(dataUrl: string, prompt: string): ChatWireMessage[] {
+  /** Prüfnaht des GUI-Smoke (am Plugin-Objekt sichtbar). */
+  imageMessages(dataUrl: string, prompt: string): ChatWireMessage[] {
     return [{
       role: "user",
       content: [
@@ -215,7 +216,8 @@ export class ImageToMarkdownApp {
   /** EIN Aufruf der Verbindung mit Ergebnis oder Fehler im Format der View. Mit `retry`: schlägt er
    *  fehl (und wurde nicht abgebrochen), löst die Verbindung neu auf — ein anderer Endpunkt der Liste
    *  kann inzwischen erreichbar sein — und versucht es einmal erneut. */
-  private async callLlm(messages: readonly ChatWireMessage[], h: CompleteHandlers, retry = false): Promise<ChatOut> {
+  /** Prüfnaht des GUI-Smoke (am Plugin-Objekt sichtbar). */
+  async callLlm(messages: readonly ChatWireMessage[], h: CompleteHandlers, retry = false): Promise<ChatOut> {
     // Kam schon Text an (die Karte hängt ihn an), würde ein zweiter Lauf ihn doppeln: dann kein Retry.
     let received = false;
     const run = async (): Promise<ChatOut> => chatOutOrThrow(await this.llm.complete({ messages }, {
@@ -382,7 +384,8 @@ export class ImageToMarkdownApp {
     return planMigration(withContent, oldMap, newMap);
   }
 
-  private makeImgIO(): ImgToMdIO {
+  /** Prüfnaht des GUI-Smoke (am Plugin-Objekt sichtbar). */
+  makeImgIO(): ImgToMdIO {
     return {
       date: () => localDate(new Date()),
       readNote: (p) => this.app.vault.adapter.read(p),
@@ -424,7 +427,8 @@ export class ImageToMarkdownApp {
     };
   }
 
-  private makeImgViewDeps(): ImgToMdViewDeps {
+  /** Prüfnaht des GUI-Smoke (am Plugin-Objekt sichtbar). */
+  makeImgViewDeps(): ImgToMdViewDeps {
     return {
       getActivePath: () => this.app.workspace.getActiveFile()?.path ?? null,
       scan: async (sourcePath: string): Promise<ImgItem[]> => {

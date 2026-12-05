@@ -3,7 +3,7 @@
  *  Anbieter-API v1 (`extractText`, `describeImage`, Kit-Verträge `ocr-provider` und `describe-provider`). Das Plugin trägt nur noch Manifest, `main.ts` (`extends Plugin`, ruft `mountImageToMarkdown` und reicht pdf.js samt Worker ein),
  *  `styles.css` (Kopie von `IMAGE_TO_MARKDOWN_CSS` aus `./css`, nicht aus diesem Index) und Doku; vendort wird `src/apps/image-to-markdown/` über `tools/kit-sync` nach `src/vendor/kit-app/image-to-markdown/`. Kein Export über das Haupt-Barrel.
  *
- *  Die Naht für Nachbar-Plugins und Treiber bleibt, wie sie am Plugin war: `plugin.api`, `plugin.settings`, `plugin.llm`, `plugin.model`, `plugin.saveSettings()`, `plugin.testVision()` und die Bedien-Methoden. */
+ *  Die Naht für Nachbar-Plugins und Treiber bleibt, wie sie am Plugin war: `plugin.api`, `plugin.settings`, `plugin.llm`, `plugin.model`, `plugin.saveSettings()`, `plugin.testVision()`, die Bedien-Methoden und die Prüfnähte des GUI-Smoke. */
 import type { Plugin } from "obsidian";
 import { initPluginLanguage } from "../../kit-obsidian/plugin-language";
 import { IMAGE_TO_MARKDOWN_STRINGS } from "./strings";
@@ -39,6 +39,11 @@ export async function mountImageToMarkdown(plugin: Plugin, options: ImageToMarkd
     reconnect: { value: () => app.reconnect(), configurable: true },
     offerFmMigration: { value: (oldMap: Parameters<ImageToMarkdownApp["offerFmMigration"]>[0], newMap: Parameters<ImageToMarkdownApp["offerFmMigration"]>[1]) => app.offerFmMigration(oldMap, newMap), configurable: true },
     activateImgMdView: { value: () => app.activateImgMdView(), configurable: true },
+    // Prüfnaht des GUI-Smoke: am Plugin standen diese Methoden als `private`, zur Laufzeit sichtbar; der Treiber ruft sie.
+    imageMessages: { value: (...a: Parameters<ImageToMarkdownApp["imageMessages"]>) => app.imageMessages(...a), configurable: true },
+    callLlm: { value: (...a: Parameters<ImageToMarkdownApp["callLlm"]>) => app.callLlm(...a), configurable: true },
+    makeImgIO: { value: () => app.makeImgIO(), configurable: true },
+    makeImgViewDeps: { value: () => app.makeImgViewDeps(), configurable: true },
   });
   await app.load();
   return app;
