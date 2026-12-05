@@ -1,11 +1,11 @@
-// vendored from obsidian-kit@0.126.0, src/apps/image-to-markdown/core/img-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.129.1, src/apps/image-to-markdown/core/img-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { locateFrontmatter, splitFrontmatter } from "../../../kit/frontmatter";
 import { baseName, splitFileName } from "../../../kit/rel-path";
 import { vaultDirname } from "../../../kit/vault-path";
 import { t } from "../../../kit/i18n";
 import { isTruncated } from "../../../kit/sampling-profiles";
 import type { ImgItem } from "./img-to-md-state";
-import { diffLines, type DiffLine } from "../../../kit/diff";
+import { diffLines } from "../../../kit/diff";
 import { DEFAULT_FM_MAP, type FrontmatterMap } from "./frontmatter-map";
 import { errorMessage } from "../../../kit/error-message";
 import { escapeRegExp } from "../../../kit/regexp-escape";
@@ -234,68 +234,95 @@ export function resolveDestDir(exportFolder: string | undefined, selfSourceDir: 
 export interface ImgToMdIO {
   date: () => string;
   readNote(path: string): Promise<string>;
-  writeNote(path: string, content: string): Promise<void>;
+  /** Überschreibt eine bestehende Notiz, nur wenn sie noch `expected` enthält, mit gesichertem Stand davor; sonst wirft es und schreibt nichts. */
+  replaceNote(path: string, content: string, expected: string): Promise<void>;
+  /** Wendet `edit` auf den heutigen Text einer bestehenden Notiz an, mit gesichertem Stand davor (Einbettung in der Quelle ersetzen). */
+  editNote(path: string, edit: (current: string) => string): Promise<void>;
   /** Legt eine neue Notiz an (Kit-Baustein „Notiz anlegen“: Richtlinie des filename-sanitizer, belegter Name wird ` 2`) und liefert den endgültigen Pfad. */
   createNote(path: string, content: string): Promise<string>;
   resolveImage(link: string, sourcePath: string): { path: string; ext: string } | null;
   readImageDataUrl(path: string, ext: string): Promise<string>;
   transcribe(dataUrl: string): Promise<{ content: string; model: string; finishReason?: string }>;
   notify(msg: string): void;
-  confirmOverwrite?(ctx: { path: string; diff: DiffLine[] }): Promise<string | null>;
+  /** „Änderungen prüfen“ vor dem Überschreiben: der Text, der geschrieben werden soll (auch teilweise übernommen), `null` bei Abbruch, `revise` mit der Rückmeldung für die nächste Runde. */
+  confirmOverwrite?(ctx: { path: string; before: string; after: string; revisable: boolean }): Promise<OverwriteChoice>;
 }
 
-/** Schreibt mehrere Transkripte gebündelt: im Nicht-selfSource-Pfad Quelle EINMAL lesen,
- *  pro Eintrag Notiz anlegen + Embed ersetzen (akkumuliert), Quelle EINMAL schreiben. Leere
- *  Transkripte werden übersprungen. Nicht-destruktiv/idempotent; keine Read-Modify-Write-Race.
- *  Override: ist `overwritePath` gesetzt, wird stattdessen die bestehende Notiz via
- *  rewriteTranscript überschrieben (kein replaceEmbed, Quelle bleibt unangetastet).
- *  selfSource: Quelle ist eine Binärdatei — kein readNote/writeNote auf sourcePath,
- *  kein replaceEmbed, keine source_note, Ablage unter opts.destDir. */
+export type OverwriteChoice = string | { revise: string } | null;
+
+/** Ergebnis eines Überschreibens. `path: null`: nichts geschrieben. `partial`: geschrieben, aber nicht der ganze Vorschlag. `revise`: statt zu schreiben nachschärfen. */
+export interface WriteResult { path: string | null; body: string | null; partial?: true; revise?: string }
+
+/** Überschreibt den Text einer bestehenden Transkript-Notiz durch `proposed`: weicht er von dem ab, was diese Sitzung selbst geschrieben hat (`knownBody`), wird vorher geprüft. `build` setzt aus dem
+ *  gelesenen Stand und dem gewählten Text die neue Notiz. Scheitert das Schreiben (Notiz inzwischen geändert, kein Stand), meldet es das und liefert `path: null`. */
+export async function overwriteTranscript(
+  io: ImgToMdIO, path: string,
+  o: { proposed: string; knownBody?: string; revisable?: boolean; build: (old: string, body: string) => string },
+): Promise<WriteResult> {
+  const nothing: WriteResult = { path: null, body: null };
+  try {
+    const old = await io.readNote(path);
+    const before = extractTranscriptBody(old);
+    let body = o.proposed;
+    if (!(o.knownBody !== undefined && before === o.knownBody) && io.confirmOverwrite && diffLines(before, o.proposed).some(d => d.kind !== "ctx")) {
+      const chosen = await io.confirmOverwrite({ path, before, after: o.proposed, revisable: o.revisable === true });
+      if (chosen === null) { io.notify(t("notice.overwriteSkipped")); return nothing; }
+      if (typeof chosen !== "string") return { ...nothing, revise: chosen.revise };
+      body = chosen;
+    }
+    await io.replaceNote(path, o.build(old, body), old);
+    return { path, body, ...(body === o.proposed ? {} : { partial: true as const }) };
+  } catch (err) {
+    io.notify(t("core.writeFailed", path, errorMessage(err)));
+    return nothing;
+  }
+}
+
+/** Ändert die Quellnotiz; scheitert das, sind die neuen Notizen trotzdem angelegt, und genau das wird gesagt. */
+export async function updateSource(io: ImgToMdIO, sourcePath: string, edit: (current: string) => string): Promise<void> {
+  try { await io.editNote(sourcePath, edit); } catch (err) { io.notify(t("core.sourceNotUpdated", sourcePath, errorMessage(err))); }
+}
+
+/** Schreibt mehrere Transkripte gebündelt: im Nicht-selfSource-Pfad pro Eintrag Notiz anlegen, danach die Embeds
+ *  in EINEM Schritt auf dem heutigen Stand der Quelle ersetzen. Leere Transkripte werden übersprungen.
+ *  Override: ist `overwritePath` gesetzt, wird stattdessen die bestehende Notiz über `overwriteTranscript`
+ *  (Prüfen, Stand sichern) neu gefasst (kein replaceEmbed, Quelle bleibt unangetastet).
+ *  selfSource: Quelle ist eine Binärdatei — kein Zugriff auf sourcePath, keine source_note, Ablage unter opts.destDir. */
 export async function writeTranscripts(
   io: ImgToMdIO, sourcePath: string,
-  entries: { raw: string; link: string; content: string; model: string; overwritePath?: string; embed?: boolean; knownBody?: string; truncated?: boolean }[],
+  entries: { raw: string; link: string; content: string; model: string; overwritePath?: string; embed?: boolean; knownBody?: string; truncated?: boolean; revisable?: boolean }[],
   opts?: { selfSource?: boolean; destDir?: string; map?: FrontmatterMap },
-): Promise<{ results: { path: string | null; body: string | null }[] }> {
+): Promise<{ results: WriteResult[] }> {
   const self = opts?.selfSource === true;
   const destDir = opts?.destDir;
   const map = opts?.map ?? DEFAULT_FM_MAP;
-  const before = self ? "" : await io.readNote(sourcePath);
-  let content = before;
+  const embeds: { raw: string; name: string }[] = [];
   const sourceName = self ? undefined : basenameNoExt(sourcePath);
-  const results: { path: string | null; body: string | null }[] = [];
+  const results: WriteResult[] = [];
   for (const e of entries) {
     const transcript = e.content.trim();
     if (!transcript) { results.push({ path: null, body: null }); continue; }
     if (e.overwritePath) {
-      const old = await io.readNote(e.overwritePath);
-      const alreadyMatches = e.knownBody !== undefined && extractTranscriptBody(old) === e.knownBody;
-      let bodyToWrite = transcript;
-      if (!alreadyMatches && io.confirmOverwrite) {
-        const diff = diffLines(extractTranscriptBody(old), transcript);
-        if (diff.some(d => d.kind !== "ctx")) {
-          const chosen = await io.confirmOverwrite({ path: e.overwritePath, diff });
-          if (chosen === null) { io.notify(t("notice.overwriteSkipped")); results.push({ path: null, body: null }); continue; }
-          bodyToWrite = chosen;
-        }
-      }
-      // `=== true` statt Durchreichen: `card.truncated` ist im State `true` ODER `undefined`,
-      // nie `false`. Ohne die Normalisierung bliebe beim Override ein alter `truncated`-Key
-      // stehen, obwohl die neue Fassung vollstaendig ist.
-      await io.writeNote(e.overwritePath, rewriteTranscript(old, { model: e.model, sourceLink: e.link, body: bodyToWrite, truncated: e.truncated === true }, map));
-      results.push({ path: e.overwritePath, body: bodyToWrite });
+      results.push(await overwriteTranscript(io, e.overwritePath, {
+        proposed: transcript, knownBody: e.knownBody, revisable: e.revisable,
+        // `=== true` statt Durchreichen: `card.truncated` ist im State `true` ODER `undefined`,
+        // nie `false`. Ohne die Normalisierung bliebe beim Override ein alter `truncated`-Key
+        // stehen, obwohl die neue Fassung vollstaendig ist.
+        build: (old, body) => rewriteTranscript(old, { model: e.model, sourceLink: e.link, body, truncated: e.truncated === true }, map),
+      }));
       continue;
     }
     const imagePath = self ? sourcePath : (io.resolveImage(e.link, sourcePath)?.path ?? e.link);
     const newPath = await io.createNote(transcriptNotePath(sourcePath, imagePath, "image", destDir), buildTranscriptNote({ imageLink: e.link, sourceName, date: io.date(), model: e.model, transcript, truncated: e.truncated }, map));
-    if (!self && e.embed !== false) content = replaceEmbed(content, e.raw, basenameNoExt(newPath));
+    if (!self && e.embed !== false) embeds.push({ raw: e.raw, name: basenameNoExt(newPath) });
     results.push({ path: newPath, body: transcript });
   }
-  if (!self && content !== before) await io.writeNote(sourcePath, content);
+  if (embeds.length) await updateSource(io, sourcePath, (current) => embeds.reduce((text, x) => replaceEmbed(text, x.raw, x.name), current));
   return { results };
 }
 
 /** Schreibt mehrere Beschreibungen: pro Eintrag eine embed-freie Notiz anlegen (buildDescriptionNote).
- *  Embed-frei per Definition — anders als writeTranscripts KEIN readNote/writeNote auf der Quelle,
+ *  Embed-frei per Definition — anders als writeTranscripts kein Zugriff auf die Quelle,
  *  KEIN replaceEmbed, KEIN Override/Diff (Beschreibungen ersetzen keinen Bild-Embed). Leere `prose`
  *  wird übersprungen. selfSource: Quelle ist eine Binärdatei — Ablage unter opts.destDir, keine
  *  source_note. */

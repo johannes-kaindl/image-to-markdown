@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.126.0, src/apps/image-to-markdown/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.129.1, src/apps/image-to-markdown/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { type App, type Plugin, WorkspaceLeaf, Notice, Editor, Menu, Platform, type TFile } from "obsidian";
 import { migrateVisionModel, defaultSettings, ImageToMarkdownSettings, ImageToMarkdownSettingTab, migrateEndpoints, fmMapFromSettings } from "./settings";
 import { mergeSettings } from "../../../kit/settings";
@@ -13,7 +13,7 @@ import { MODE, REQUEST_MIGRATIONS } from "../core/request-params";
 import { chatOutOrThrow, type ChatOut } from "./llm-call";
 import { VISION_TEST_PROMPT, isVisionConfirmed } from "../core/capabilities";
 import { obsidianHttp } from "./http";
-import { runImgToMd, findImageEmbeds, ImgToMdIO, writeTranscripts, writeDescriptions, SUPPORTED_EXTS, classifySource, extOf, buildSelfSourceItem, resolveDestDir, basenameNoExt } from "../core/img-to-md";
+import { runImgToMd, findImageEmbeds, ImgToMdIO, writeTranscripts, writeDescriptions, type OverwriteChoice, SUPPORTED_EXTS, classifySource, extOf, buildSelfSourceItem, resolveDestDir, basenameNoExt } from "../core/img-to-md";
 import { findExistingTranscript, findExistingDescription, BacklinkLookup } from "../core/backlinks";
 import { resolvePromptText, isPromptPreset, PROMPT_PRESETS, promptPresetLabel, normalizePreset } from "../core/prompts";
 import { ImgToMdView, VIEW_TYPE_IMGMD, ImgToMdViewDeps } from "./view";
@@ -25,7 +25,11 @@ import { binaryToDataUrl } from "../../../kit/data-url";
 import { localDate } from "../../../kit/local-stamp";
 import { createPdfRenderer, type PdfEngine, type PdfRenderer } from "./pdf-render";
 import { writePdfTranscript, countNonWhitespace, PDF_TEXTLAYER_MIN_CHARS } from "../core/pdf-to-md";
-import { DiffModal } from "./diff-modal";
+import { MIGRATION_RUN_ORIGIN, currentNoteText, editNoteText, replaceNoteText, runMigrationWrites } from "./guarded-write";
+import { CHANGE_REVIEW_DEFAULT, changeFeedbackText, createChangeReviewHook, openChangeReview } from "../../../kit-obsidian/change-review";
+import { addSnapshotBrowserCommand, buildSnapshotBrowserButton, type SnapshotBrowserOptions } from "../../../kit-obsidian/snapshot-browser";
+import { resolveSnapshotBrowserStrings } from "../../../kit-obsidian/snapshot-strings";
+import type { ChangeReviewHook } from "../../../kit/change-review";
 import { CardCache } from "../core/card-cache";
 import { diffMappings, planMigration, type MigrationPlan } from "../core/fm-migration";
 import { cliState, imageCliActions } from "./cli";
@@ -144,6 +148,7 @@ export class ImageToMarkdownApp {
     this.plugin.addSettingTab(new ImageToMarkdownSettingTab(this.app, this.plugin, this));
     this.plugin.registerView(VIEW_TYPE_IMGMD, (leaf: WorkspaceLeaf) => new ImgToMdView(leaf, this.makeImgViewDeps()));
     this.plugin.addRibbonIcon("scan-text", "Image → Markdown", () => this.activateImgMdView());
+    addSnapshotBrowserCommand(this.plugin, this.versionOptions());
     this.plugin.addCommand({ id: "open-sidebar", name: t("cmd.openSidebar"), callback: () => this.activateImgMdView() });
     this.plugin.addCommand({ id: "transcribe-active-note", name: t("cmd.transcribeActive"), callback: () => {
       const f = this.app.workspace.getActiveFile();
@@ -358,14 +363,8 @@ export class ImageToMarkdownApp {
       if (choice === "migrate") {
         this.settings.frontmatterMap = newMap;
         await this.saveSettings();
-        let ok = 0, fail = 0;
-        for (const p of plan.migrations) {
-          const file = this.app.vault.getFileByPath(p.path);
-          if (file === null) { fail++; continue; }
-          try { await this.app.vault.modify(file, p.next); ok++; }
-          catch (e) { fail++; console.error("[i2m-migration]", p.path, e); }
-        }
-        new Notice(t("migration.reportDone", String(ok), String(fail), String(plan.conflicts.length)));
+        const { ok, failed } = await runMigrationWrites(this.app, this.plugin.manifest.id, plan.migrations);
+        new Notice(t("migration.reportDone", String(ok), String(failed), String(plan.conflicts.length)));
       } else if (choice === "apply") {
         this.settings.frontmatterMap = newMap;
         await this.saveSettings();
@@ -388,11 +387,10 @@ export class ImageToMarkdownApp {
   makeImgIO(): ImgToMdIO {
     return {
       date: () => localDate(new Date()),
-      readNote: (p) => this.app.vault.adapter.read(p),
-      writeNote: async (p, c) => {
-        const f = this.app.vault.getFileByPath(p);
-        if (f !== null) await this.app.vault.modify(f, c); else await this.app.vault.adapter.write(p, c);
-      },
+      // Notizen im Vault so, wie sie im offenen Editor stehen: gegen genau diesen Text wird geprüft und geschrieben.
+      readNote: (p) => this.app.vault.getFileByPath(p) !== null ? currentNoteText(this.app, p) : this.app.vault.adapter.read(p),
+      replaceNote: (p, c, expected) => replaceNoteText(this.app, this.plugin.manifest.id, p, c, expected),
+      editNote: (p, edit) => editNoteText(this.app, this.plugin.manifest.id, p, edit),
       createNote: async (p, c) => {
         const r = await createNote(this.app, { folder: vaultDirname(p), name: basenameNoExt(p), content: c, caller: this.plugin.manifest.id });
         if (!r.ok) throw new Error(r.message);
@@ -403,7 +401,42 @@ export class ImageToMarkdownApp {
       // Ohne Stream (Befehl „Transcribe active note“, Kontextmenü): die Fristen bleiben die der Volltext-Antwort.
       transcribe: (dataUrl) => this.callLlm(this.imageMessages(dataUrl, resolvePromptText(this.settings.promptPreset, this.settings.visionPrompt)), { stream: false }),
       notify: (m) => { new Notice(m); },
-      confirmOverwrite: (ctx) => new Promise<string | null>((resolve) => new DiffModal(this.app, ctx.path, ctx.diff, resolve).open()),
+      confirmOverwrite: (ctx) => this.reviewOverwrite(ctx),
+    };
+  }
+
+  /** Zwei Haken, weil nur Bildkarten nachschärfen können; jeder merkt sich die Entscheidungen zum letzten Vorschlag. */
+  private readonly reviewHooks = new Map<boolean, ChangeReviewHook>();
+
+  private reviewHook(revisable: boolean): ChangeReviewHook {
+    let hook = this.reviewHooks.get(revisable);
+    if (hook === undefined) {
+      // „In der Notiz prüfen“ wird noch nicht angeboten (Task im Cockpit obsidian-kit: critic-editor streicht bei einer Ersetzung auch den neuen Text durch).
+      hook = createChangeReviewHook(this.app, { mode: () => CHANGE_REVIEW_DEFAULT, strings: { lang: getLang() }, open: (o) => openChangeReview({ ...o, revise: revisable }) });
+      this.reviewHooks.set(revisable, hook);
+    }
+    return hook;
+  }
+
+  /** „Änderungen prüfen“ vor dem Überschreiben einer Transkript-Notiz. Den Stand davor sichert `replaceNoteText`. */
+  private async reviewOverwrite(ctx: { path: string; before: string; after: string; revisable: boolean }): Promise<OverwriteChoice> {
+    const verdict = await this.reviewHook(ctx.revisable)({ path: ctx.path, label: basenameNoExt(ctx.path), before: ctx.before, after: ctx.after, savesBefore: true, check: () => null });
+    if (verdict.action === "revise") return { revise: changeFeedbackText(verdict.feedback, { lang: getLang() }) };
+    if (verdict.action !== "apply" || verdict.text === ctx.before) return null;
+    return verdict.text;
+  }
+
+  /** „Stände dieser Datei“: Einzelstände und die Läufe der Frontmatter-Migration. */
+  private versionOptions(): Omit<SnapshotBrowserOptions, "path"> {
+    const strings = { lang: getLang() };
+    return {
+      pluginId: this.plugin.manifest.id,
+      strings,
+      runLabel: (run) => {
+        if (run.manifest.origin === MIGRATION_RUN_ORIGIN) return t("versions.migrationRun");
+        return run.manifest.origin.startsWith("restore:") ? resolveSnapshotBrowserStrings(strings).beforeRestore : run.manifest.origin;
+      },
+      onRestored: () => { this.refreshImgViews(); },
     };
   }
 
@@ -514,15 +547,14 @@ export class ImageToMarkdownApp {
         const self = classifySource(extOf(sourcePath)) !== null;
         const selfDir = self ? this.app.fileManager.getNewFileParent(sourcePath).path : undefined;
         const destDir = resolveDestDir(this.settings.exportFolder, selfDir);
-        const { results } = await writeTranscripts(this.makeImgIO(), sourcePath, entries.map(e => ({ raw: e.item.raw, link: e.item.link, content: e.content, model: e.model, overwritePath: e.item.existingTranscriptPath, embed: e.item.embed, knownBody: e.knownBody, truncated: e.truncated })), { selfSource: self, destDir, map: this.fmMap() });
+        const { results } = await writeTranscripts(this.makeImgIO(), sourcePath, entries.map(e => ({ raw: e.item.raw, link: e.item.link, content: e.content, model: e.model, overwritePath: e.item.existingTranscriptPath, embed: e.item.embed, knownBody: e.knownBody, truncated: e.truncated, revisable: e.revisable })), { selfSource: self, destDir, map: this.fmMap() });
         return results;
       },
       writePdf: async (sourcePath, raw, link, pages, overwritePath, embed, range, knownBody) => {
         const self = classifySource(extOf(sourcePath)) !== null;
         const selfDir = self ? this.app.fileManager.getNewFileParent(sourcePath).path : undefined;
         const destDir = resolveDestDir(this.settings.exportFolder, selfDir);
-        const { path, body } = await writePdfTranscript(this.makeImgIO(), sourcePath, { raw, link }, pages, this.settings.pdfPageSeparator, overwritePath, embed, { selfSource: self, destDir, range, knownBody, map: this.fmMap() });
-        return { path, body };
+        return writePdfTranscript(this.makeImgIO(), sourcePath, { raw, link }, pages, this.settings.pdfPageSeparator, overwritePath, embed, { selfSource: self, destDir, range, knownBody, map: this.fmMap() });
       },
       describeStream: async (sourcePath, item, onContent, onReasoning, signal, onContentReset) => {
         let filePath: string; let ext: string;
@@ -552,6 +584,7 @@ export class ImageToMarkdownApp {
         return this.callLlm(messages, streamHandlers(onContent, onReasoning, signal, onContentReset), true);
       },
       getTaxonomy: () => this.settings.describeTaxonomy,
+      versionsButton: (host) => { buildSnapshotBrowserButton(host, this.app, { ...this.versionOptions(), path: () => this.app.workspace.getActiveFile()?.path ?? null }); },
       writeDescriptions: async (sourcePath, entries) => {
         const self = classifySource(extOf(sourcePath)) !== null;
         const selfDir = self ? this.app.fileManager.getNewFileParent(sourcePath).path : undefined;

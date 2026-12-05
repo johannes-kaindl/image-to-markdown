@@ -1,7 +1,6 @@
-// vendored from obsidian-kit@0.126.0, src/apps/image-to-markdown/core/pdf-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { ImgToMdIO, replaceEmbed, transcriptNotePath, basenameNoExt, rewriteTranscript, extractTranscriptBody } from "./img-to-md";
+// vendored from obsidian-kit@0.129.1, src/apps/image-to-markdown/core/pdf-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { ImgToMdIO, replaceEmbed, transcriptNotePath, basenameNoExt, rewriteTranscript, overwriteTranscript, updateSource, type WriteResult } from "./img-to-md";
 import { t } from "../../../kit/i18n";
-import { diffLines } from "../../../kit/diff";
 import { DEFAULT_FM_MAP, type FrontmatterMap } from "./frontmatter-map";
 
 export interface PdfPageTranscript { page: number; text: string }
@@ -95,7 +94,7 @@ export async function writePdfTranscript(
   overwritePath?: string,
   embed = true,
   opts?: { selfSource?: boolean; destDir?: string; range?: { from: number; to: number }; knownBody?: string; map?: FrontmatterMap },
-): Promise<{ path: string | null; body: string | null }> {
+): Promise<WriteResult> {
   const self = opts?.selfSource === true;
   const range = opts?.range;
   const map = opts?.map ?? DEFAULT_FM_MAP;
@@ -110,19 +109,10 @@ export async function writePdfTranscript(
   const bodyPages = (range ? pages : withContent).map(p => ({ page: p.page, text: p.content }));
   const body = buildPdfBody(bodyPages, separator, range);
   if (overwritePath) {
-    const old = await io.readNote(overwritePath);
-    const alreadyMatches = opts?.knownBody !== undefined && extractTranscriptBody(old) === opts.knownBody;
-    let bodyToWrite = body.trim();
-    if (!alreadyMatches && io.confirmOverwrite) {
-      const diff = diffLines(extractTranscriptBody(old), body.trim());
-      if (diff.some(d => d.kind !== "ctx")) {
-        const chosen = await io.confirmOverwrite({ path: overwritePath, diff });
-        if (chosen === null) { io.notify(t("notice.overwriteSkipped")); return { path: null, body: null }; }
-        bodyToWrite = chosen;
-      }
-    }
-    await io.writeNote(overwritePath, rewriteTranscript(old, { model, sourceLink: source.link, body: bodyToWrite, pages: pagesStr }, map));
-    return { path: overwritePath, body: bodyToWrite };
+    return overwriteTranscript(io, overwritePath, {
+      proposed: body.trim(), knownBody: opts?.knownBody,
+      build: (old, chosen) => rewriteTranscript(old, { model, sourceLink: source.link, body: chosen, pages: pagesStr }, map),
+    });
   }
   const sourceName = self ? undefined : basenameNoExt(sourcePath);
   const pdfPath = self ? sourcePath : (io.resolveImage(source.link, sourcePath)?.path ?? source.link);
@@ -132,10 +122,6 @@ export async function writePdfTranscript(
     pages: bodyPages, rangeFrom, rangeTo, separator, range,
   }, map);
   const notePath = await io.createNote(wanted, content);
-  if (embed && !self) {
-    const before = await io.readNote(sourcePath);
-    const replaced = replaceEmbed(before, source.raw, basenameNoExt(notePath));
-    if (replaced !== before) await io.writeNote(sourcePath, replaced);
-  }
+  if (embed && !self) await updateSource(io, sourcePath, (current) => replaceEmbed(current, source.raw, basenameNoExt(notePath)));
   return { path: notePath, body: body.trim() };
 }

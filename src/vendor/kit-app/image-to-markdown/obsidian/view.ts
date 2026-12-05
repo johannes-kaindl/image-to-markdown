@@ -1,8 +1,9 @@
-// vendored from obsidian-kit@0.126.0, src/apps/image-to-markdown/obsidian/view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.129.1, src/apps/image-to-markdown/obsidian/view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { ItemView, WorkspaceLeaf, setIcon } from "obsidian";
 import { neutralizeModelMarkdown } from "../../../kit/safe-markdown";
 import { splitList } from "../../../kit/split-list";
 import { renderMarkdownGuarded } from "../../../kit-obsidian/dom-guard";
+import type { WriteResult } from "../core/img-to-md";
 import { ImgToMdState, ImgItem, PdfGroup, partitionDoneCards, actualModel, canRefine, refineRequest } from "../core/img-to-md-state";
 import { truncateMiddle } from "../core/img-to-md";
 import { getLang, t } from "../../../kit/i18n";
@@ -75,8 +76,8 @@ export interface ImgToMdViewDeps {
   getActivePath: () => string | null;
   scan: (sourcePath: string) => Promise<ImgItem[]>;
   transcribeStream: (sourcePath: string, item: ImgItem, onContent: (t: string) => void, onReasoning: (t: string) => void, signal: AbortSignal, page?: number, onContentReset?: () => void) => Promise<{ content: string; reasoning: string; model: string; finishReason?: string }>;
-  writeTranscripts: (sourcePath: string, entries: { item: ImgItem; content: string; model: string; knownBody?: string; truncated?: boolean }[]) => Promise<{ path: string | null; body: string | null }[]>;
-  writePdf: (sourcePath: string, raw: string, link: string, pages: { page: number; content: string; model: string }[], overwritePath?: string, embed?: boolean, range?: { from: number; to: number }, knownBody?: string) => Promise<{ path: string | null; body: string | null }>;
+  writeTranscripts: (sourcePath: string, entries: { item: ImgItem; content: string; model: string; knownBody?: string; truncated?: boolean; revisable?: boolean }[]) => Promise<WriteResult[]>;
+  writePdf: (sourcePath: string, raw: string, link: string, pages: { page: number; content: string; model: string }[], overwritePath?: string, embed?: boolean, range?: { from: number; to: number }, knownBody?: string) => Promise<WriteResult>;
   /** Modus des „Los"-Buttons (Transkribieren ⇄ Beschreiben). Rein Lauf-Typ-Steuerung — Bild-Auswahl
    *  und Karten-Rendering bleiben pro Karte an `card.mode` (aus setDone/setDescribed), nicht an diesem
    *  globalen Schalter, damit ein Moduswechsel mitten im Lauf keine bestehenden Karten umdeutet. */
@@ -90,6 +91,8 @@ export interface ImgToMdViewDeps {
    *  feedback das Multi-Turn-Messages-Array und streamt es text-only. Modell/Endpoint/Sampling
    *  kommen aus den Settings — die View gibt nur Verlauf + neues Feedback + Stream-Callbacks. */
   refine: (base: string, steps: { feedback: string; text: string }[], feedback: string, onContent: (t: string) => void, onReasoning: (t: string) => void, signal: AbortSignal, onContentReset?: () => void) => Promise<{ content: string; reasoning: string; model: string }>;
+  /** Setzt den Knopf „Stände dieser Datei“ in den Fuß (Kit `snapshot-browser`). */
+  versionsButton?: (host: HTMLElement) => void;
   getTaxonomy: () => string[];
   writeDescriptions: (sourcePath: string, entries: { item: ImgItem; category: string | null; tags: string[]; prose: string; model: string }[]) => Promise<{ path: string | null }[]>;
   connectionStatus: () => Promise<{ ok: boolean; endpoint: string | null }>;
@@ -203,6 +206,7 @@ export class ImgToMdView extends ItemView {
     this.retryAllBtn.addEventListener("click", () => void this.retryAll());
     this.allBtn = foot.createEl("button", { cls: "img2md-apply mod-cta is-hidden", text: t("view.applyLatest") });
     this.allBtn.addEventListener("click", () => void this.writeAll());
+    this.deps.versionsButton?.(foot);
     this.clearBtn.addEventListener("click", () => {
       if (this.running) return;   // während eines Laufs kein Clear (Button ist dann ohnehin verborgen)
       this.state.clearCards();
@@ -917,13 +921,13 @@ export class ImgToMdView extends ItemView {
     if (g.pending || !g.pages.length) return;
     const op = g.item.existingTranscriptPath;
     const knownBody = op ? this.sessionOwned.get(op) : undefined;
-    const { path: created, body } = await this.deps.writePdf(
+    const { path: created, body, partial } = await this.deps.writePdf(
       path, g.raw, g.link,
       g.pages.map(p => ({ page: p.page, content: p.content.trim(), model: p.model })),
       g.item.existingTranscriptPath, g.item.embed, g.range, knownBody,
     );
     if (!created || body === null) return;
-    this.sessionOwned.set(created, body);
+    this.rememberWrite(created, body, partial);
     if (!g.item.existingTranscriptPath) g.item.existingTranscriptPath = created;
     if (!g.failedPages.length) g.cardIndices.forEach(j => this.state.markWritten(j, created));
   }
@@ -939,9 +943,10 @@ export class ImgToMdView extends ItemView {
       const op = card.item.existingTranscriptPath;
       const knownBody = op ? this.sessionOwned.get(op) : undefined;
       const transcript = card.text.trim();
-      const [res] = await this.deps.writeTranscripts(path, [{ item: card.item, content: transcript, model: card.model, knownBody, truncated: card.truncated }]);
+      const [res] = await this.deps.writeTranscripts(path, [{ item: card.item, content: transcript, model: card.model, knownBody, truncated: card.truncated, revisable: canRefine(card) }]);
+      if (res?.revise !== undefined) { await this.reviseAfterReview(path, [{ i, feedback: res.revise }]); return; }
       if (res?.path) {
-        this.sessionOwned.set(res.path, res.body ?? transcript);
+        this.rememberWrite(res.path, res.body ?? transcript, res.partial);
         if (!card.item.existingTranscriptPath) card.item.existingTranscriptPath = res.path;
         this.state.markWritten(i, res.path);
       }
@@ -974,17 +979,19 @@ export class ImgToMdView extends ItemView {
       descIdx.forEach((x, n) => { const r = results[n]; if (r?.path) this.state.markWritten(x.k, r.path); });
     }
     const part = partitionDoneCards(this.state.cards);
+    const revisions: { i: number; feedback: string }[] = [];
     if (part.images.length) {
       const transcripts = part.images.map(x => x.card.text.trim());
       const entries = part.images.map((x, k) => {
         const op = x.card.item.existingTranscriptPath;
-        return { item: x.card.item, content: transcripts[k] ?? "", model: x.card.model, knownBody: op ? this.sessionOwned.get(op) : undefined, truncated: x.card.truncated };
+        return { item: x.card.item, content: transcripts[k] ?? "", model: x.card.model, knownBody: op ? this.sessionOwned.get(op) : undefined, truncated: x.card.truncated, revisable: canRefine(x.card) };
       });
       const results = await this.deps.writeTranscripts(path, entries);
       part.images.forEach((x, k) => {
         const r = results[k];
+        if (r?.revise !== undefined) revisions.push({ i: x.cardIndex, feedback: r.revise });
         if (r?.path) {
-          this.sessionOwned.set(r.path, r.body ?? transcripts[k] ?? "");
+          this.rememberWrite(r.path, r.body ?? transcripts[k] ?? "", r.partial);
           if (!x.card.item.existingTranscriptPath) x.card.item.existingTranscriptPath = r.path;
           this.state.markWritten(x.cardIndex, r.path);
         }
@@ -993,6 +1000,21 @@ export class ImgToMdView extends ItemView {
     for (const g of part.pdfs) await this.writePdfGroup(path, g);
     this.updateAllCards();
     await this.rescan();
+    await this.reviseAfterReview(path, revisions);
+  }
+
+  /** Was diese Sitzung in eine Notiz geschrieben hat, darf sie ohne Rückfrage neu fassen. Nach einer Teilübernahme nicht: sonst schriebe der nächste Klick das Abgelehnte doch. */
+  private rememberWrite(path: string, body: string, partial: boolean | undefined): void {
+    if (partial) this.sessionOwned.delete(path); else this.sessionOwned.set(path, body);
+  }
+
+  /** „Mit Rückmeldung nachschärfen“ aus dem Prüf-Dialog: eine neue Runde je Karte, nacheinander; geschrieben wird dabei nichts. */
+  private async reviseAfterReview(path: string, revisions: { i: number; feedback: string }[]): Promise<void> {
+    for (const r of revisions) {
+      if (this.cardsSourcePath !== path) return;
+      await this.refineCard(r.i, r.feedback);
+    }
+    if (revisions.length) this.updateAllCards();
   }
 
   onClose(): Promise<void> {

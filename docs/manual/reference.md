@@ -12,6 +12,7 @@ Registered under Obsidian's command palette (`Cmd/Ctrl-P`). The displayed comman
 | --- | --- | --- | --- |
 | `transcribe-active-note` | "Transcribe images in the active note" | "Bilder der aktiven Notiz transkribieren" | Batch-transcribes every supported embedded image of the active note without opening the sidebar. PDFs are skipped here (a notice points to the sidebar). With no active note, shows a notice ("No active note." / "Keine aktive Notiz."). |
 | `open-sidebar` | "Open image transcription" | "Bildtranskription öffnen" | Reveals the "Image transcription" sidebar view (creates it in the right leaf if not already open). |
+| `file-versions` | "Versions of this file" | "Stände dieser Datei" | Lists the earlier versions of the active file that the plugin saved before writing, compares them with today and restores one. A frontmatter migration appears as a run that can be restored as a whole. Not available without an active file. |
 
 ## Ribbon & context menu
 
@@ -35,7 +36,7 @@ PDFs embedded in a note are transcribed **page-by-page** via the sidebar and mer
 
 ### Re-transcribing & override
 
-Re-running is opt-in for content that already has a transcript. Because rows with an existing transcript start **unchecked**, a re-run skips them unless you check them back on. When you do, the existing transcript note is **overwritten in place** (no new file, the source note is not touched): the note's existing front matter is preserved and only `transcribed_by` (and, for PDFs, `pages`) plus the body are rewritten. So `source_image` / `source_pdf`, `source_note`, and `created` survive a re-transcription unchanged.
+Re-running is opt-in for content that already has a transcript. Because rows with an existing transcript start **unchecked**, a re-run skips them unless you check them back on. When you do, the existing transcript note is **overwritten in place** (no new file, the source note is not touched): the note's existing front matter is preserved and only `transcribed_by` (and, for PDFs, `pages`) plus the body are rewritten. So `source_image` / `source_pdf`, `source_note`, and `created` survive a re-transcription unchanged. Before the body is replaced, the dialog **"Review changes"** asks about every change (accept, reject, comment; **"Don't write, revise"** for image cards). The previous text of every existing note the plugin rewrites is saved first (`<config folder>/plugins/image-to-markdown/snapshots/`, on this device only); without that saved version nothing is written, and neither is a note that changed in the meantime.
 
 ## Settings
 

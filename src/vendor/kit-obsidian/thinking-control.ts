@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.126.0, src/obsidian/thinking-control.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.129.1, src/obsidian/thinking-control.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { DropdownComponent, setIcon } from "obsidian";
 import { familyThinking, resolveThinkingLevel, thinkingLevels, type BackendId, type FamilyId, type ThinkingLevel } from "../kit/sampling-profiles";
 
@@ -128,8 +128,28 @@ export function thinkingLevelGlyph(level: ThinkingLevel): string {
   return LEVEL_GLYPHS[level];
 }
 
-export function buildThinkingControl(opts: ThinkingControlOptions): { refresh(): void } {
+/** Was `toggle()` getan hat (seit 0.126.x, Befehl „Denken umschalten“). `locked`: das Modell denkt immer (Grund des Wirts); `cannot-off`: „aus“ ist bei diesem Modell keine Stufe;
+ *  `unsupported`: das Modell hat keine Denk-Steuerung. In diesen drei Fällen wird nichts geschrieben. */
+export type ThinkingToggleResult =
+  | { kind: "toggled"; level: ThinkingLevel; label: string }
+  | { kind: "locked"; texts: ThinkingOffTexts }
+  | { kind: "cannot-off" }
+  | { kind: "unsupported" };
+
+export interface ThinkingControl {
+  refresh(): void;
+  /** Kippt das Denken wie eine Wahl in der Steuerung: an → `off`, aus → `onLevel()`. Zeichnet danach neu; ein Wurf aus `setLevel` kommt beim Aufrufer an. */
+  toggle(): Promise<ThinkingToggleResult>;
+}
+
+export function buildThinkingControl(opts: ThinkingControlOptions): ThinkingControl {
   const root = opts.containerEl.createDiv({ cls: "okit-thinking-control" });
+  const isPicker = (): boolean => opts.levelPicker() || opts.inModelBar === true;
+  // Die Stufen hängen an Familie, Backend und Modell. Ohne Backend gilt Claude als `anthropic` („aus“ geht dort nie), jede andere Familie als `unknown`.
+  const scope = (fam: FamilyId | null): { backend: BackendId; model: string | undefined } => ({
+    backend: opts.backend?.() ?? (fam === "claude" ? "anthropic" : "unknown"),
+    model: opts.model?.() || undefined,
+  });
   const render = (): void => {
     root.empty();
     const level = opts.current();
@@ -139,11 +159,10 @@ export function buildThinkingControl(opts: ThinkingControlOptions): { refresh():
     // Mit `levelPicker()` zeigt das Dropdown „aus nicht möglich“ nicht: der Hinweis ist dort der einzige Grund und bleibt. Am Knopf entfällt er, sobald der Name selbst einen Grund trägt.
     const offText = locked ?? (offNotPossible && !opts.levelPicker() ? opts.strings.offNotPossible : undefined);
     const hintText = offText === undefined ? (opts.hint?.() ?? "") : "";
-    if (opts.levelPicker() || opts.inModelBar === true) {
+    if (isPicker()) {
       // Seit 0.73.0: die Stufen des Modells (`thinkingLevels` aus code-kit, die Tabelle gehört dort hin), die gespeicherte Stufe auf sie gebracht (`resolveThinkingLevel`, nie geschrieben:
-      // gespeichert wird erst bei einer Wahl). Ohne Backend gilt Claude als `anthropic` (wie bisher: „aus“ geht dort nie), jede andere Familie als `unknown`.
-      const backend: BackendId = opts.backend?.() ?? (fam === "claude" ? "anthropic" : "unknown");
-      const model = opts.model?.() || undefined;
+      // gespeichert wird erst bei einer Wahl).
+      const { backend, model } = scope(fam);
       const { levels, defaultLevel } = thinkingLevels(fam, backend, model);
       if (locked === undefined && levels.length === 0) return;   // keine Denksteuerung für dieses Modell (Haiku 4.5, Claude über Open WebUI): kein Element
       const shown = locked !== undefined ? level : resolveThinkingLevel(level, fam, backend, model);
@@ -190,8 +209,33 @@ export function buildThinkingControl(opts: ThinkingControlOptions): { refresh():
     if (reason !== "") btn.setAttribute("aria-label", `${label}. ${reason}`);
     if (locked === undefined) btn.addEventListener("click", () => { void opts.setLevel(on ? "off" : opts.onLevel()).then(render); });
   };
+  /** Die Stufe, die ein Umschalten schreibt, oder der Grund, aus dem es nichts schreibt. Geschrieben wird beim Einschalten die gemerkte Stufe (`onLevel()`), nicht ihre Abbildung auf das
+   *  Modell: die Wahl überlebt so einen Modellwechsel. Nur wenn sie beim Modell „aus“ ergäbe, gilt dessen Standard oder erste Denkstufe. */
+  const flipped = (): ThinkingToggleResult => {
+    const locked = opts.locked?.();
+    if (locked !== undefined) return { kind: "locked", texts: locked };
+    const level = opts.current();
+    const done = (write: ThinkingLevel, show: ThinkingLevel = write): ThinkingToggleResult => ({ kind: "toggled", level: write, label: opts.strings.level(show) });
+    if (!isPicker()) return done(level !== "off" ? "off" : opts.onLevel());
+    const fam = opts.family();
+    const { backend, model } = scope(fam);
+    const { levels, defaultLevel } = thinkingLevels(fam, backend, model);
+    if (levels.length === 0) return { kind: "unsupported" };
+    if (resolveThinkingLevel(level, fam, backend, model) !== "off") return levels.includes("off") ? done("off") : { kind: "cannot-off" };
+    const remembered = resolveThinkingLevel(opts.onLevel(), fam, backend, model);
+    if (remembered !== "off") return done(opts.onLevel(), remembered);
+    const first = defaultLevel !== null && defaultLevel !== "off" ? defaultLevel : levels.find((l) => l !== "off");
+    return first === undefined ? { kind: "unsupported" } : done(first);
+  };
+  const toggle = async (): Promise<ThinkingToggleResult> => {
+    const result = flipped();
+    if (result.kind !== "toggled") return result;
+    await opts.setLevel(result.level);
+    render();
+    return result;
+  };
   render();
-  return { refresh: render };
+  return { refresh: render, toggle };
 }
 
 /** Gehört in die `styles.css` des Consumers — das Kit injiziert kein CSS (Muster `STREAM_AREA_CSS`).

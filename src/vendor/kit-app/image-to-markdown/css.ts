@@ -1,12 +1,19 @@
-// vendored from obsidian-kit@0.126.0, src/apps/image-to-markdown/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.129.1, src/apps/image-to-markdown/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Image to Markdown — das CSS des Plugins (Welle 42): die eigenen Regeln zwischen den Kit-Konstanten der Bausteine, die Seitenleiste und Einstellungs-Tab zeichnen. Das Kit injiziert kein CSS: das Plugin kopiert
 // `IMAGE_TO_MARKDOWN_CSS` mit Kopf in seine `styles.css`; der Verdrahtungstest des Plugins vergleicht beide. Die Reihenfolge entspricht der bisherigen `styles.css` (Kaskade). Nur Theme-Variablen (UI-STANDARD §3).
+import { CHANGE_REVIEW_CSS } from "../../kit-obsidian/change-review";
 import { COLLAPSIBLE_CSS } from "../../kit-obsidian/collapsible";
 import { ENDPOINT_LIST_CSS } from "../../kit-obsidian/endpoint-list";
 import { MODEL_BAR_CSS } from "../../kit-obsidian/model-bar";
+import { PROMPT_TEXT_CSS } from "../../kit-obsidian/prompt-text";
+import { REDLINE_CSS } from "../../kit-obsidian/redline";
 import { REQUEST_SECTION_CSS } from "../../kit-obsidian/request-section";
+import { REVIEW_LIST_CSS } from "../../kit-obsidian/review-list";
+import { SEGMENTED_CONTROL_CSS } from "../../kit-obsidian/segmented-control";
+import { SNAPSHOT_BROWSER_CSS } from "../../kit-obsidian/snapshot-browser";
 import { STATUS_INDICATOR_CSS } from "../../kit-obsidian/status-indicator";
 import { THINKING_CONTROL_CSS } from "../../kit-obsidian/thinking-control";
+import { VERSION_LIST_CSS } from "../../kit-obsidian/version-list";
 
 const OWN_0 = `/* Image to Markdown — Sidebar-Styles */
 .img2md-root { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
@@ -109,7 +116,7 @@ const OWN_3 = `.img2md-cap { display: inline-flex; align-items: center; gap: 4px
 .img2md-cap.is-ok { color: var(--text-success); }
 .img2md-cap.is-error { color: var(--text-error); }
 
-/* Diff-Modal (nur Theme-Variablen, img2md-Präfix, kein !important) */
+/* Zeilen-Vergleich im Migrations-Dialog (nur Theme-Variablen, img2md-Präfix, kein !important) */
 .img2md-diff {
   max-height: 50vh;
   overflow: auto;
@@ -129,19 +136,6 @@ const OWN_3 = `.img2md-cap { display: inline-flex; align-items: center; gap: 4px
 .img2md-diff-add .img2md-diff-marker,
 .img2md-diff-del .img2md-diff-marker { color: var(--text-normal); font-weight: var(--font-bold); }
 .img2md-diff-ctx { color: var(--text-muted); }
-.img2md-diff-actions { display: flex; justify-content: flex-end; gap: var(--size-4-2); margin-top: var(--size-4-2); }
-.img2md-diff-hunk {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--size-4-2);
-  border-left: 2px solid var(--interactive-accent);
-  padding-left: var(--size-4-1);
-  margin: var(--size-4-1) 0;
-}
-.img2md-diff-hunk-cb { margin-top: var(--size-2-3); }
-.img2md-diff-hunk-lines { flex: 1; min-width: 0; }
-.img2md-diff-hunk.is-off { opacity: 0.45; border-left-color: var(--background-modifier-border); }
-
 /* Migrations-Modal (Task 7) — reine Struktur-Klassen, Diff-Zeilen selbst nutzen die img2md-diff*-Regeln oben. */
 .img2md-migration-modal { min-width: 32rem; }
 .img2md-migration-summary { font-weight: var(--font-semibold); }
@@ -173,4 +167,6 @@ const OWN_5 = `
 /** Die eigenen Regeln (ohne die Kit-Konstanten), für den Test. */
 export const IMAGE_TO_MARKDOWN_OWN_CSS = [OWN_0, OWN_1, OWN_2, OWN_3, OWN_4, OWN_5].join("");
 
-export const IMAGE_TO_MARKDOWN_CSS = [OWN_0, MODEL_BAR_CSS, OWN_1, THINKING_CONTROL_CSS, OWN_2, ENDPOINT_LIST_CSS, OWN_3, COLLAPSIBLE_CSS, OWN_4, REQUEST_SECTION_CSS, OWN_5, STATUS_INDICATOR_CSS].join("");
+export const IMAGE_TO_MARKDOWN_CSS = [OWN_0, MODEL_BAR_CSS, OWN_1, THINKING_CONTROL_CSS, OWN_2, ENDPOINT_LIST_CSS, OWN_3, COLLAPSIBLE_CSS, OWN_4, REQUEST_SECTION_CSS, OWN_5, STATUS_INDICATOR_CSS,
+  // „Änderungen prüfen“ (Dialog samt Kommentarfeld) und „Stände dieser Datei“.
+  CHANGE_REVIEW_CSS, REVIEW_LIST_CSS, REDLINE_CSS, PROMPT_TEXT_CSS, SEGMENTED_CONTROL_CSS, SNAPSHOT_BROWSER_CSS, VERSION_LIST_CSS].join("");

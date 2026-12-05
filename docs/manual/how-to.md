@@ -59,6 +59,10 @@ In the sidebar, an already-transcribed source is shown with its row marked **"�
 
 **To overwrite an existing transcript**, re-tick that row's checkbox and run **"Transcribe"** again. The note is then rewritten: only the body and the `transcribed_by` entry (plus `pages` for a PDF) are replaced — any other frontmatter you added to the transcript note is preserved. Hovering the row shows the hint **"re-transcribing overwrites it"** ("erneut transkribieren überschreibt") as a reminder.
 
+**To decide change by change:** the dialog **"Review changes"** shows one card per change. Reject what you want to keep as it was, or add a comment; the apply button writes the accepted changes, **"Don't write, revise"** (image cards) writes nothing and starts a new round with your comments.
+
+**To get a previous version back:** open the transcript note and run **"Versions of this file"**, pick a version and restore it.
+
 ---
 
 ## Read the model's thinking

@@ -74,8 +74,8 @@ obsidian/cli.ts             Die Befehle am Obsidian-CLI (`image-to-markdown:stat
                             Ohne direkten obsidian-Import; angemeldet in `obsidian/app.ts::registerCli`.
 core/resolve-endpoint.ts    Konstanten rund um die Endpunkt-Quelle (`ENDPOINT_CALLER`); die Auflösung macht die
                             Kit-Verbindung.
-obsidian/diff-modal.ts      DiffModal (Modal): Zeilen-Diff alt↔neu mit Checkbox pro Hunk (Default: alle an),
-                            liefert den gemergten Body zurück. Obsidian-abhängig.
+obsidian/guarded-write.ts   Schreibwege in bestehende Notizen: Stand davor (`file-snapshot`), schreiben nur über dem gelesenen Text; die Frontmatter-Migration als ein Lauf (`run-snapshot`).
+                            Vor dem Überschreiben prüft der Kit-Dialog `change-review` (verdrahtet in `obsidian/app.ts`).
 core/refine.ts              Reiner Kern: buildRefineMessages — Multi-Turn-Chat-Messages für die iterative
                             Nachbesserung (Original + Feedback-Verlauf + neues Feedback).
 core/describe.ts            Beschreiben-Modus: buildDescribePrompt (festes CATEGORY/TAGS/---/Prosa-Format,

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.126.0, src/obsidian/dom-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.129.1, src/obsidian/dom-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { MarkdownRenderer, type App, type Component } from "obsidian";
 import { realClock, type ClockPort } from "./clock";
 import { neutralizeRemoteResourcesInTree, type RemovedResource, type RemoteResourcesOptions } from "../kit/remote-resources";
@@ -267,7 +267,7 @@ export function attachDomGuard(el: HTMLElement, opts: DomGuardOptions = {}): Dom
       if (form === el || readDom("Element", form, "localName") !== "form" || isLeavingTree(form)) continue;
       if (form !== root && !callDom<boolean>(root, "contains", form)) continue;   // ging schon mit einem äußeren
       disarm(form, true);
-      takeOut(form, isClobbered(form));   // ohne Namen verdeckt nichts mehr; was jemand vorher unter seinem Namen gelesen hat, merkt sich das Formular
+      takeOut(form, below(form, "iframe,frame,object,embed").length === 0 || isClobbered(form));   // nur ein Rahmen muss warten; ohne Namen verdeckt nichts mehr; was jemand vorher unter seinem Namen gelesen hat, merkt sich das Formular
       reports.push([{ tag: "form", attr: "", ref: "" }]);
       if (form === root) return false;
     }

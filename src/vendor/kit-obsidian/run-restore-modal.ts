@@ -1,0 +1,202 @@
+// vendored from obsidian-kit@0.129.1, src/obsidian/run-restore-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// Dialog „Lauf zurückholen“ (Welle 42, K-A, Design Runde A, F2). Herkunft: settings-assistant `src/obsidian/restore-modal.ts` (hier im Kit unter `src/apps/settings-assistant/`, bestes Exemplar laut Spec),
+// gehoben mit dem Ablauf aus `apply-service.ts`/`snapshots.ts` (Sicherungslauf davor, `force` nur für angehakte geänderte Dateien, beim ersten Fehler anhalten).
+//
+// - **Eine Zeile je Datei.** Unveränderte Dateien sind angehakt, geänderte, ungeprüfte und seither gelöschte nicht — anhaken heißt bewusst überschreiben (`force`). Der Zustand steht als Text, nie nur als Farbe.
+//   Zeilen, die nie geholt werden dürfen (`taken`, `missing`, `blocked`), haben keinen Haken.
+// - **Kanon (UI-STANDARD §8 Confirm-Modal):** Abbrechen links, Bestätigen rechts, nativer Container; Schließen heißt Abbrechen (`null`).
+// - **`restoreRunInteractive`** ist der ganze Weg: Plan (`restoreRun` mit `dryRun`), Dialog, **Sicherungslauf** (`origin: "restore:<id>"`) über jeden Pfad, den das Zurückholen anfasst, erst dann Zurückholen
+//   mit `only` und `force` für die angehakten, `stopOnError`. Scheitert die Sicherung, wird nichts zurückgeholt. Der Sicherungslauf steht danach selbst in der Liste und lässt sich zurückholen.
+// - **Pfade aus Manifesten sind Eingaben.** Gesperrt ist, was `restorePathRule` ablehnt: ohne `allowPath` bei einem Lauf, den diese Sitzung nicht geschrieben hat, jede Zeile, deren Eintrag (`path` oder `movedFrom`) nicht in sichtbaren Vault-Inhalt geht (`isVaultContentPath`): ein untergeschobenes
+//   Manifest schreibt nie in den Konfigurationsordner, nach `.git` oder aus dem Vault hinaus. Gesperrte Pfade werden nicht einmal gelesen. Wer Konfigurationsdateien zurückholt (settings-assistant), prüft
+//   selbst und nutzt nur den Dialog.
+// - **Der bestätigte Plan bindet das Schreiben.** Manifest und Vorabstände werden einmal gelesen (`readCheckedRun`); Plan, Dialog und Schreiben benutzen genau diesen Stand (`checked`), ein Tausch bei offenem
+//   Dialog (Sync, geteilter Vault) wirkt nicht. Geschrieben wird nur über genau dem Stand, den der Sicherungslauf gesehen hat (eine Änderung dazwischen bleibt stehen und steht in `failed`).
+// - **Nur Text.** Liegt an einem Ort eines Eintrags eine Datei, deren Bytes kein UTF-8 sind, heißt die Zeile `not-text` und hat keinen Haken: sie wird weder gesichert noch überschrieben noch gelöscht.
+
+import { ButtonComponent, Modal, Notice, Setting, type App } from "obsidian";
+import { errorMessage } from "../kit/error-message";
+import type { RunRestoreStep } from "../kit/run-manifest";
+import { readCurrentText } from "./file-snapshot";
+import { type CheckedRun, type RestoreRunResult, type RunSnapshotIo, type RunSnapshotOptions, readCheckedRun, restorePathRule, restoreRun, startRunSnapshot, vaultRunIo } from "./run-snapshot";
+import { type RunRestoreRowState, type RunRestoreStrings, type RunRestoreStringsOverride, resolveRunRestoreStrings } from "./snapshot-strings";
+
+export interface RunRestoreRow {
+  path: string;
+  decision: RunRestoreRowState;
+  checked: boolean;
+  /** Zusatz hinter dem Zustand, etwa „wird gelöscht“. */
+  note?: string;
+}
+
+const SELECTABLE: readonly RunRestoreRowState[] = ["restore", "changed", "unverified", "gone"];
+const selectable = (r: RunRestoreRow): boolean => SELECTABLE.includes(r.decision);
+
+class RunRestoreModal extends Modal {
+  private done: ((chosen: Set<string> | null) => void) | null;
+  private applyBtn: ButtonComponent | null = null;
+  private readonly rows: RunRestoreRow[];
+
+  constructor(app: App, rows: readonly RunRestoreRow[], private readonly strings: RunRestoreStrings, done: (chosen: Set<string> | null) => void) {
+    super(app);
+    this.rows = rows.map((r) => ({ ...r, checked: r.checked && selectable(r) }));
+    this.done = done;
+  }
+
+  private chosen(): Set<string> { return new Set(this.rows.filter((r) => r.checked).map((r) => r.path)); }
+
+  private refresh(): void {
+    const n = this.chosen().size;
+    this.applyBtn?.setButtonText(this.strings.apply(n)).setDisabled(n === 0);
+  }
+
+  onOpen(): void {
+    this.titleEl.setText(this.strings.title);
+    for (const r of this.rows) {
+      const state = this.strings.state[r.decision];
+      const setting = new Setting(this.contentEl).setName(r.path).setDesc(r.note === undefined ? state : `${state} · ${r.note}`);
+      if (!selectable(r)) continue;
+      setting.addToggle((toggle) => {
+        toggle.setValue(r.checked).onChange((v) => { r.checked = v; this.refresh(); });
+        toggle.toggleEl.setAttribute("aria-label", this.strings.select(r.path));
+      });
+    }
+    const buttons = this.contentEl.createDiv({ cls: "modal-button-container" });
+    new ButtonComponent(buttons).setButtonText(this.strings.cancel).onClick(() => { this.finish(null); });
+    this.applyBtn = new ButtonComponent(buttons).setCta().onClick(() => { this.finish(this.chosen()); });
+    this.refresh();
+  }
+
+  onClose(): void {
+    this.finish(null);
+    this.contentEl.empty();
+  }
+
+  /** Callback VOR dem Auflösen nullen (Klick und nachlaufendes `onClose`). */
+  private finish(result: Set<string> | null): void {
+    if (!this.done) return;
+    const cb = this.done;
+    this.done = null;
+    cb(result);
+    this.close();
+  }
+}
+
+/** Zeigt die Zeilen und liefert die angehakten Pfade; `null` heißt Abbruch. Die übergebenen Zeilen bleiben unverändert. */
+export function openRunRestoreModal(app: App, rows: readonly RunRestoreRow[], opts: { strings?: RunRestoreStringsOverride } = {}): Promise<Set<string> | null> {
+  return new Promise((resolve) => { new RunRestoreModal(app, rows, resolveRunRestoreStrings(opts.strings), resolve).open(); });
+}
+
+/** Liegt an einem der Pfade eine Datei, deren Bytes kein UTF-8 sind? */
+async function anyBinary(app: App, paths: readonly string[]): Promise<boolean> {
+  for (const path of paths) {
+    const now = await readCurrentText(app, path);
+    if (!now.ok && now.reason === "not-text") return true;
+  }
+  return false;
+}
+
+/** Die Zeilen eines Laufs in der Reihenfolge des Manifests. Nur Einträge, deren Pfade `allow` zulässt, werden gelesen und geplant; die übrigen stehen als `blocked` da. */
+async function planRows(
+  app: App, run: RunSnapshotOptions & { id: string }, checked: CheckedRun, allow: (path: string) => boolean, strings: RunRestoreStrings,
+): Promise<{ rows: RunRestoreRow[]; steps: Map<string, RunRestoreStep> }> {
+  const { manifest } = checked;
+  const permitted = manifest.entries.filter((e) => allow(e.path) && (e.movedFrom === undefined || allow(e.movedFrom)));
+  const plan = await restoreRun(app, { ...run, dryRun: true, only: permitted.map((e) => e.path), checked, allowPath: allow });
+  const steps = new Map(plan.steps.map((s) => [s.path, s]));
+  const rows: RunRestoreRow[] = [];
+  for (const e of manifest.entries) {
+    const step = steps.get(e.path);
+    if (step === undefined) { rows.push({ path: e.path, decision: "blocked", checked: false }); continue; }
+    const row = toRow(step, strings);
+    if (row === null) continue;
+    rows.push(selectable(row) && (await anyBinary(app, touched(step))) ? { path: row.path, decision: "not-text", checked: false } : row);
+  }
+  return { rows, steps };
+}
+
+/** Alle Pfade, die die Aktionen eines Schritts anfassen. */
+function touched(step: RunRestoreStep): string[] {
+  const out = new Set<string>([step.path]);
+  for (const a of step.actions) {
+    if (a.op === "move") { out.add(a.from); out.add(a.to); } else out.add(a.path);
+  }
+  return [...out];
+}
+
+function toRow(step: RunRestoreStep, strings: RunRestoreStrings): RunRestoreRow | null {
+  if (step.decision === "done") return null;
+  const row: RunRestoreRow = { path: step.path, decision: step.decision, checked: step.decision === "restore" };
+  const move = step.actions.find((a) => a.op === "move");
+  if (move?.op === "move") row.note = strings.movesBack(move.to);
+  else if (step.actions.some((a) => a.op === "delete")) row.note = strings.deletes;
+  return row;
+}
+
+export interface RunRestoreInteractiveOptions extends RunSnapshotOptions {
+  /** `id` aus `listRuns`. */
+  id: string;
+  strings?: RunRestoreStringsOverride;
+  /** Darf in `path` geschrieben werden? Vorgabe wie `restoreRun` (`restorePathRule`): bei einem Lauf dieser Sitzung alles, sonst nur sichtbarer Vault-Inhalt. */
+  allowPath?: (path: string) => boolean;
+  /** Ersetzt den Dialog (Tests). */
+  confirm?: (rows: RunRestoreRow[]) => Promise<Set<string> | null>;
+  /** Zeitpunkt des Sicherungslaufs. */
+  now?: Date;
+}
+
+export type RunRestoreOutcome =
+  | { status: "restored"; restored: string[]; refused: RestoreRunResult["refused"]; failed: RestoreRunResult["failed"]; skipped: string[]; safetyId: string }
+  | { status: "nothing" }
+  | { status: "cancelled" }
+  | { status: "failed"; message: string };
+
+/** Der ganze Weg vom Lauf bis zum Zurückholen mit Dialog; meldet das Ergebnis als Notice. Wirft nie. */
+export async function restoreRunInteractive(app: App, o: RunRestoreInteractiveOptions): Promise<RunRestoreOutcome> {
+  const strings = resolveRunRestoreStrings(o.strings);
+  const fail = (error: unknown): RunRestoreOutcome => {
+    const message = errorMessage(error);
+    new Notice(strings.failed(message));
+    return { status: "failed", message };
+  };
+  const { strings: _strings, allowPath, confirm, now, id, ...run } = o;
+  const allow = restorePathRule(app, { pluginId: run.pluginId, id, allowPath });
+  try {
+    // Der hier gelesene Stand ist der geprüfte: Plan, Dialog und Schreiben benutzen genau ihn (`checked`).
+    const checked = await readCheckedRun(app, { ...run, id, allow });
+    const { rows, steps } = await planRows(app, { ...run, id }, checked, allow, strings);
+    if (rows.length === 0) { new Notice(strings.nothing); return { status: "nothing" }; }
+    const chosen = await (confirm ?? ((r) => openRunRestoreModal(app, r, { strings: o.strings })))(rows);
+    const picked = rows.filter((r) => selectable(r) && chosen?.has(r.path) === true);
+    if (picked.length === 0) return { status: "cancelled" };
+    const only = picked.map((r) => r.path);
+    const pathsOf = (entry: string): string[] => { const step = steps.get(entry); return step ? touched(step) : []; };
+    const io = run.io ?? vaultRunIo(app);
+    const safety = await startRunSnapshot(app, { ...run, io, origin: `restore:${id}`, now, thin: false });
+    await safety.capture([...new Set(only.flatMap(pathsOf))]);
+    // Welche Pfade das Zurückholen wirklich anzufassen versucht hat: nur deren Stand gilt im Sicherungslauf als sein Ergebnis. Eine fremde Änderung an den übrigen bleibt als „geändert“ erkennbar.
+    const tried = new Set<string>();
+    const recording: RunSnapshotIo = {
+      read: (path) => io.read(path),
+      write: (path, text) => { tried.add(path); return io.write(path, text); },
+      remove: (path) => { tried.add(path); return io.remove(path); },
+      rename: (from, to) => { tried.add(from); tried.add(to); return io.rename(from, to); },
+    };
+    const left = new Map<string, string | null>();
+    let result: RestoreRunResult;
+    try {
+      result = await restoreRun(app, {
+        ...run, io: recording, id, only, force: picked.filter((r) => r.decision !== "restore").map((r) => r.path), stopOnError: true,
+        checked, allowPath: allow, secured: safety.secured(),
+      });
+      for (const path of tried) left.set(path, await io.read(path));
+    } finally {
+      // Der Sicherungslauf bekommt, was das Zurückholen hinterlassen hat; scheitert das, bleibt er ungeprüft und lässt sich mit Anhaken zurückholen.
+      await safety.finish(left).catch(() => undefined);
+    }
+    new Notice(strings.restored(result.restored.length, picked.length - result.restored.length));
+    return { status: "restored", restored: result.restored, refused: result.refused, failed: result.failed, skipped: result.skipped, safetyId: safety.id };
+  } catch (error) {
+    return fail(error);
+  }
+}

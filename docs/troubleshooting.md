@@ -96,9 +96,15 @@ Other messages you can meet here: “The endpoint is not reachable” (nothing l
 
 > Skipped — existing note kept
 
-**Cause:** you re-transcribed an image that already has a transcript note and cancelled the diff dialog (**Overwrite …?**). Re-transcribing never overwrites without that confirmation.
+**Cause:** you re-transcribed an image that already has a transcript note and closed the dialog **Review changes** without applying. Re-transcribing never overwrites without that confirmation.
 
-**Fix:** transcribe again and choose **Apply** in the dialog, ticking the changes you want.
+**Fix:** transcribe again and apply the changes you want.
+
+## "… was not written: The note has changed in the meantime."
+
+**Cause:** the note was edited (by you, by sync or by another plugin) between reading it and writing. Nothing was written.
+
+**Fix:** write again; the dialog then compares against the current text.
 
 ## Notes are not recognised after changing frontmatter keys
 

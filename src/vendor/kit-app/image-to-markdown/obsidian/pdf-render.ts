@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.126.0, src/apps/image-to-markdown/obsidian/pdf-render.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.129.1, src/apps/image-to-markdown/obsidian/pdf-render.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // pdf.js-Anbindung: Seitenzahl, Seite als PNG, Text-Layer einer Seite. Die App bringt pdf.js nicht mit: `pdfjs-dist` und der gebündelte Worker (Build-Schritt `build:worker`, erzeugte Datei, die nicht vendorbar ist)
 // gehören dem Plugin, das beides in `main.ts` als `PdfEngine` einreicht. Die Rekonstruktion des Texts ist rein (`core/pdf-to-md`). Aus image-to-markdown@0.38.0 `src/pdf_render.ts`.
 import { reconstructPdfText } from "../core/pdf-to-md";

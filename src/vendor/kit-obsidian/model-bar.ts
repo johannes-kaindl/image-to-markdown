@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.126.0, src/obsidian/model-bar.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.129.1, src/obsidian/model-bar.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Modellzeile (UI-STANDARD § 8, neu in 0.67.0): eine Zeile, in der man sieht, welches Modell eine Aufgabe benutzt, und es wechselt — Dropdown mit den Modellen
  * des aktiven Endpunkts (seit 0.87.0 aller Endpunkte, gruppiert), „Endpunkte verwalten …“, Neu-laden-Knopf und optional die Denk-Steuerung. Läuft eigenständig in jeder Seitenleiste und im
@@ -23,6 +23,11 @@
  * Die Hinweiszeile ist in 30 von 30 Lagen sichtbar und unverdeckt (Seitenleiste 260 und 520 px, mobil 390 und 320 px, Chat-Fenster), Kontrast 6,19 bis 10,02 : 1.
  * **Dauerzustand:** „keine Liste“ hält für einen Endpunkt, der nie eine liefert (llm-endpoint-manager `apple-shortcuts`, `listModels` liefert `[]`; ebenso ein OpenAI-kompatibler Server, dessen `/v1/models` scheitert);
  * die Hinweiszeile kostet dann dauerhaft eine bis zwei Zeilen (Chat-Fenster mobil 390 px: Zeile 44 → 90 px).
+ *
+ * ## Befehl „Denken umschalten“ (Welle 42)
+ *
+ * `registerThinkingCommand(plugin, getBar)` registriert den Befehl; er ruft `toggleThinking()` der Zeile der offenen Ansicht. Der Wirt hält dafür die Zeile fest (`this.bar = buildModelBar(…)`)
+ * und gibt sie beim Abbau frei; ohne offene Ansicht liefert `getBar` `null`. Die Sperre während eines Laufs (`disabled`) und der Zustand „immer an“ gelten für den Befehl wie für das Dropdown.
  *
  * ## Rangfolge bei Enge: Name vor Wort (Entscheidung Johannes, 2026-11-15)
  *
@@ -92,7 +97,7 @@
  * 5. **Die Zeile braucht Breite.** Ein Container ohne eigene Breite fällt in einem Eltern-Element mit `display: flex` (Reihe) auf null: die Wurzel trägt `width: 100%` (`MODEL_BAR_CSS`).
  */
 
-import { setIcon, type App } from "obsidian";
+import { Notice, setIcon, type App, type Command, type Plugin } from "obsidian";
 import { resolveModelChoice } from "../kit/model-choice";
 import type { ModelListResult } from "../kit/model-list-cache";
 import { errorMessage } from "../kit/error-message";
@@ -100,7 +105,7 @@ import type { ApiErrorCode, EndpointChoice, ModelBarEndpoint } from "../kit/endp
 import { findEndpointManager, onEndpointManagerChanged, openEndpointManagerSettings } from "./endpoint-source";
 import { resolveModelBarStrings, type ModelBarStringsOverride } from "./model-bar-strings";
 import { buildStatus, paintStatus } from "./status-indicator";
-import { buildThinkingControl, type ThinkingControlOptions } from "./thinking-control";
+import { buildThinkingControl, type ThinkingControlOptions, type ThinkingToggleResult } from "./thinking-control";
 
 /** Ein wählbarer Endpunkt in der Modellzeile (seit 0.87.0). Der Typ liegt seit Welle 35 in `pure/endpoint-source` (damit `llm-connection` die Modellzeile nicht mehr mitzieht); hier unter demselben Namen weitergereicht. */
 export type { ModelBarEndpoint };
@@ -169,9 +174,14 @@ export interface ModelBar {
   refresh(opts?: { force?: boolean }): Promise<void>;
   /** Zeichnet Dropdown, Sperre und Denk-Steuerung aus dem Zustand neu (ohne Abruf). */
   update(): void;
+  /** Kippt die Denk-Steuerung der Zeile (an ↔ aus), wie eine Wahl im Dropdown; Ziel des Befehls `registerThinkingCommand`. Während eines Laufs (`disabled`) schreibt es nichts. */
+  toggleThinking(): Promise<ModelBarThinkingResult>;
   /** Meldet die Zeile ab: spätere Ergebnisse zeichnen nichts mehr, die Wurzel wird entfernt. */
   destroy(): void;
 }
+
+/** Wie `ThinkingToggleResult`, dazu `busy` (Zeile gesperrt, ein Lauf) und `gone` (Zeile schon abgebaut). */
+export type ModelBarThinkingResult = ThinkingToggleResult | { kind: "busy" } | { kind: "gone" };
 
 /** Wert des Aktionseintrags. Kein Modellname kann so heißen (Steuerzeichen). */
 const OTHER_ENDPOINT = "\u0001okit-other-endpoint";
@@ -493,10 +503,18 @@ export function buildModelBar(opts: ModelBarOptions): ModelBar {
   redraw();
   void refresh();
 
+  const toggleThinking = async (): Promise<ModelBarThinkingResult> => {
+    if (destroyed) return { kind: "gone" };
+    if (!thinkCtl) return { kind: "unsupported" };
+    if (opts.disabled?.() === true) return { kind: "busy" };
+    try { return await thinkCtl.toggle(); } finally { if (!destroyed) redraw(); }
+  };
+
   return {
     rootEl: root,
     refresh,
     update: redraw,
+    toggleThinking,
     destroy(): void {
       destroyed = true;
       try { offConnection(); } catch { /* schon abgemeldet */ }
@@ -504,6 +522,74 @@ export function buildModelBar(opts: ModelBarOptions): ModelBar {
       root.remove();
     },
   };
+}
+
+export interface ThinkingCommandStrings {
+  name: string;
+  noBar: string;
+  unsupported: string;
+  cannotOff: string;
+  busy: string;
+  changed: (level: string) => string;
+  failed: (message: string) => string;
+}
+
+export interface ThinkingCommandStringsOverride extends Partial<ThinkingCommandStrings> {
+  lang?: "en" | "de";
+}
+
+export const THINKING_COMMAND_STRINGS_EN: ThinkingCommandStrings = {
+  name: "Toggle thinking",
+  noBar: "No open view with a model row. Open it first.",
+  unsupported: "This model has no thinking setting.",
+  cannotOff: "Thinking can't be turned off for this model.",
+  busy: "Not possible while a run is in progress.",
+  changed: (level) => `Thinking level: ${level}`,
+  failed: (m) => `Could not change thinking: ${m}`,
+};
+
+export const THINKING_COMMAND_STRINGS_DE: ThinkingCommandStrings = {
+  name: "Denken umschalten",
+  noBar: "Keine offene Ansicht mit Modellzeile. Öffne sie zuerst.",
+  unsupported: "Dieses Modell hat keine Denk-Einstellung.",
+  cannotOff: "Bei diesem Modell lässt sich das Denken nicht abschalten.",
+  busy: "Während eines Laufs nicht möglich.",
+  changed: (level) => `Denkstufe: ${level}`,
+  failed: (m) => `Denken ließ sich nicht ändern: ${m}`,
+};
+
+export interface ThinkingCommandOptions {
+  /** Kennung des Befehls, Vorgabe `toggle-thinking` (koda-agent; ein vergebenes Tastenkürzel hängt an ihr). */
+  id?: string;
+  strings?: ThinkingCommandStringsOverride;
+}
+
+/** Der Befehl „Denken umschalten“ (E4, Welle 42; Herkunft koda-agent `toggle-thinking`): ein Zugang ohne Maus und unabhängig von der Darstellung. Er wirkt auf die Modellzeile, die `getBar`
+ *  liefert (die der offenen Ansicht), und sagt das Ergebnis per Notice an, auch wenn die Seitenleiste eingeklappt ist. Ohne Zeile nennt die Notice den fehlenden Schritt; er öffnet keine Ansicht.
+ *  `getBar` wird bei jedem Aufruf gefragt (die Zeile wird beim Neuzeichnen eines Fensters neu gebaut). `strings.lang` passend zur Zeile setzen: den Namen der Stufe in der Notice liefert die Zeile
+ *  (`thinking.strings.level`), den Satz darum der Befehl; sonst steht dort „Thinking level: Aus“ (gemessen im Pilot `chat-eingabe-befehle`). */
+export function registerThinkingCommand(plugin: Pick<Plugin, "addCommand">, getBar: () => Pick<ModelBar, "toggleThinking"> | null | undefined, options: ThinkingCommandOptions = {}): Command {
+  const { lang, ...fields } = options.strings ?? {};
+  const st: ThinkingCommandStrings = { ...(lang === "de" ? THINKING_COMMAND_STRINGS_DE : THINKING_COMMAND_STRINGS_EN), ...(Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) as Partial<ThinkingCommandStrings>) };
+  const say = (r: ModelBarThinkingResult): string => {
+    switch (r.kind) {
+      case "toggled": return st.changed(r.label);
+      case "locked": return r.texts.hint;
+      case "cannot-off": return st.cannotOff;
+      case "unsupported": return st.unsupported;
+      case "busy": return st.busy;
+      case "gone": return st.noBar;
+    }
+  };
+  const run = async (): Promise<void> => {
+    try {
+      const bar = getBar();
+      new Notice(bar ? say(await bar.toggleThinking()) : st.noBar);
+    } catch (e) {
+      new Notice(st.failed(errorMessage(e)));
+    }
+  };
+  return plugin.addCommand({ id: options.id ?? "toggle-thinking", name: st.name, callback: () => { void run(); } });
 }
 
 /** Gehört in die `styles.css` des Consumers — das Kit injiziert kein CSS (Muster `THINKING_CONTROL_CSS`). Nur Theme-Variablen.

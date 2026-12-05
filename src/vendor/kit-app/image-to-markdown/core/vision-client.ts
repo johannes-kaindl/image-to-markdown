@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.126.0, src/apps/image-to-markdown/core/vision-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.129.1, src/apps/image-to-markdown/core/vision-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { fetchVisionCapability, resolveVision, type Confidence } from "./capabilities";
 import { normalizeEndpoint } from "../../../kit/endpoint";
 import { authHeaders } from "../../../kit/endpoint_config";

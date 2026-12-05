@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.126.0, src/apps/image-to-markdown/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.129.1, src/apps/image-to-markdown/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Image to Markdown — UI-Texte (EN kanonisch, DE Übersetzung; Kit-Konvention `…_STRINGS_EN/DE`). Aus image-to-markdown@0.38.0 `src/i18n.ts` gehoben (Welle 42).
 // EN und DE müssen dieselben Schlüssel tragen (Test `tests/apps/image-to-markdown/i18n.test.ts`). Die Sprache setzt `mountImageToMarkdown` mit `initPluginLanguage`, die Module lesen `t()` aus code-kit `i18n`.
 
@@ -187,10 +187,12 @@ export const IMAGE_TO_MARKDOWN_STRINGS_EN: Record<string, string> = {
     "emphasis). Output only the Markdown, no comments.",
   "refine.systemPrompt": "You revise a Markdown document according to the user's instruction. Always output the complete revised document, only the document — no preamble, no commentary.",
   "notice.overwriteSkipped": "Skipped — existing note kept",
-  "diff.modal.title": "Overwrite {0}?",
-  "diff.overwrite": "Apply",
-  "diff.cancel": "Cancel",
-  "diff.hunk.aria": "Apply change {0}",
+  "write.changed": "The note has changed in the meantime.",
+  "write.gone": "The note no longer exists.",
+  "write.noStand": "Could not save the previous version ({0}).",
+  "core.writeFailed": "{0} was not written: {1}",
+  "core.sourceNotUpdated": "The new note was created, but {0} was not updated: {1}",
+  "versions.migrationRun": "Frontmatter migration",
   "migration.title": "Migrate frontmatter keys",
   "migration.summary": "{0} notes will be updated",
   "migration.change": "{0} → {1}",
@@ -384,10 +386,12 @@ export const IMAGE_TO_MARKDOWN_STRINGS_DE: Record<string, string> = {
     "(Überschriften, Listen, Tabellen, Hervorhebungen). Gib nur das Markdown aus, keine Kommentare.",
   "refine.systemPrompt": "Du überarbeitest ein Markdown-Dokument gemäß der Anweisung des Nutzers. Gib immer die vollständige überarbeitete Fassung aus, nur das Dokument — keine Vorrede, kein Kommentar.",
   "notice.overwriteSkipped": "Übersprungen — bestehende Notiz behalten",
-  "diff.modal.title": "{0} überschreiben?",
-  "diff.overwrite": "Übernehmen",
-  "diff.cancel": "Abbrechen",
-  "diff.hunk.aria": "Änderung {0} übernehmen",
+  "write.changed": "Die Notiz hat sich inzwischen geändert.",
+  "write.gone": "Die Notiz gibt es nicht mehr.",
+  "write.noStand": "Der vorherige Stand ließ sich nicht sichern ({0}).",
+  "core.writeFailed": "{0} wurde nicht geschrieben: {1}",
+  "core.sourceNotUpdated": "Die neue Notiz ist angelegt, aber {0} wurde nicht geändert: {1}",
+  "versions.migrationRun": "Frontmatter-Migration",
   "migration.title": "Frontmatter-Keys migrieren",
   "migration.summary": "{0} Notizen werden aktualisiert",
   "migration.change": "{0} → {1}",
