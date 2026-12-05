@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.129.1, src/obsidian/change-review.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.130.0, src/obsidian/change-review.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // „Änderungen prüfen“ vor dem Schreiben (Welle 42, K-B, Design Runde A, F4 und F5). Ein Modell schlägt Text vor; bevor er etwas überschreibt, nimmt der Nutzer jede Änderung an, lehnt sie ab
 // oder kommentiert sie, und abgelehnte Änderungen und Kommentare gehen als Rückmeldung in die nächste Runde. Herkunft: svg-studio `src/obsidian/panel/review.ts` (bestes Exemplar für „kommentieren,
 // damit das Modell nachschärft“: Vorgabe angenommen, Kommentar je Eintrag, Rückmeldung nur für Abgelehntes und Kommentiertes) auf dem Kit-Baustein `review-list`; Rechnen in code-kit `change-review`

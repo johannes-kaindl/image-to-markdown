@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.129.1, src/apps/image-to-markdown/core/card-cache.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.130.0, src/apps/image-to-markdown/core/card-cache.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { ImgCard } from "./img-to-md-state";
 
 /** In-Session-Cache der Sidebar-Ergebnis-Karten pro Quelldatei (Plugin-Ebene → überlebt View-Close).

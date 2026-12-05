@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.129.1, src/obsidian/snapshot-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.130.0, src/obsidian/snapshot-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Texte (EN/DE) für das Zurückholen von Ständen: der Dialog je Lauf (`run-restore-modal`) und „Stände dieser Datei“ (`snapshot-browser`). Muster wie `redline-strings`:
  *  `strings: { lang: "de", title: "…" }` ist ein Teil-Merge über dem Default der Sprache; `state` wird je Eintrag zusammengeführt.
  *  Die Texte des Dialogs je Lauf stammen aus settings-assistant (`restore.*`), „seit dem Anwenden“ heißt hier „seit dem Lauf“. */
@@ -54,6 +54,10 @@ export interface SnapshotBrowserStrings {
   failed: (message: string) => string;
   runCreated: string;
   runPreImage: string;
+  /** Liste aller Läufe (`openRunList`): Titel, Befehlsname, Leerzustand. */
+  allRuns: string;
+  runsCommand: string;
+  noRuns: string;
 }
 
 export type RunRestoreStringsOverride = Partial<Omit<RunRestoreStrings, "state">> & { lang?: "en" | "de"; state?: Partial<Record<RunRestoreRowState, string>> };
@@ -132,6 +136,9 @@ export const SNAPSHOT_BROWSER_STRINGS_EN: SnapshotBrowserStrings = {
   failed: (message) => `Could not do that: ${message}`,
   runCreated: "This run created the file; there is no earlier version of it.",
   runPreImage: "The file before this run, compared with today:",
+  allRuns: "Saved runs",
+  runsCommand: "Restore a run",
+  noRuns: "No saved runs yet. One is saved before this plugin changes several files.",
 };
 
 export const SNAPSHOT_BROWSER_STRINGS_DE: SnapshotBrowserStrings = {
@@ -163,6 +170,9 @@ export const SNAPSHOT_BROWSER_STRINGS_DE: SnapshotBrowserStrings = {
   failed: (message) => `Das ging nicht: ${message}`,
   runCreated: "Dieser Lauf hat die Datei angelegt; es gibt keinen früheren Stand.",
   runPreImage: "Die Datei vor diesem Lauf, verglichen mit heute:",
+  allRuns: "Gesicherte Läufe",
+  runsCommand: "Lauf zurückholen",
+  noRuns: "Noch keine gesicherten Läufe. Einer wird gesichert, bevor dieses Plugin mehrere Dateien ändert.",
 };
 
 export function resolveRunRestoreStrings(override?: RunRestoreStringsOverride): RunRestoreStrings {

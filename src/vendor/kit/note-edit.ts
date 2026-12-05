@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.129.1, src/pure/note-edit.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.130.0, src/pure/note-edit.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: vault-rag `src/note_edit.ts` (Welle 34, Minion rag2; Wunsch ans Kit über das Bibliothek-Gate), aufgenommen in Welle 35. Gegenüber der Vorlage geändert, jeweils mit Grund:
 // (1) Ergebnis mit `changed`, `via`, `persisted` und dem gefangenen Fehler (Z5), (2) ein Wurf von `decide` lehnt das Promise ab, auf beiden Wegen (Z6; die Vorlage meldete ihn auf dem
 // Vault-Weg als `not-found`), (3) Optionen statt einer Zahl, mit einsetzbarem Zeitgeber, (4) `swapNote` vergleicht ohne BOM und mit `\r\n` als `\n` und schreibt in den Zeilenenden der Notiz
@@ -114,20 +114,21 @@ function replaceDiff(editor: EditorHandle, cur: string, next: string): void {
 }
 
 /** Vergleichsform zweier Notiztexte: ohne führendes BOM, `\r\n` als `\n`. */
-function plain(text: string): string { return (text.startsWith(BOM) ? text.slice(1) : text).replace(/\r\n/g, "\n"); }
+/** Der Text ohne führenden BOM und mit `\n` als Zeilenende: so führt ihn der Quell-Editor, und so speichert Obsidian eine dort offene Notiz. */
+export function plainNoteText(text: string): string { return (text.startsWith(BOM) ? text.slice(1) : text).replace(/\r\n/g, "\n"); }
 
 /** Derselbe Stand im Sinn von `swapNote` (S1): gleich nach Abzug eines führenden BOM und mit `\r\n` als `\n`. */
-export function sameNoteText(a: string, b: string): boolean { return plain(a) === plain(b); }
+export function sameNoteText(a: string, b: string): boolean { return plainNoteText(a) === plainNoteText(b); }
 
 const defaultSleep = (ms: number): Promise<void> => new Promise<void>((resolve) => { window.setTimeout(resolve, ms); });
 
 /** Wartet, bis die Datei auf der Platte `next` trägt, höchstens `maxMs`. `true` = sie trägt es. */
 async function waitPersisted(ports: WritePorts, path: string, next: string, maxMs: number, sleep: (ms: number) => Promise<void>): Promise<boolean> {
   if (!(maxMs > 0)) return false;
-  const want = plain(next);
+  const want = plainNoteText(next);
   let waited = 0;
   for (;;) {
-    try { if (plain(await ports.vault.read(path)) === want) return true; } catch { return false; }
+    try { if (plainNoteText(await ports.vault.read(path)) === want) return true; } catch { return false; }
     if (waited >= maxMs) return false;
     const step = Math.min(POLL_MS, maxMs - waited);
     try { await sleep(step); } catch { return false; }
@@ -199,12 +200,12 @@ type Swap = "swap" | "same" | "stale";
 
 /** Tauscht den Notiztext `expected` gegen `next` — nur, wenn die Notiz im Augenblick des Schreibens noch `expected` trägt (Vergleich ohne BOM, `\r\n` als `\n`). Wirft nie. */
 export async function swapNote(ports: WritePorts, path: string, expected: string, next: string, opts: EditOptions = {}): Promise<SwapResult> {
-  const want = plain(expected);
-  const target = plain(next);
+  const want = plainNoteText(expected);
+  const target = plainNoteText(next);
   const r = await editAtomic<Swap>(
     ports, path,
     (current) => {
-      const now = plain(current);
+      const now = plainNoteText(current);
       if (now === target) return { outcome: "same", next: null };
       if (now !== want) return { outcome: "stale", next: null };
       // In den Zeilenenden und mit dem BOM des Texts, der gerade dasteht; ein Editortext ist LF ohne BOM, dann kommt LF ohne BOM heraus.

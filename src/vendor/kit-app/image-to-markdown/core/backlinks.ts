@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.129.1, src/apps/image-to-markdown/core/backlinks.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.130.0, src/apps/image-to-markdown/core/backlinks.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { FrontmatterMap } from "./frontmatter-map";
 
 /** Schmales Lookup-Interface (von der Obsidian-Schicht injiziert), damit die Kernlogik app-frei testbar ist. */

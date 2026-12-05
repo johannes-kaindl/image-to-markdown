@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.129.1, src/apps/image-to-markdown/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.130.0, src/apps/image-to-markdown/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { type App, type Plugin, WorkspaceLeaf, Notice, Editor, Menu, Platform, type TFile } from "obsidian";
 import { migrateVisionModel, defaultSettings, ImageToMarkdownSettings, ImageToMarkdownSettingTab, migrateEndpoints, fmMapFromSettings } from "./settings";
 import { mergeSettings } from "../../../kit/settings";
@@ -361,10 +361,12 @@ export class ImageToMarkdownApp {
     const choice = await askMigration(this.app, plan, changes);
     try {
       if (choice === "migrate") {
-        this.settings.frontmatterMap = newMap;
-        await this.saveSettings();
-        const { ok, failed } = await runMigrationWrites(this.app, this.plugin.manifest.id, plan.migrations);
-        new Notice(t("migration.reportDone", String(ok), String(failed), String(plan.conflicts.length)));
+        // Gespeichert wird die neue Zuordnung erst, wenn der Lauf angelegt ist: ohne Stände bleiben Notizen UND Zuordnung beim Alten.
+        const { ok, failed, started } = await runMigrationWrites(this.app, this.plugin.manifest.id, plan.migrations, async () => {
+          this.settings.frontmatterMap = newMap;
+          await this.saveSettings();
+        });
+        new Notice(started ? t("migration.reportDone", String(ok), String(failed), String(plan.conflicts.length)) : t("migration.noRun"));
       } else if (choice === "apply") {
         this.settings.frontmatterMap = newMap;
         await this.saveSettings();

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.129.1, src/obsidian/snapshot-browser.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.130.0, src/obsidian/snapshot-browser.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // „Stände dieser Datei“ (Welle 42, K-A, Design Runde A, F2 und F3): jedes schreibende Plugin zeigt die Stände, die es selbst gesichert hat, und holt sie ohne Dateimanager zurück.
 //
 // - **Liste:** die Stände je Datei (`listFileSnapshots`) als `version-list` im Modus `action` mit den Gruppen Heute / Tage / Wochen / Monate, darunter die Läufe aus `listRuns`, die den Pfad berühren (`runTouches`).
@@ -16,7 +16,7 @@ import { type GfsCalendar, type GfsPolicy, localCalendar } from "../kit/rotation
 import { diffWords, wordDiffSegments, type DiffSegment } from "../kit/word-diff";
 import { type FileStand, listFileSnapshots, readCurrentText, readFileSnapshot, restoreFileSnapshot, type RestoreFileResult } from "./file-snapshot";
 import { renderRedline } from "./redline";
-import { restoreRunInteractive } from "./run-restore-modal";
+import { restoreRunInteractive, type RunRestoreInteractiveOptions } from "./run-restore-modal";
 import { type RunInfo, type RunLegacy, type RunSnapshotIo, listRuns, readRunPreImage, runTouches } from "./run-snapshot";
 import { type SnapshotBrowserStrings, type SnapshotBrowserStringsOverride, resolveSnapshotBrowserStrings } from "./snapshot-strings";
 import { buildVersionList } from "./version-list";
@@ -38,8 +38,8 @@ export interface SnapshotBrowserOptions {
   /** Anzeigename der Herkunft eines Laufs; Standard `manifest.origin`, Sicherungsläufe heißen „vor einem Zurückholen“. */
   runLabel?: (run: RunInfo) => string;
   now?: () => Date;
-  /** Nach jedem Zurückholen, damit das Plugin seine Ansicht neu liest. */
-  onRestored?: () => void;
+  /** Nach jedem Zurückholen, damit das Plugin seine Ansicht neu liest. Beim Zurückholen eines Laufs mit dessen Kennung (`RunInfo.id`), bei einem einzelnen Stand ohne. */
+  onRestored?: (runId?: string) => void;
 }
 
 /** Unveränderte Zeichen, die um eine Änderung stehen bleiben; längere Strecken dazwischen werden ausgelassen. */
@@ -80,6 +80,16 @@ function ageGroup(time: number, now: Date, calendar: GfsCalendar, s: SnapshotBro
   return days <= 0 ? s.groups.today : days < 7 ? s.groups.days : days < 35 ? s.groups.weeks : s.groups.months;
 }
 
+function formatWhen(time: number, lang: "en" | "de" | undefined): string {
+  return new Date(time).toLocaleString(lang === "de" ? "de-DE" : lang === "en" ? "en-US" : undefined, { dateStyle: "medium", timeStyle: "medium" });
+}
+
+function originLabel(run: RunInfo, runLabel: ((run: RunInfo) => string) | undefined, s: SnapshotBrowserStrings): string {
+  // Sicherungsläufe tragen ihre Herkunft im `origin`; die Beschriftung des Plugins gilt nur für seine eigenen Läufe.
+  if (run.manifest.origin.startsWith("restore:")) return s.beforeRestore;
+  return runLabel?.(run) ?? run.manifest.origin;
+}
+
 class SnapshotBrowserModal extends Modal {
   private readonly s: SnapshotBrowserStrings;
   /** Jede neue Ansicht zählt hoch; ein spätes Ergebnis der vorigen zeichnet nicht mehr. */
@@ -104,14 +114,9 @@ class SnapshotBrowserModal extends Modal {
 
   private now(): Date { return this.o.now?.() ?? new Date(); }
 
-  private when(time: number): string {
-    const lang = this.o.strings?.lang;
-    return new Date(time).toLocaleString(lang === "de" ? "de-DE" : lang === "en" ? "en-US" : undefined, { dateStyle: "medium", timeStyle: "medium" });
-  }
+  private when(time: number): string { return formatWhen(time, this.o.strings?.lang); }
 
-  private originOf(run: RunInfo): string {
-    return this.o.runLabel?.(run) ?? (run.manifest.origin.startsWith("restore:") ? this.s.beforeRestore : run.manifest.origin);
-  }
+  private originOf(run: RunInfo): string { return originLabel(run, this.o.runLabel, this.s); }
 
   /** Leert den Inhalt, schreibt den Kopf der Ansicht und liefert, ob die Ansicht noch gilt. */
   private begin(back: boolean): { body: HTMLElement; alive: () => boolean } {
@@ -231,7 +236,7 @@ class SnapshotBrowserModal extends Modal {
         const { io, policy, calendar, allowPath, strings } = this.o;
         const outcome = await restoreRunInteractive(this.app, { pluginId, legacy, io, policy, calendar, allowPath, id: run.id, now: this.o.now?.(), strings: { lang: strings?.lang, ...strings?.run } });
         if (outcome.status !== "restored") return;
-        this.o.onRestored?.();
+        this.o.onRestored?.(run.id);
         await this.showList();
       });
     };
@@ -278,6 +283,83 @@ export function buildSnapshotBrowserButton(parent: HTMLElement, app: App, o: Omi
     else openSnapshotBrowser(app, { ...rest, path });
   });
   return button;
+}
+
+export interface RunListOptions extends Omit<SnapshotBrowserOptions, "path"> {
+  /** Ersetzt den Rückhol-Dialog (Tests). */
+  confirm?: RunRestoreInteractiveOptions["confirm"];
+}
+
+/** Alle Läufe des Plugins (auch die, deren Dateien gerade nicht offen sind, und der Altbestand), neueste zuerst; ein Klick öffnet „Lauf zurückholen“. */
+class RunListModal extends Modal {
+  private readonly s: SnapshotBrowserStrings;
+  private view = 0;
+  private busy = false;
+
+  constructor(app: App, private readonly o: RunListOptions) {
+    super(app);
+    this.s = resolveSnapshotBrowserStrings(o.strings);
+  }
+
+  onOpen(): void {
+    this.modalEl.addClass("okit-snap-modal");
+    this.titleEl.setText(this.s.allRuns);
+    void this.show();
+  }
+
+  onClose(): void {
+    this.view++;
+    this.contentEl.empty();
+  }
+
+  private async show(): Promise<void> {
+    const mine = ++this.view;
+    this.contentEl.empty();
+    const body = this.contentEl.createDiv({ cls: "okit-snap-body" });
+    const loading = body.createDiv({ text: this.s.loading, cls: "okit-snap-loading" });
+    let runs: RunInfo[];
+    try {
+      ({ runs } = await listRuns(this.app, { pluginId: this.o.pluginId, legacy: this.o.legacy }));
+    } catch (error) {
+      if (mine !== this.view) return;
+      loading.remove();
+      body.createDiv({ text: this.s.failed(errorMessage(error)), cls: "okit-snap-error" });
+      return;
+    }
+    if (mine !== this.view) return;
+    loading.remove();
+    if (runs.length === 0) { body.createDiv({ text: this.s.noRuns, cls: "okit-snap-empty" }); return; }
+    const calendar = this.o.calendar ?? localCalendar;
+    const now = this.o.now?.() ?? new Date();
+    buildVersionList(body, {
+      mode: "action", minItems: 1,
+      items: runs.map((r) => ({ label: formatWhen(r.time, this.o.strings?.lang), meta: `${originLabel(r, this.o.runLabel, this.s)} · ${this.s.files(r.manifest.entries.length)}`, group: ageGroup(r.time, now, calendar, this.s) })),
+      onSelect: (i) => { const run = runs[i]; if (run) void this.restore(run); },
+    });
+  }
+
+  private async restore(run: RunInfo): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      const { pluginId, legacy, io, policy, calendar, allowPath, strings, confirm } = this.o;
+      const outcome = await restoreRunInteractive(this.app, { pluginId, legacy, io, policy, calendar, allowPath, confirm, id: run.id, now: this.o.now?.(), strings: { lang: strings?.lang, ...strings?.run } });
+      if (outcome.status !== "restored") return;
+      this.o.onRestored?.(run.id);
+      await this.show();
+    } finally {
+      this.busy = false;
+    }
+  }
+}
+
+export function openRunList(app: App, o: RunListOptions): void {
+  new RunListModal(app, o).open();
+}
+
+/** Befehl „Lauf zurückholen“. */
+export function addRunListCommand(plugin: Plugin, o: RunListOptions): void {
+  plugin.addCommand({ id: "restore-run", name: resolveSnapshotBrowserStrings(o.strings).runsCommand, callback: () => { openRunList(plugin.app, o); } });
 }
 
 /** Gehört in die `styles.css` des Plugins, dazu `VERSION_LIST_CSS` und `REDLINE_CSS`. Nur Theme-Variablen. */
