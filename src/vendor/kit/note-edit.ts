@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.130.0, src/pure/note-edit.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/pure/note-edit.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: vault-rag `src/note_edit.ts` (Welle 34, Minion rag2; Wunsch ans Kit über das Bibliothek-Gate), aufgenommen in Welle 35. Gegenüber der Vorlage geändert, jeweils mit Grund:
 // (1) Ergebnis mit `changed`, `via`, `persisted` und dem gefangenen Fehler (Z5), (2) ein Wurf von `decide` lehnt das Promise ab, auf beiden Wegen (Z6; die Vorlage meldete ihn auf dem
 // Vault-Weg als `not-found`), (3) Optionen statt einer Zahl, mit einsetzbarem Zeitgeber, (4) `swapNote` vergleicht ohne BOM und mit `\r\n` als `\n` und schreibt in den Zeilenenden der Notiz
@@ -116,6 +116,14 @@ function replaceDiff(editor: EditorHandle, cur: string, next: string): void {
 /** Vergleichsform eines Notiztexts: ohne führenden BOM, `\r\n` als `\n`. So führt ihn der Quell-Editor, und so speichert Obsidian eine dort offene Notiz. */
 export function plainNoteText(text: string): string { return (text.startsWith(BOM) ? text.slice(1) : text).replace(/\r\n/g, "\n"); }
 
+/** Was `swapNote` über `current` schreibt, wenn `next` kommen soll: in den Zeilenenden und mit dem BOM von `current` (S2); ein Editortext ist LF ohne BOM, dann kommt LF ohne BOM heraus.
+ *  Wer das Ergebnis eines Schreibens festhalten muss (Lauf vor dem Zurückholen), leitet es hieraus ab, statt die Datei danach zu lesen. */
+export function swappedText(current: string, next: string): string {
+  const target = plainNoteText(next);
+  const eol = detectEol(current);
+  return (current.startsWith(BOM) ? BOM : "") + (eol === "\n" ? target : target.replace(/\n/g, eol));
+}
+
 /** Derselbe Stand im Sinn von `swapNote` (S1): gleich nach Abzug eines führenden BOM und mit `\r\n` als `\n`. */
 export function sameNoteText(a: string, b: string): boolean { return plainNoteText(a) === plainNoteText(b); }
 
@@ -207,10 +215,7 @@ export async function swapNote(ports: WritePorts, path: string, expected: string
       const now = plainNoteText(current);
       if (now === target) return { outcome: "same", next: null };
       if (now !== want) return { outcome: "stale", next: null };
-      // In den Zeilenenden und mit dem BOM des Texts, der gerade dasteht; ein Editortext ist LF ohne BOM, dann kommt LF ohne BOM heraus.
-      const eol = detectEol(current);
-      const written = (current.startsWith(BOM) ? BOM : "") + (eol === "\n" ? target : target.replace(/\n/g, eol));
-      return { outcome: "swap", next: written };
+      return { outcome: "swap", next: swappedText(current, target) };
     },
     opts,
   ).catch((error: unknown): EditResult<Swap> => ({ kind: "error", reason: "write-failed", error }));

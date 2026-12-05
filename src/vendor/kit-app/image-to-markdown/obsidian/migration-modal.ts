@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.130.0, src/apps/image-to-markdown/obsidian/migration-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/apps/image-to-markdown/obsidian/migration-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // src/migration_modal.ts
 import type { App } from "obsidian";
 import { DiffLine, diffLines } from "../../../kit/diff";

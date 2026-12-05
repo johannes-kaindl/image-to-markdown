@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.130.0, src/obsidian/run-snapshot.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/obsidian/run-snapshot.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: obsidian-transmute `src/obsidian/snapshot-io.ts:21` (`writeSnapshot`, `finalizeSnapshot`, `restoreSnapshot`, `rotateSnapshots`; bestes Exemplar), settings-assistant
 // `src/obsidian/snapshots.ts:34` (`beginSnapshot` mit `existed`, `pruneSnapshots` mit `protect`, `freeDirName`), vault-crews `src/obsidian/snapshot-store.ts:19` (`capture` je Schreibvorgang,
 // `captureMove`, `finalize`, GFS mit `keepNewest`). Divergenz-Lauf 2026-11-25, Task „Schnappschuss je Lauf mit Manifest und Rückholen“, gebaut Welle 39 (kw39c). Der reine Teil (Format,
@@ -72,11 +72,17 @@
 // verschiedene Bytes zu denselben Ersatzzeichen macht). `restoreRun` löscht sie (Papierkorb) nur, wenn ihre Bytes noch genau diese sind; `force` gibt sie nicht frei.
 // Ein älterer Manifest-Leser (code-kit `matchesStoredHash`) liest die Form nie als „unverändert“, sondern als `changed`.
 //
-// Grenzen: Gesichert und verglichen wird Text, Binärdateien nur als vom Lauf angelegte (s. o.). Ein Rückholen ist selbst kein Lauf; wer es rückgängig machen will, startet davor einen eigenen Lauf über dieselben Pfade
+// Mit `bareBinaryMoves` holt das Zurückholen einen REINEN Zug einer Binärdatei durch Umbenennen auf einen freien Platz zurück (Welle 42, Altläufe von vault-crews). Neu erfasst wird ein
+// solcher Zug nicht: `fileManager.renameFile` kann die Datei beim Verschieben neu schreiben (nachgezogener Link, gemessen an 1.15.1), ohne Vorab-Abbild wären die Bytes verloren.
+// Nur der Sicherungslauf davor hält den Zug fest (`holdBareMoves`). Beim Zurückholen selbst gilt dasselbe (zurück in einen tieferen Ordner mit relativem Link): die Bytes werden vor dem
+// Umbenennen gelesen und als Kopie in den Lauf-Ordner gelegt, danach verglichen und bei Abweichung zurückgeschrieben. Gelingt das nicht, steht der Eintrag in `failed` und nennt die Kopie.
+//
+// Grenzen: Gesichert und verglichen wird Text, Binärdateien nur als vom Lauf angelegte und rein verschobene (s. o.). Ein Rückholen ist selbst kein Lauf; wer es rückgängig machen will, startet davor einen eigenen Lauf über dieselben Pfade
 // (wie settings-assistant mit `origin: "restore:<id>"`).
 
 import type { App, DataAdapter } from "obsidian";
 import { TFile } from "obsidian";
+import { isLinkRetarget, isLinkRetargetByMoves, linksToFile } from "../kit/link-retarget";
 import { isValidPluginId } from "../kit/plugin-id";
 import { isVaultContentPath } from "../kit/vault-write-guard";
 import { errorMessage } from "../kit/error-message";
@@ -84,7 +90,7 @@ import { ensureDir } from "../kit/ensure-dir";
 import { DEFAULT_GFS_POLICY, type GfsCalendar, type GfsPolicy, selectGfsRetention, stampedName } from "../kit/rotation";
 import { sha256Hex, sha256HexUtf8 } from "../kit/sha256";
 import {
-  type LegacyRunFormat, type RunManifest, type RunRestoreStep, RUN_MANIFEST_VERSION, finishRunManifest, isRestorable, isSafeRunPath, parseRunManifest,
+  type LegacyRunFormat, type RunManifest, type RunRestoreStep, RUN_MANIFEST_VERSION, finishRunManifest, isRestorable, isSafeRunPath, matchesStoredHash, parseRunManifest,
   planRunRestore, readLegacyRunManifest, recordRunMove, runTextHash, serializeRunManifest,
 } from "../kit/run-manifest";
 import { RUN_TREE, strictText } from "./file-snapshot";
@@ -115,6 +121,13 @@ export interface RunSnapshotOptions {
    * da, neueste zuerst. Der Aufrufer begrenzt die Zahl selbst; ohne `keep` ändert sich nichts. Wirft es, wird nichts gelöscht (`pruneError`).
    */
   keep?: (runs: readonly RunInfo[]) => readonly string[];
+  /**
+   * Nur die Rückhol-Seite: `restoreRun` und der Dialog schieben einen REINEN Zug ohne Vorab-Abbild, dessen Datei kein UTF-8 ist, per Umbenennen zurück (Altläufe von vault-crews).
+   * Jeder Schritt, der schreibt oder löscht, bleibt gesperrt; `captureMove` wirft bei solchen Dateien weiter.
+   */
+  bareBinaryMoves?: boolean;
+  /** Nur für den Sicherungslauf vor einem Zurückholen (`run-restore-modal`): `captureMove` hält bei einer Nicht-UTF-8-Datei nur den Zug fest. Kein Schreibweg eines Plugins setzt das. */
+  holdBareMoves?: boolean;
 }
 
 export interface RunInfo {
@@ -137,6 +150,9 @@ export interface RunHandle {
    * Ohne `left` werden die Dateien gelesen. Bytes, die kein UTF-8 sind, bekommen einen Hash über die Bytes (`sha256:…`), UTF-8-Bytes zählen als ihr Text.
    */
   finish(left?: ReadonlyMap<string, string | ArrayBuffer | null>): Promise<{ dropped: string[]; pruneError?: string }>;
+  /** Verwirft den Lauf samt Ordner: für einen Lauf, der nichts bewirkt hat (das Schreiben danach scheiterte). Ein solcher Lauf nähme sonst beim Ausdünnen einem echten den Platz.
+   *  Danach tut `finish` nichts. Wirft, wenn der Ordner nicht zu entfernen ist. */
+  discard(): Promise<void>;
   manifest(): RunManifest;
   /** Je Dateipfad, was dieser Lauf vor der ersten Änderung gesehen hat (`null`: dort war keine Datei). Für `restoreRun({ secured })`: nur über genau diesem Stand wird geschrieben. */
   secured(): ReadonlyMap<string, string | null>;
@@ -210,6 +226,35 @@ async function binaryHash(adapter: DataAdapter, path: string): Promise<string | 
 async function readState(adapter: DataAdapter, io: RunSnapshotIo, path: string): Promise<{ state: string | null; bytes: string | null }> {
   const bytes = await binaryHash(adapter, path);
   return { state: bytes === null ? await io.read(path) : binaryToken(bytes), bytes };
+}
+
+/**
+ * Verschiebt eine Binärdatei und stellt sicher, dass ihre Bytes danach dieselben sind: `fileManager.renameFile` liest eine Notiz als UTF-8 und schreibt sie neu, wenn es einen Verweis in ihr
+ * nachzieht (gemessen an 1.15.1). Die Kopie in `runDir` liegt, bevor verschoben wird (ohne sie keine Verschiebung), und bleibt liegen, wenn die Bytes nicht zurückkommen.
+ */
+async function moveKeepingBytes(app: App, io: RunSnapshotIo, runDir: string, from: string, to: string): Promise<void> {
+  const adapter = app.vault.adapter;
+  const bytes = await adapter.readBinary(from);
+  const hash = bytesHash(bytes);
+  const copy = `${runDir}/kept-${hash.slice(BYTES_HASH.length, BYTES_HASH.length + 16)}.bak`;
+  await adapter.writeBinary(copy, bytes);
+  try {
+    await io.rename(from, to);
+  } catch (error) {
+    if (await binaryHash(adapter, from) === hash) await adapter.remove(copy).catch(() => undefined);
+    throw error;
+  }
+  try {
+    if (bytesHash(await adapter.readBinary(to)) !== hash) {
+      const file = app.vault.getFileByPath(to);
+      if (file) await app.vault.modifyBinary(file, bytes);
+      else await adapter.writeBinary(to, bytes);
+      if (bytesHash(await adapter.readBinary(to)) !== hash) throw new Error("the bytes differ after writing them back");
+    }
+  } catch (error) {
+    throw new Error(`${to} was moved, but its original bytes could not be written back (${errorMessage(error)}); a copy lies at ${copy}`);
+  }
+  await adapter.remove(copy).catch(() => undefined);
 }
 
 /** Die Vorgabe für `io`: Vault-API für Dateien im Index, Adapter für alles andere (etwa unter `configDir`). */
@@ -390,6 +435,7 @@ export async function startRunSnapshot(
     manifest: () => manifest,
     secured: () => seen,
     capture: (paths) => serial(async () => {
+      if (paths.some((p) => manifest.entries.some((e) => e.path === p && e.existed && e.movedFrom !== undefined && e.saved === null))) throw new Error("only the move of this file is recorded; its content cannot be secured");
       const fresh = [...new Set(paths)].filter((p) => !known(p));
       if (fresh.length === 0) return;
       await securing(async () => {
@@ -404,10 +450,17 @@ export async function startRunSnapshot(
     captureMove: (from, to) => serial(() => securing(async () => {
       if (!isSafeRunPath(to)) throw new Error(`not a safe path: ${JSON.stringify(to)}`);
       if (known(to)) throw new Error(`a run entry already sits at ${JSON.stringify(to)}; moving onto it is not recorded`);
-      const saved = known(from) ? null : await save(from);
+      if (!isSafeRunPath(from)) throw new Error(`not a safe path: ${JSON.stringify(from)}`);
+      const bare = o.holdBareMoves === true && (await binaryHash(adapter, from)) !== null;
+      const saved = known(from) || bare ? null : await save(from);
       await persist(recordRunMove(manifest, from, to, saved));
       note(to, null);
     })),
+    discard: () => serial(async () => {
+      if (removed) return;
+      await adapter.rmdir(dir, true);
+      removed = true;
+    }),
     finish: (left) => serial(async () => {
       if (removed) return { dropped: [] };
       await persist(finished(left === undefined ? await diskState() : await leftState(left)));
@@ -538,6 +591,7 @@ export async function restoreRun(
   const dir = `${pluginDir(app, o.pluginId)}/${o.id}`;
   const own = writtenRuns(app).get(dir);
   if (own) assertAsWritten(own, manifest, o.checked === undefined, o.id);
+  const allEntries = manifest.entries;
   if (o.only !== undefined) {
     const only = new Set(o.only);
     const have = new Set(manifest.entries.map((e) => e.path));
@@ -578,7 +632,20 @@ export async function restoreRun(
   // (`restore`); sonst bleibt der Byte-Hash stehen, den kein Text trifft (`changed`). Die Entscheidung fällt also auf den Bytes, der Plan bleibt der von code-kit.
   const sameBytes = new Set(manifest.entries.filter((e) => e.afterHash?.startsWith(BYTES_HASH) === true && binaryAt.get(e.path) === e.afterHash).map((e) => e.path));
   const planned: RunManifest = { ...manifest, entries: manifest.entries.map((e) => (sameBytes.has(e.path) ? { ...e, afterHash: runTextHash(current.get(e.path) ?? "") } : e)) };
-  const steps = planRunRestore(planned, Object.fromEntries(current), Object.fromEntries(saved));
+  // Ein reiner Zug schreibt beim Zurückholen keinen Vorabstand (unten, `moveAlone`). Steht die Datei wieder am alten Ort und weicht ihr Text nur in Verweisen auf Dateien ab, die der Lauf
+  // verschoben hat, hält der Plan von code-kit den Ort für belegt (`taken`); der Eintrag ist aber erledigt. Das ist nur eine Einordnung: geschrieben wird dafür nichts. Den Vorabstand
+  // stattdessen zurückzuschreiben, trüge den Verweis eines früheren Zugs desselben Laufs wieder ein.
+  const runMoves = allEntries.flatMap((e): [string, string][] => (e.movedFrom === undefined ? [] : [[e.path, e.movedFrom]]));
+  const backWithLinks = (step: RunRestoreStep): boolean => {
+    const e = planned.entries.find((x) => x.path === step.path);
+    if (step.decision !== "taken" || e?.movedFrom === undefined || e.saved === null || e.afterHash === null) return false;
+    const before = saved.get(e.saved);
+    const now = current.get(e.movedFrom) ?? null;
+    if (before === undefined || now === null || (current.get(e.path) ?? null) !== null || binaryAt.has(e.movedFrom)) return false;
+    return matchesStoredHash(e.afterHash, before) && isLinkRetargetByMoves(before, now, runMoves);
+  };
+  const steps = planRunRestore(planned, Object.fromEntries(current), Object.fromEntries(saved))
+    .map((s): RunRestoreStep => (backWithLinks(s) ? { path: s.path, decision: "done", actions: [] } : s));
   const force = new Set(o.force ?? []);
   const result: RestoreRunResult = { steps, restored: [], refused: [], failed: locked, skipped: [] };
   const todo = steps.filter((s) => {
@@ -597,6 +664,30 @@ export async function restoreRun(
     const now = await readState(adapter, io, path);
     if (now.state !== (expected.get(path) ?? null) || now.bytes !== (expectedBytes.get(path) ?? null)) throw new Error(`${path} changed after the restore plan was made`);
   };
+  // Obsidian zieht beim Verschieben die Verweise nach, auch in Dateien, deren Schritt noch aussteht. Übernommen wird als neuer erwarteter Stand nur, was unmittelbar vor dem Zug
+  // dem erwarteten entsprach und sich danach ausschließlich in Verweisen auf die verschobene Datei unterscheidet (`isLinkRetarget`); alles andere bleibt eine fremde Änderung.
+  const linkingAsExpected = async (from: string, to: string): Promise<[string, string][]> => {
+    const out: [string, string][] = [];
+    for (const [path, state] of expected) {
+      if (path === from || path === to || state === null || expectedBytes.has(path) || !linksToFile(state, from)) continue;
+      const now = await readState(adapter, io, path);
+      if (now.bytes === null && now.state === state) out.push([path, state]);
+    }
+    return out;
+  };
+  const followLinks = async (linking: readonly [string, string][], from: string, to: string): Promise<void> => {
+    for (const [path, before] of linking) {
+      const now = await readState(adapter, io, path);
+      if (now.bytes === null && now.state !== null && isLinkRetarget(before, now.state, from, to)) expected.set(path, now.state);
+    }
+  };
+  // Hat der Lauf eine verschobene Datei inhaltlich nicht geändert, stellt der Zug allein sie her. Ihr Vorabstand wird dann nicht zurückgeschrieben: er kann Verweise in der Form
+  // tragen, die ein früherer Zug desselben Laufs hinterlassen hat, und überschriebe damit den Nachzug beim Zurückschieben.
+  const moveAlone = new Set(todo.filter((s) => {
+    const e = manifest.entries.find((x) => x.path === s.path);
+    const text = e?.saved == null ? undefined : saved.get(e.saved);
+    return s.decision === "restore" && s.actions.some((a) => a.op === "move") && e?.afterHash != null && text !== undefined && matchesStoredHash(e.afterHash, text);
+  }).map((s) => s.path));
   const broken = new Set<string>();
   const ran = new Map<string, number>();
   let halted = false;
@@ -606,15 +697,20 @@ export async function restoreRun(
       if (broken.has(step.path)) continue;
       for (const a of step.actions) {
         if (a.op !== op) continue;
+        if (op === "write" && moveAlone.has(step.path)) { ran.set(step.path, (ran.get(step.path) ?? 0) + 1); continue; }
         try {
           // Vor dem ersten Schritt eines Eintrags: liegt an einem seiner Orte eine Binärdatei, geschieht gar nichts davon (kein halber Schritt). Einzige Ausnahme: das Löschen
           // einer vom Lauf angelegten Binärdatei, deren Bytes der Plan als unverändert gesehen hat; `still` prüft die Bytes unmittelbar davor noch einmal.
           const ownBinary = step.decision === "restore" && sameBytes.has(step.path) && step.actions.every((x) => x.op === "delete" && x.path === step.path);
-          if (!ran.has(step.path) && !ownBinary) for (const p of new Set(step.actions.flatMap((x) => (x.op === "move" ? [x.from, x.to] : [x.path])))) await requireText(adapter, p);
+          const bareMove = o.bareBinaryMoves === true && step.actions.every((x) => x.op === "move");
+          if (!ran.has(step.path) && !ownBinary && !bareMove) for (const p of new Set(step.actions.flatMap((x) => (x.op === "move" ? [x.from, x.to] : [x.path])))) await requireText(adapter, p);
           if (a.op === "move") {
             await still(a.from);
             await still(a.to);
-            await io.rename(a.from, a.to);
+            const linking = await linkingAsExpected(a.from, a.to);
+            if (bareMove && expectedBytes.has(a.from)) await moveKeepingBytes(app, io, dir, a.from, a.to);
+            else await io.rename(a.from, a.to);
+            await followLinks(linking, a.from, a.to);
             expected.set(a.to, expected.get(a.from) ?? null);
             expected.set(a.from, null);
             expectedBytes.delete(a.to);

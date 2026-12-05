@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.130.0, src/apps/image-to-markdown/core/img-to-md-state.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/apps/image-to-markdown/core/img-to-md-state.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { t } from "../../../kit/i18n";
 import { isTruncated } from "../../../kit/sampling-profiles";
 import type { ParsedDescription } from "./describe";

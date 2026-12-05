@@ -1,4 +1,4 @@
-// vendored from code-kit@0.108.0, src/ts/pure/critic-proposal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.109.0, src/ts/pure/critic-proposal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Write a proposed text into a note as CriticMarkup instead of overwriting it, so each change is decided in the note.
  *
  *  Origin: born here for the change review of obsidian-kit ("In der Notiz prüfen", wave 42, design "Runde A", K-C, decision F4). The comparison and the round trip are

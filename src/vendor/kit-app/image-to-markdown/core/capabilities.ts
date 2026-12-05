@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.130.0, src/apps/image-to-markdown/core/capabilities.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/apps/image-to-markdown/core/capabilities.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // i2m-Adapter über das vendored Kit-Modul: projiziert die Vision-Achse heraus und übersetzt
 // den plugin-eigenen HttpFetch in den vom Kit erwarteten CapabilityFetch.
 // Reiner Kern: keine obsidian-/DOM-Imports (in Node testbar, PROF-OBS-03/04).

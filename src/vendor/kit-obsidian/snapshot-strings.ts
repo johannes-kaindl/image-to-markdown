@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.130.0, src/obsidian/snapshot-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/obsidian/snapshot-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Texte (EN/DE) für das Zurückholen von Ständen: der Dialog je Lauf (`run-restore-modal`) und „Stände dieser Datei“ (`snapshot-browser`). Muster wie `redline-strings`:
  *  `strings: { lang: "de", title: "…" }` ist ein Teil-Merge über dem Default der Sprache; `state` wird je Eintrag zusammengeführt.
  *  Die Texte des Dialogs je Lauf stammen aus settings-assistant (`restore.*`), „seit dem Anwenden“ heißt hier „seit dem Lauf“. */
@@ -40,19 +40,25 @@ export interface SnapshotBrowserStrings {
   beforeRestore: string;
   files: (n: number) => string;
   legend: string;
+  /** Wie `legend`, `missingToday` und `tooLarge`, wo nur angesehen wird (`readOnly`): ohne Hinweis auf das Zurückholen. */
+  legendReadOnly: string;
   same: string;
   missingToday: string;
+  missingTodayReadOnly: string;
   removed: string;
   added: string;
   skipped: (characters: number) => string;
   /** Statt des Vergleichs, wenn eine Seite über `COMPARE_MAX_CHARS` liegt. */
   tooLarge: string;
+  tooLargeReadOnly: string;
   restored: string;
   unchanged: string;
   stale: string;
   notText: string;
   failed: (message: string) => string;
   runCreated: string;
+  /** Der Lauf hat die Datei nur verschoben (`bareBinaryMoves` oder Altbestand ohne Vorabstand). */
+  runMoved: string;
   runPreImage: string;
   /** Liste aller Läufe (`openRunList`): Titel, Befehlsname, Leerzustand. */
   allRuns: string;
@@ -123,18 +129,22 @@ export const SNAPSHOT_BROWSER_STRINGS_EN: SnapshotBrowserStrings = {
   beforeRestore: "before a restore",
   files: (n) => (n === 1 ? "1 file" : `${n} files`),
   legend: "Changes since this version: underlined was added, struck through was removed. Restoring undoes them.",
+  legendReadOnly: "Changes since this version: underlined was added, struck through was removed.",
   same: "The file holds exactly this version.",
   missingToday: "The file does not exist today; restoring creates it.",
+  missingTodayReadOnly: "The file does not exist today.",
   removed: "Removed",
   added: "Added",
   skipped: (n) => `… ${n} unchanged characters …`,
   tooLarge: "This version or the file is too large to compare here. Restoring still works.",
+  tooLargeReadOnly: "This version or the file is too large to compare here.",
   restored: "Restored. The previous state is now the newest version in the list.",
   unchanged: "Nothing to restore: the file already holds this version.",
   stale: "The file changed in the meantime; nothing was overwritten.",
   notText: "This is not a text file; the version cannot be shown or restored here.",
   failed: (message) => `Could not do that: ${message}`,
   runCreated: "This run created the file; there is no earlier version of it.",
+  runMoved: "This run only moved the file; its content was not saved, so there is nothing to compare.",
   runPreImage: "The file before this run, compared with today:",
   allRuns: "Saved runs",
   runsCommand: "Restore a run",
@@ -157,18 +167,22 @@ export const SNAPSHOT_BROWSER_STRINGS_DE: SnapshotBrowserStrings = {
   beforeRestore: "vor einem Zurückholen",
   files: (n) => (n === 1 ? "1 Datei" : `${n} Dateien`),
   legend: "Änderungen seit diesem Stand: Unterstrichenes kam hinzu, Durchgestrichenes fiel weg. Zurückholen macht sie rückgängig.",
+  legendReadOnly: "Änderungen seit diesem Stand: Unterstrichenes kam hinzu, Durchgestrichenes fiel weg.",
   same: "Die Datei trägt genau diesen Stand.",
   missingToday: "Die Datei gibt es heute nicht; Zurückholen legt sie an.",
+  missingTodayReadOnly: "Die Datei gibt es heute nicht.",
   removed: "Entfernt",
   added: "Hinzugefügt",
   skipped: (n) => `… ${n} unveränderte Zeichen …`,
   tooLarge: "Der Stand oder die Datei ist zu groß für den Vergleich. Zurückholen geht trotzdem.",
+  tooLargeReadOnly: "Der Stand oder die Datei ist zu groß für den Vergleich.",
   restored: "Zurückgeholt. Der bisherige Stand steht jetzt als neuester Stand in der Liste.",
   unchanged: "Nichts zurückzuholen: Die Datei trägt diesen Stand schon.",
   stale: "Die Datei hat sich inzwischen geändert; nichts wurde überschrieben.",
   notText: "Das ist keine Textdatei; der Stand lässt sich hier weder zeigen noch zurückholen.",
   failed: (message) => `Das ging nicht: ${message}`,
   runCreated: "Dieser Lauf hat die Datei angelegt; es gibt keinen früheren Stand.",
+  runMoved: "Dieser Lauf hat die Datei nur verschoben; ihr Inhalt wurde nicht gesichert, es gibt nichts zu vergleichen.",
   runPreImage: "Die Datei vor diesem Lauf, verglichen mit heute:",
   allRuns: "Gesicherte Läufe",
   runsCommand: "Lauf zurückholen",

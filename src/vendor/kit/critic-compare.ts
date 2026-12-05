@@ -1,4 +1,4 @@
-// vendored from code-kit@0.108.0, src/ts/pure/critic-compare.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.109.0, src/ts/pure/critic-compare.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Compare a text against its base and write the differences into the base as CriticMarkup — `markChanges(base, current)`.
  *
  *  Origin: born here for Diachronic (a Markdown review plugin), no ancestor in any repo (measured 2026-10-18 and again 2026-10-21).

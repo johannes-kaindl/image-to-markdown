@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0564049a"
+      "ref": "0.131.0"
     },
     "code-kit": {
-      "ref": "0.108.0"
+      "ref": "0.109.0"
     }
   },
   "targets": [
@@ -25,7 +25,8 @@
         "note-edit",
         "block-writer",
         "plugin-id",
-        "vault-write-guard"
+        "vault-write-guard",
+        "link-retarget"
       ],
       "rewrite": [
         [

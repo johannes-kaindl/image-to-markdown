@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.130.0, src/obsidian/snapshot-browser.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/obsidian/snapshot-browser.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // „Stände dieser Datei“ (Welle 42, K-A, Design Runde A, F2 und F3): jedes schreibende Plugin zeigt die Stände, die es selbst gesichert hat, und holt sie ohne Dateimanager zurück.
 //
 // - **Liste:** die Stände je Datei (`listFileSnapshots`) als `version-list` im Modus `action` mit den Gruppen Heute / Tage / Wochen / Monate, darunter die Läufe aus `listRuns`, die den Pfad berühren (`runTouches`).
@@ -38,8 +38,14 @@ export interface SnapshotBrowserOptions {
   /** Anzeigename der Herkunft eines Laufs; Standard `manifest.origin`, Sicherungsläufe heißen „vor einem Zurückholen“. */
   runLabel?: (run: RunInfo) => string;
   now?: () => Date;
+  /** Wie `RunSnapshotOptions.bareBinaryMoves`: gilt für das Zurückholen eines Laufs. */
+  bareBinaryMoves?: boolean;
   /** Nach jedem Zurückholen, damit das Plugin seine Ansicht neu liest. Beim Zurückholen eines Laufs mit dessen Kennung (`RunInfo.id`), bei einem einzelnen Stand ohne. */
   onRestored?: (runId?: string) => void;
+  /** Nur ansehen: kein Knopf zum Zurückholen, nichts wird geschrieben oder gelöscht. Für die Stände eines FREMDEN Plugins (`listSnapshotsAcross`): ein Zurückholen sicherte sonst in dessen Ordner und dünnte dort aus. */
+  readOnly?: boolean;
+  /** Beim Öffnen gleich dieser Stand (`FileStand.id`) oder Lauf (`RunInfo.id`); „Zurück“ führt zur Liste. Eine Kennung, die nicht (mehr) gelistet ist, zeigt die Liste. */
+  open?: { stand: string } | { run: string };
 }
 
 /** Unveränderte Zeichen, die um eine Änderung stehen bleiben; längere Strecken dazwischen werden ausgelassen. */
@@ -98,13 +104,33 @@ class SnapshotBrowserModal extends Modal {
 
   constructor(app: App, private readonly o: SnapshotBrowserOptions) {
     super(app);
-    this.s = resolveSnapshotBrowserStrings(o.strings);
+    const s = resolveSnapshotBrowserStrings(o.strings);
+    // Nur ansehen: kein Text darf ein Zurückholen versprechen, für das es keinen Knopf gibt.
+    this.s = o.readOnly === true ? { ...s, legend: s.legendReadOnly, missingToday: s.missingTodayReadOnly, tooLarge: s.tooLargeReadOnly } : s;
   }
 
   onOpen(): void {
     this.modalEl.addClass("okit-snap-modal");
     this.titleEl.setText(this.s.title);
-    void this.showList();
+    void this.start();
+  }
+
+  private async start(): Promise<void> {
+    const wanted = this.o.open;
+    if (wanted === undefined) return this.showList();
+    this.begin(false).body.createDiv({ text: this.s.loading, cls: "okit-snap-loading" });
+    const mine = this.view;
+    const { pluginId, path, legacy } = this.o;
+    try {
+      if ("stand" in wanted) {
+        const stand = (await listFileSnapshots(this.app, { pluginId, path })).stands.find((s) => s.id === wanted.stand);
+        if (mine === this.view && stand) return this.showStand(stand);
+      } else {
+        const run = (await listRuns(this.app, { pluginId, legacy })).runs.find((r) => r.id === wanted.run && runTouches(r, path));
+        if (mine === this.view && run) return this.showRun(run);
+      }
+    } catch { /* die Liste liest selbst und zeigt die Meldung */ }
+    if (mine === this.view) return this.showList();
   }
 
   onClose(): void {
@@ -186,6 +212,7 @@ class SnapshotBrowserModal extends Modal {
   }
 
   private action(body: HTMLElement, label: string, run: () => Promise<void>): void {
+    if (this.o.readOnly === true) return;
     const bar = body.createDiv({ cls: "okit-snap-actions" });
     const button = bar.createEl("button", { text: label, cls: "okit-snap-action mod-cta", attr: { type: "button" } });
     button.addEventListener("click", () => {
@@ -233,8 +260,8 @@ class SnapshotBrowserModal extends Modal {
     const entry = run.manifest.entries.find((e) => e.path.normalize("NFC") === want) ?? run.manifest.entries.find((e) => e.movedFrom?.normalize("NFC") === want);
     const restore = (): void => {
       this.action(body, this.s.restoreRun, async () => {
-        const { io, policy, calendar, allowPath, strings } = this.o;
-        const outcome = await restoreRunInteractive(this.app, { pluginId, legacy, io, policy, calendar, allowPath, id: run.id, now: this.o.now?.(), strings: { lang: strings?.lang, ...strings?.run } });
+        const { io, policy, calendar, allowPath, bareBinaryMoves, strings } = this.o;
+        const outcome = await restoreRunInteractive(this.app, { pluginId, legacy, io, policy, calendar, allowPath, bareBinaryMoves, id: run.id, now: this.o.now?.(), strings: { lang: strings?.lang, ...strings?.run } });
         if (outcome.status !== "restored") return;
         this.o.onRestored?.(run.id);
         await this.showList();
@@ -242,7 +269,7 @@ class SnapshotBrowserModal extends Modal {
     };
     if (!entry) { restore(); return; }
     await this.load(body, alive, async () => ({ old: await readRunPreImage(this.app, { pluginId, legacy, id: run.id, path: entry.path }), today: await readCurrentText(this.app, path) }), ({ old, today }) => {
-      if (old === null) this.note(body, this.s.runCreated);
+      if (old === null) this.note(body, entry.existed && entry.movedFrom !== undefined ? this.s.runMoved : this.s.runCreated);
       else if (!today.ok) this.note(body, today.reason === "not-text" ? this.s.notText : this.s.failed(today.message));
       else if (today.text === old) this.note(body, this.s.same);
       else this.compare(body, old, today.text, `${this.s.runPreImage} ${this.s.legend}`);
@@ -342,8 +369,8 @@ class RunListModal extends Modal {
     if (this.busy) return;
     this.busy = true;
     try {
-      const { pluginId, legacy, io, policy, calendar, allowPath, strings, confirm } = this.o;
-      const outcome = await restoreRunInteractive(this.app, { pluginId, legacy, io, policy, calendar, allowPath, confirm, id: run.id, now: this.o.now?.(), strings: { lang: strings?.lang, ...strings?.run } });
+      const { pluginId, legacy, io, policy, calendar, allowPath, bareBinaryMoves, strings, confirm } = this.o;
+      const outcome = await restoreRunInteractive(this.app, { pluginId, legacy, io, policy, calendar, allowPath, bareBinaryMoves, confirm, id: run.id, now: this.o.now?.(), strings: { lang: strings?.lang, ...strings?.run } });
       if (outcome.status !== "restored") return;
       this.o.onRestored?.(run.id);
       await this.show();

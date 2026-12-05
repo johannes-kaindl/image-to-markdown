@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.130.0, src/obsidian/run-restore-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/obsidian/run-restore-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Dialog „Lauf zurückholen“ (Welle 42, K-A, Design Runde A, F2). Herkunft: settings-assistant `src/obsidian/restore-modal.ts` (hier im Kit unter `src/apps/settings-assistant/`, bestes Exemplar laut Spec),
 // gehoben mit dem Ablauf aus `apply-service.ts`/`snapshots.ts` (Sicherungslauf davor, `force` nur für angehakte geänderte Dateien, beim ersten Fehler anhalten).
 //
@@ -12,7 +12,7 @@
 //   selbst und nutzt nur den Dialog.
 // - **Der bestätigte Plan bindet das Schreiben.** Manifest und Vorabstände werden einmal gelesen (`readCheckedRun`); Plan, Dialog und Schreiben benutzen genau diesen Stand (`checked`), ein Tausch bei offenem
 //   Dialog (Sync, geteilter Vault) wirkt nicht. Geschrieben wird nur über genau dem Stand, den der Sicherungslauf gesehen hat (eine Änderung dazwischen bleibt stehen und steht in `failed`).
-// - **Nur Text.** Liegt an einem Ort eines Eintrags eine Datei, deren Bytes kein UTF-8 sind, heißt die Zeile `not-text` und hat keinen Haken: sie wird weder gesichert noch überschrieben noch gelöscht.
+// - **Nur Text** (Ausnahme `bareBinaryMoves`: ein reines Verschieben nimmt eine Binärdatei mit, der Sicherungslauf hält dann nur den Zug fest). Liegt an einem Ort eines Eintrags eine Datei, deren Bytes kein UTF-8 sind, heißt die Zeile `not-text` und hat keinen Haken: sie wird weder gesichert noch überschrieben noch gelöscht.
 
 import { ButtonComponent, Modal, Notice, Setting, type App } from "obsidian";
 import { errorMessage } from "../kit/error-message";
@@ -110,9 +110,23 @@ async function planRows(
     if (step === undefined) { rows.push({ path: e.path, decision: "blocked", checked: false }); continue; }
     const row = toRow(step, strings);
     if (row === null) continue;
-    rows.push(selectable(row) && (await anyBinary(app, touched(step))) ? { path: row.path, decision: "not-text", checked: false } : row);
+    rows.push(selectable(row) && !(run.bareBinaryMoves === true && onlyMoves(step)) && (await anyBinary(app, touched(step))) ? { path: row.path, decision: "not-text", checked: false } : row);
   }
   return { rows, steps };
+}
+
+/** Verschiebt der Schritt nur, ohne zu schreiben oder zu löschen? */
+const onlyMoves = (step: RunRestoreStep): boolean => step.actions.every((a) => a.op === "move");
+
+/** Die Züge der gewählten Schritte, die eine Binärdatei nur verschieben (`bareBinaryMoves`). Ihr Inhalt lässt sich nicht als Text sichern, ihr Zug schon. */
+async function binaryMoves(app: App, steps: ReadonlyMap<string, RunRestoreStep>, picked: readonly string[]): Promise<Map<string, { from: string; to: string }>> {
+  const out = new Map<string, { from: string; to: string }>();
+  for (const entry of picked) {
+    const step = steps.get(entry);
+    const a = step?.actions[0];
+    if (step && a?.op === "move" && onlyMoves(step) && (await anyBinary(app, [a.from]))) out.set(entry, { from: a.from, to: a.to });
+  }
+  return out;
 }
 
 /** Alle Pfade, die die Aktionen eines Schritts anfassen. */
@@ -172,8 +186,11 @@ export async function restoreRunInteractive(app: App, o: RunRestoreInteractiveOp
     const only = picked.map((r) => r.path);
     const pathsOf = (entry: string): string[] => { const step = steps.get(entry); return step ? touched(step) : []; };
     const io = run.io ?? vaultRunIo(app);
-    const safety = await startRunSnapshot(app, { ...run, io, origin: `restore:${id}`, now, thin: false });
-    await safety.capture([...new Set(only.flatMap(pathsOf))]);
+    const safety = await startRunSnapshot(app, { ...run, io, origin: `restore:${id}`, now, thin: false, holdBareMoves: run.bareBinaryMoves === true });
+    const bare = run.bareBinaryMoves === true ? await binaryMoves(app, steps, only) : new Map<string, { from: string; to: string }>();
+    await safety.capture([...new Set(only.filter((e) => !bare.has(e)).flatMap(pathsOf))]);
+    for (const move of bare.values()) await safety.captureMove(move.from, move.to);
+    const bytesAt = new Set([...bare.values()].map((m) => m.to));
     // Welche Pfade das Zurückholen wirklich anzufassen versucht hat: nur deren Stand gilt im Sicherungslauf als sein Ergebnis. Eine fremde Änderung an den übrigen bleibt als „geändert“ erkennbar.
     const tried = new Set<string>();
     const recording: RunSnapshotIo = {
@@ -182,14 +199,14 @@ export async function restoreRunInteractive(app: App, o: RunRestoreInteractiveOp
       remove: (path) => { tried.add(path); return io.remove(path); },
       rename: (from, to) => { tried.add(from); tried.add(to); return io.rename(from, to); },
     };
-    const left = new Map<string, string | null>();
+    const left = new Map<string, string | ArrayBuffer | null>();
     let result: RestoreRunResult;
     try {
       result = await restoreRun(app, {
         ...run, io: recording, id, only, force: picked.filter((r) => r.decision !== "restore").map((r) => r.path), stopOnError: true,
         checked, allowPath: allow, secured: safety.secured(),
       });
-      for (const path of tried) left.set(path, await io.read(path));
+      for (const path of tried) left.set(path, bytesAt.has(path) && (await app.vault.adapter.exists(path)) ? await app.vault.adapter.readBinary(path) : await io.read(path));
     } finally {
       // Der Sicherungslauf bekommt, was das Zurückholen hinterlassen hat; scheitert das, bleibt er ungeprüft und lässt sich mit Anhaken zurückholen.
       await safety.finish(left).catch(() => undefined);

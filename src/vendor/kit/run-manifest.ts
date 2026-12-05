@@ -1,4 +1,4 @@
-// vendored from code-kit@0.108.0, src/ts/pure/run-manifest.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.109.0, src/ts/pure/run-manifest.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Origin: new in code-kit (Welle 39, kw39c; divergence run 2026-11-25, task "Schnappschuss je Lauf mit Manifest und Rückholen"). Three plugins wrote the
 // same run snapshot, each with its own manifest on the users' disks:
 // - obsidian-transmute `src/core/vault/snapshot.ts` (`SnapshotManifest`, `restoreDecision`) and `src/obsidian/snapshot-io.ts:21` (`writeSnapshot`), the best copy:

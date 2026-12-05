@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.130.0, src/pure/vault-write-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/pure/vault-write-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: obsidian-kit selbst (Opus-Review 2026-12-05 am Lauf-Schnappschuss). Regel für Pfade, die aus einer Datei auf der Platte stammen und beschrieben werden sollen.
 // Eigenes Modul statt `vault-path`: Die Regel braucht code-kit `pure/run-manifest`, und `vault-path` vendoren viele Repos ohne Läufe.
 import { foldCase } from "./fold-case";

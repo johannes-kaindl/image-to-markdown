@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.130.0, src/obsidian/path-reservation.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/obsidian/path-reservation.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { App } from "obsidian";
 
 /** Pfad-Reservierung gegen gleichzeitiges Anlegen (seit Welle 38, B2; aus `createNote`, K3, herausgezogen).

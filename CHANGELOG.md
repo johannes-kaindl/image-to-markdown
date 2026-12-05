@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format is based on 
 - The plugin code now lives in obsidian-kit as the app `image-to-markdown` and is vendored into this repository; the plugin itself only mounts it and ships pdf.js with its worker. The plugin API v1 is unchanged.
 - Overwriting an existing transcript note now opens the dialog “Review changes” (one card per change: accept, reject, comment; image cards can be refined with that feedback) instead of the line diff with checkboxes.
 - Every existing note the plugin rewrites is saved as a version first, and is only written if it still contains the text that was read. A frontmatter migration is saved as one run.
+- Vendored from obsidian-kit 0.131.0 and code-kit 0.109.0.
 
 ### Added
 - Command “Versions of this file” and a “Versions” button in the sidebar: view and restore the versions the plugin saved.
