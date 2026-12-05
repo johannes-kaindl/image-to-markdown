@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.125.0, src/obsidian/sidebar-view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.126.0, src/obsidian/sidebar-view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** sidebar-view — die eigene Ansicht in einer Seitenleiste zeigen: finden oder anlegen, dann aufdecken (Welle 38, Divergenz-Lauf).
  *
  *  Vertrag: `openSidebarView(workspace, viewType, opts?) → Promise<WorkspaceLeaf | null>`.

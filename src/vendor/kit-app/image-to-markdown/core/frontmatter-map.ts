@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.125.0, src/apps/image-to-markdown/core/frontmatter-map.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.126.0, src/apps/image-to-markdown/core/frontmatter-map.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Konfigurierbare Frontmatter-Keys (und Diskriminator-Werte) für alle i2m-Notizen.
  *  Setup-Zeit-Entscheidung: nachträgliches Ändern von sourceImage/kind* kann die
  *  Idempotenz bestehender Notizen brechen (Phase 1b liefert die vaultweite Migration). */

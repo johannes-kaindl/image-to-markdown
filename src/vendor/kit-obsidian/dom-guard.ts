@@ -1,8 +1,9 @@
-// vendored from obsidian-kit@0.125.0, src/obsidian/dom-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.126.0, src/obsidian/dom-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { MarkdownRenderer, type App, type Component } from "obsidian";
 import { realClock, type ClockPort } from "./clock";
 import { neutralizeRemoteResourcesInTree, type RemovedResource, type RemoteResourcesOptions } from "../kit/remote-resources";
 import { neutralizeUnsafeLinksInTree } from "../kit/link-guard";
+import { MAX_NAMED_REMOVALS, isLeavingTree, leaveTree, loadsOrFires } from "../kit/leave-tree";
 
 /**
  * Zweite Schicht gegen Fernquellen in gerenderten Antworten: ein `MutationObserver` am Container, der
@@ -154,15 +155,67 @@ import { neutralizeUnsafeLinksInTree } from "../kit/link-guard";
  *   Standard-Schreiber war nie betroffen (`neutralizeModelMarkdown` lässt kein HTML durch). Ungemessen: der Zustand nach dem Klick auf OK, Windows, Linux, iOS, `object` und `embed` im Stoß. `pilot/link-schutz.ts` fährt die beiden
  *   `iframe`-Fälle im Wächter-Arm wieder mit; die Trefferquote misst `pilot/haenger.ts`. Die Reihe mit dem Stand 0.92.0 (20 Starts im Wächter-Arm, Positivkontrolle ohne Kit-Code) steht im CHANGELOG.
  *
+ * ## Ein Wurf im Durchgang (Welle 42)
+ *
+ * Ein Durchgang, der wirft, hat den Rest seines Baums nicht geprüft. Bis 0.125.0 blieb dieser Rest wirksam stehen: der Observer brach an der ersten Wurzel ab, `flush()` im Schreiber schluckte den Wurf. Auslösen konnte das
+ * reines HTML (gemessen in Chromium 159, ohne Obsidians Sanitizer): ein `<form>`, dessen Felder wie DOM-Eigenschaften heißen (`<input name="localName">`), verdeckt diese Eigenschaften, und die Durchgänge lesen sie.
+ * Seitdem gilt zweierlei. **Vor jedem Durchgang** geht jedes `<form>` (der Linkdurchgang nähme es ohnehin), und `img`, `iframe`, `object`, `embed` verlieren `name` und `id` (sie verdecken sonst `document.createTextNode` und andere;
+ * auch das nimmt der Linkdurchgang). Prüfen, ob ein Formular gerade verdeckt, genügt nicht: ein Feld mit fremdem `form`-Verweis gehört erst dazu, wenn ein Durchgang den Verweis wegnimmt (Opus-Review, Fall A1 und A2 in
+ * `pilot/dom-guard-wurf.ts`). **Bei einem Wurf** wird der kleinste Teil gesucht, an dem er hängt (drei Ebenen tief, danach die ganze Wurzel): er wird entschärft und verworfen, `onRemoved` meldet ihn mit dem Fehlertext, der Rest wird geprüft.
+ * `run()` wirft nur noch, wenn der Behälter selbst den Wurf auslöst; sein Inhalt ist dann trotzdem geprüft.
+ *
  * Gebraucht wird ein DOM mit `MutationObserver`. Ohne einen wirft `attachDomGuard`, statt still ungeschützt zu
  * bleiben: ein Test mit dem Fake-DOM (`makeFakeEl`) übergibt `domGuard: false`.
  */
 export const DOM_GUARD_DEADLINE_MS = 1500;
 
+/** So tief sucht ein Durchgang, der wirft, nach dem kleinsten Teil, an dem es hängt; jede Ebene kostet zwei weitere Durchgänge über denselben Baum. */
+const ISOLATE_LEVELS = 3;
+/** Elemente, deren `name` oder `id` eine Eigenschaft von `document` verdeckt (Formulare gehen ganz). */
+const DOCUMENT_NAMES: ReadonlySet<string> = new Set(["img", "iframe", "object", "embed"]);
+
 /** Stand eines Knotens im inkrementellen Durchgang (`attachDomGuard`): im Container ohne Wurzel über ihm, im Container unter oder in einer Wurzel, nicht im Container. */
 const IN_FREE = 0;
 const IN_COVERED = 1;
 const OUT = 2;
+
+/** Liest eine DOM-Eigenschaft am Prototyp vorbei an verdeckenden Feldern (`<form><input name="parentElement">`). Ohne DOM (Tests mit Fake-Knoten) gilt die Eigenschaft selbst. */
+function readDom(owner: "Node" | "Element", node: Node, name: string): unknown {
+  const ctor = typeof window === "undefined" ? undefined : owner === "Node" ? window.Node : window.Element;
+  if (ctor) { try { return Reflect.get(ctor.prototype, name, node) as unknown; } catch { /* kein echter Knoten */ } }
+  return (node as unknown as Record<string, unknown>)[name];
+}
+const parentElementOf = (n: Node): Element | null => readDom("Node", n, "parentElement") as Element | null;
+const nodeTypeOf = (n: Node): number => readDom("Node", n, "nodeType") as number;
+/** Ruft eine Methode von `Element` am Prototyp vorbei an verdeckenden Feldern. */
+const callDom = <T>(el: Element, name: string, ...args: unknown[]): T => Reflect.apply(Reflect.get(window.Element.prototype, name) as (...a: unknown[]) => T, el, args);
+/** Der Teilbaum ohne die Wurzel. */
+const below = (root: Element, selector: string): Element[] =>
+  typeof window === "undefined" || !window.Element ? [] : Array.from(callDom<NodeListOf<Element>>(root, "querySelectorAll", selector));
+
+/** Nimmt, was lädt oder auslöst, von `root` und seinem Teilbaum; am Prototyp vorbei, je Element höchstens `MAX_NAMED_REMOVALS` Namen. Mit `names` auch, was ein Element unter einem Namen erreichbar macht oder einem Formular zuordnet. */
+function disarm(root: Element, names = false): void {
+  if (typeof window === "undefined" || !window.Element) return;
+  for (const el of [root, ...below(root, "*")]) {
+    const all = callDom<string[]>(el, "getAttributeNames");
+    const naming = names ? all.filter((n) => NAMING.has(n.toLowerCase())) : [];
+    const acting = all.filter((n) => loadsOrFires(n.toLowerCase().replace(/^xlink:/, "")));
+    for (const n of [...naming, ...acting].slice(0, MAX_NAMED_REMOVALS)) callDom(el, "removeAttribute", n);
+  }
+}
+const NAMING: ReadonlySet<string> = new Set(["name", "id", "form"]);
+
+/** Verdeckt ein Feld des Formulars eine Eigenschaft von `Node` oder `Element`? Gefragt wird je Name: auflisten lassen sich die Feldnamen nicht (Chromium 159, `getOwnPropertyNames` nennt nur die Indizes). */
+function isClobbered(form: Element): boolean {
+  return [window.Node.prototype, window.Element.prototype].some((proto) => Object.getOwnPropertyNames(proto).some((n) => Object.prototype.hasOwnProperty.call(form, n)));
+}
+
+/** Nimmt `root` aus dem Baum: über `leaveTree` (ein Rahmen wartet dort), sonst sofort und am Prototyp vorbei. */
+function takeOut(root: Element, now = false): void {
+  if (!now) { try { if (leaveTree(root) !== "rootless") return; } catch { /* dann sofort */ } }
+  if (typeof window !== "undefined" && window.Element) callDom(root, "remove");
+  else root.remove();
+}
 
 export interface DomGuardOptions extends RemoteResourcesOptions {
   /** `obsidian://`-Links in Antworten behalten (Default aus, seit 0.70.0): eine Antwort soll keine Obsidian-Aktion auslösen können (einen anderen Vault öffnen). `javascript:`, `data:`,
@@ -174,6 +227,8 @@ export interface DomGuardOptions extends RemoteResourcesOptions {
   allowLocalImages?: boolean;
   /** Wird mit dem Entfernten gerufen, wenn ein Durchgang etwas herausgenommen hat (Diagnose, Zähler): erst das der Fernquellen, dann das der Link-Ziele, in einem Aufruf. */
   onRemoved?: (removed: RemovedResource[]) => void;
+  /** Wird gerufen, bevor eine Wurzel geht, an der ein Durchgang geworfen hat (sie ist schon entschärft). `true`: der Wirt hat ihren Inhalt selbst ersetzt, sie bleibt stehen. Für Elemente, die dem Wirt gehören. */
+  onDiscard?: (root: Element) => boolean;
   /** Konstruktor des Observers; Default der `MutationObserver` des Fensters von `el`. Für Tests ohne DOM. */
   observer?: typeof MutationObserver;
 }
@@ -196,16 +251,54 @@ export function attachDomGuard(el: HTMLElement, opts: DomGuardOptions = {}): Dom
   if (!MO) throw new Error("domGuard braucht ein DOM mit MutationObserver — in Tests mit dem Fake-DOM `domGuard: false` übergeben.");
   let active = true;
   // Zwei Durchgänge über denselben Teilbaum: erst die Fernquellen (code-kit `remote-resources`), dann die Link-Ziele und aktiven Tags (code-kit `link-guard`).
-  // Nur ein echtes `true` schaltet; ein Wurf in einem der beiden ist ein Wurf des Durchgangs (der Schreiber fällt dann auf `setText`, fail-closed).
+  // Nur ein echtes `true` schaltet; ein Wurf in einem der beiden ist ein Wurf des Durchgangs (die Wurzel wird dann verworfen, fail-closed).
   const links = { allowObsidianLinks: opts.allowObsidianLinks === true, allowLocalImages: opts.allowLocalImages === true };
-  const neutralize = (root: ParentNode): void => {
+  // Gemeldet wird erst, wenn alles geprüft ist: ein werfendes `onRemoved` hält den Schutz nicht auf.
+  let reports: RemovedResource[][] = [];
+  const tell = (): void => { const due = reports; reports = []; for (const r of due) opts.onRemoved?.(r); };
+  /** Vor dem Durchgang: jedes `<form>` geht, `img` und die Rahmen verlieren ihren Namen. `false`: die Wurzel selbst ist gegangen. */
+  const sweep = (root: Element): boolean => {
+    if (typeof window === "undefined" || !window.Element) return true;
+    for (const named of [root, ...below(root, "img,iframe,object,embed")]) {
+      if (named === el || !DOCUMENT_NAMES.has(String(readDom("Element", named, "localName")))) continue;
+      for (const n of ["name", "id"]) if (callDom<boolean>(named, "hasAttribute", n)) callDom(named, "removeAttribute", n);
+    }
+    for (const form of [root, ...below(root, "form")]) {
+      if (form === el || readDom("Element", form, "localName") !== "form" || isLeavingTree(form)) continue;
+      if (form !== root && !callDom<boolean>(root, "contains", form)) continue;   // ging schon mit einem äußeren
+      disarm(form, true);
+      takeOut(form, isClobbered(form));   // ohne Namen verdeckt nichts mehr; was jemand vorher unter seinem Namen gelesen hat, merkt sich das Formular
+      reports.push([{ tag: "form", attr: "", ref: "" }]);
+      if (form === root) return false;
+    }
+    return true;
+  };
+  const neutralize = (root: Element): void => {
     const remote = neutralizeRemoteResourcesInTree(root, opts.localSchemes ? { localSchemes: opts.localSchemes } : {}).removed;
     const unsafe = neutralizeUnsafeLinksInTree(root, links).removed;
-    if (remote.length > 0 || unsafe.length > 0) opts.onRemoved?.([...remote, ...unsafe]);
+    if (remote.length > 0 || unsafe.length > 0) reports.push([...remote, ...unsafe]);
+  };
+  /** Ein Durchgang; wirft er, dann je Kind (`levels` tief) und noch einmal das Ganze. Wirft nur, wenn es an `root` selbst hängt. */
+  const clean = (root: Element, levels: number): void => {
+    try { neutralize(root); } catch (e) {
+      if (levels === 0) throw e;
+      for (const kid of Array.from((readDom("Element", root, "children") ?? []) as ArrayLike<Element>)) contain(kid, levels - 1);
+      neutralize(root);
+    }
+  };
+  /** Ein Durchgang über eine Wurzel unter dem Behälter; wirft nie. */
+  const contain = (root: Element, levels = ISOLATE_LEVELS): void => {
+    try { clean(root, levels); } catch (e) {
+      disarm(root);
+      reports.push([{ tag: String(readDom("Element", root, "localName")), attr: "", ref: String(e) }]);
+      let kept = false;
+      try { kept = opts.onDiscard?.(root) === true; } catch { /* dann geht sie */ }
+      if (!kept) takeOut(root);
+    }
   };
   const pass = (): void => {
     if (!active) return;
-    neutralize(el);
+    try { sweep(el); clean(el, ISOLATE_LEVELS); } finally { tell(); }
   };
   // Inkrementell: nur die Teilbäume, die die Mutationen berührt haben. Ein Durchgang über den ganzen Body je Batch wäre über eine
   // Antwort hinweg quadratisch (jeder `push` ändert den Tail). Wurzeln: hinzugefügte Elemente, Elemente mit geänderten Attributen,
@@ -213,11 +306,11 @@ export function attachDomGuard(el: HTMLElement, opts: DomGuardOptions = {}): Dom
   const passRecords = (records: readonly MutationRecord[]): void => {
     if (!active || records.length === 0) return;
     const roots = new Set<Element>();
-    const addParent = (n: Node | null): void => { const pe = n?.parentElement; if (pe && pe !== el) roots.add(pe); };
+    const addParent = (n: Node | null): void => { const pe = n && parentElementOf(n); if (pe && pe !== el) roots.add(pe); };
     for (const r of records) {
-      if (r.type === "attributes") { if (r.target.nodeType === 1 && r.target !== el) roots.add(r.target as Element); else if (r.target === el) { pass(); return; } }
+      if (r.type === "attributes") { if (nodeTypeOf(r.target) === 1 && r.target !== el) roots.add(r.target as Element); else if (r.target === el) { try { pass(); } catch { /* der Inhalt ist geprüft; den Wurf des Behälters meldet `run()` */ } return; } }
       else if (r.type === "characterData") addParent(r.target);
-      else for (const n of Array.from(r.addedNodes)) { if (n.nodeType === 1) roots.add(n as Element); else addParent(n); }
+      else for (const n of Array.from(r.addedNodes)) { if (nodeTypeOf(n) === 1) roots.add(n as Element); else addParent(n); }
     }
     // Die obersten Wurzeln, ohne den Baum zu ändern: ein Knoten kennt seinen Stand (`IN_FREE`: im Container, keine Wurzel über ihm; `IN_COVERED`: im Container,
     // eine Wurzel über oder in ihm; `OUT`: nicht (mehr) im Container). Wer den Stand seines Elternknotens schon kennt, läuft nicht weiter nach oben: jeder Knoten
@@ -235,7 +328,7 @@ export function attachDomGuard(el: HTMLElement, opts: DomGuardOptions = {}): Dom
         const known = state.get(cur);
         if (known !== undefined) { base = known; break; }
         path.push(cur);
-        cur = cur.parentElement;
+        cur = parentElementOf(cur);
       }
       for (const node of path.reverse()) {
         base = base === OUT ? OUT : base === IN_COVERED || roots.has(node) ? IN_COVERED : IN_FREE;
@@ -245,19 +338,21 @@ export function attachDomGuard(el: HTMLElement, opts: DomGuardOptions = {}): Dom
     };
     const tops: Element[] = [];
     for (const root of roots) {
-      const parent = root.parentElement;
+      const parent = parentElementOf(root);
       if (parent === null) continue;   // schon entfernt
       if (parent === el || stateOf(parent) === IN_FREE) tops.push(root);
     }
-    for (const root of tops) neutralize(root);
+    // Erst alle Wurzeln räumen: ein Bild in der zweiten kann eine Eigenschaft des Dokuments verdecken, die der Durchgang über die erste liest.
+    for (const root of tops.filter((t) => sweep(t))) contain(root);
+    tell();
   };
   const observer = new MO((records: MutationRecord[]) => passRecords(records));
   observer.observe(el, { childList: true, subtree: true, attributes: true, characterData: true });
-  pass();
+  try { pass(); } catch (e) { active = false; observer.disconnect(); throw e; }
   return {
     run: pass,
     flush(): void { passRecords(observer.takeRecords()); },
-    disconnect(): void { active = false; observer.disconnect(); },
+    disconnect(): void { passRecords(observer.takeRecords()); active = false; observer.disconnect(); },
   };
 }
 
@@ -287,8 +382,8 @@ export async function renderMarkdownGuarded(
   const guard = attachDomGuard(el, opts);
   try {
     await settleWithin(MarkdownRenderer.render(app, markdown, el, sourcePath, component), opts.deadlineMs ?? DOM_GUARD_DEADLINE_MS, opts.clock);
-    guard.run();
   } finally {
-    guard.disconnect();
+    // Auch wenn der Renderer wirft: was er bis dahin eingefügt hat, bekommt seinen Durchgang.
+    try { guard.run(); } finally { guard.disconnect(); }
   }
 }

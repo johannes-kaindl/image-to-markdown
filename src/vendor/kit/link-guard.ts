@@ -1,4 +1,4 @@
-// vendored from code-kit@0.103.0, src/ts/web/link-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.105.0, src/ts/web/link-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Link guard for rendered model answers: the second line of defence after `MarkdownRenderer.render`. It cuts link targets that
  *  would run or open something (`javascript:`, `data:`, `vbscript:`, `file:`, `app:`, and `obsidian:` unless the caller allows it),
  *  removes the active elements, and removes `src` / `srcset` — except for local images, when the caller allows them.
@@ -37,6 +37,13 @@
  *    with it the icon of an Obsidian callout and the one on the copy button of a code block (measured in Obsidian 1.14.5 by the pilot in
  *    obsidian-kit: svg 1 → 0 on both). A shape-only `<svg>` loads nothing and runs nothing once its attributes are plain.
  *  - `src` and `srcset` are removed from every other element.
+ *  - **More than `maxAttributes` attributes on one element (default 1 000, `DEFAULT_MAX_ATTRIBUTES`; Welle 40):** the element goes with its
+ *    subtree, one report `{ tag, attr: "", ref: "more than 1000 attributes" }`, and NONE of its attributes is read — asked with
+ *    `attributes.length` before any other look. A shape over the limit takes its whole `<svg>`. Reading is quadratic in Chromium: the pass
+ *    took 2.8 to 10 s for 50 000 attributes on one element (`npm run check:attribute-flood-chromium`). What still has to be taken off
+ *    (a root without a parent, which cannot leave; the loading attributes of an element that leaves a live tree) goes BY NAME
+ *    (`leave-tree` `defuseAndDrop`: `getAttributeNames`, the acting names): **every other attribute of such a
+ *    root stays on it as data** (limit 7).
  *  - **Welle 33 (Opus review, measured in Chromium 148 and 153 by `scripts/link-guard-chromium.mjs`):** every `on*` attribute goes from
  *    every element (a handler on an allowed link ran on the click, `ontoggle`, `onfocus` with `autofocus`, `onanimationstart` ran without
  *    one); `ping` goes from every element (a click on an allowed link sent a POST to a second address); `formaction` goes unless
@@ -45,7 +52,8 @@
  *    (`defuse`), together with the loading attributes.
  *  - **Second review (N-A, N-B):** attributes that name an element of the HOST page by id go from every element: `form` (a button of the
  *    answer would send a form of the page, with its fields, to an allowed `formaction`), `commandfor`, `command`, `popovertarget`,
- *    `popovertargetaction` (they open a dialog or popover of the page), and `for` from `<label>` (it toggles a control of the page). No
+ *    `popovertargetaction` (they open a dialog or popover of the page), `interestfor` (hover alone opens a popover of the page; Welle 41),
+ *    and `for` from `<label>` (it toggles a control of the page). No
  *    code runs through them; they act on the page's own elements, which the answer must not be able to reach.
  *  - A remote image never stays, with or without the option: that is `remote-resources`' job on top, this pass does not load anything
  *    from far away either way.
@@ -103,7 +111,13 @@
  *  after the start is live. A pass is a snapshot; keep the observer on if later changes are expected. (6) **The tree depth (U8):** the pass
  *  is linear (a full pass over 64 000 elements: 0.1 to 0.4 s); the incremental walk of obsidian-kit `passRecords` is quadratic in the
  *  depth, which an HTML parser does not reach and a DOM built through the API does (see `docs/internal/link-guard-review.md`).
- *
+ *  (7) An element over `maxAttributes` that cannot leave (a root without a parent) keeps the attributes whose names do not act (`data-*`, `id`,
+ *  `class`, unknown names without the `on` prefix, a prefixed spelling of a name that is not XLink's). With more acting names than
+ *  `MAX_NAMED_REMOVALS` (that many `on…` names, which an answer can write, or a tree built through the DOM API or XML) such a root throws:
+ *  hidden and emptied, **and after a throw the tree is to be discarded.** Only a root without a parent throws (`parentNode`, so a child of a
+ *  fragment, of `template` content or of a shadow root has one): any other element in that state is defused as far as the bound goes, its
+ *  subtree before it, leaves through `leaveTree` (hidden; empty when it goes at once, a bare skeleton when it waits for a frame, which may
+ *  keep `on…` names the browser takes for no event), is reported once, and the pass goes on. *
  *  Origin: settings-assistant `src/obsidian/dom-safety.ts` (`stripActiveContent`, `schemeOf`), n = 1; Welle 27. **Behaviour that differs
  *  from the source:** `file:` and `app:` targets are refused on an internal link too (the source kept them with `data-href`);
  *  `obsidian:` is refused unless allowed, with `data-href` too (the source kept it, and noted "not recommended"); `<area>` is checked
@@ -112,11 +126,11 @@
  *  reduced to the attribute list above.
  *
  *  ── Vendoring ───────────────────────────────────────────────────────────────────────────
- *  Imports `../pure/safe-markdown` (`isLocalRef`), like `remote-resources`. A consumer that flattens `pure/` and `web/` into one
+ *  Imports `./leave-tree` (vendor it with this file) and `../pure/safe-markdown`, like `remote-resources`. A consumer that flattens `pure/` and `web/` into one
  *  directory rewrites the import in its kit-sync config: `rewrite: [["../pure/", "./"]]`. */
 
-import { isLocalRef } from "./safe-markdown";
-import { leaveTree, stillLeaving, type DeferRemoval } from "./leave-tree";
+import { DEFAULT_MAX_ATTRIBUTES, isLocalRef } from "./safe-markdown";
+import { PAGE_REFERENCES, defuseAndDrop, stillLeaving, tooManyAttributes, type DeferRemoval } from "./leave-tree";
 
 /** Elements that run, embed, draw or redirect something: removed with their subtree. The ten of the eleven settings-assistant used that stay on the list (`img iframe embed
  *  video audio object link style script source`; its eleventh, `svg`, is judged by {@link SVG_TAGS} since 0.37.4), plus the document-level ones `remote-resources` removes too (`base` would send every
@@ -149,11 +163,9 @@ const SAFE_SCHEMES: ReadonlySet<string> = new Set(["http", "https", "mailto"]);
 const NEVER_SCHEMES: ReadonlySet<string> = new Set(["javascript", "data", "vbscript", "file", "app"]);
 /** Schemes that count as local for an image the caller allows: the app's own resource scheme and the iOS Capacitor one. */
 const LOCAL_IMAGE_SCHEMES: readonly string[] = ["app", "capacitor"];
-/** Attributes that point at an element of the HOST page by id (second review, N-A / N-B): `form` hands a button of the answer a form of the
- *  page (its fields, its `action`), `commandfor` / `command` and `popovertarget` / `popovertargetaction` open or close a dialog or popover of
- *  the page. Removed from every element; `for` is removed from `<label>` only (it toggles a control of the page; on `<output>` it lists ids
- *  and acts on nothing). */
-const PAGE_REFERENCES: ReadonlySet<string> = new Set(["form", "commandfor", "command", "popovertarget", "popovertargetaction"]);
+/** What the strip takes off an element that leaves, by lower-case local name. {@link PAGE_REFERENCES} go from every element; `for` is
+ *  removed from `<label>` only in the walk (it toggles a control of the page; on `<output>` it lists ids and acts on nothing). */
+const stripsOnLeave = (n: string): boolean => n === "src" || n === "srcset" || n === "data" || n === "poster" || n === "href" || n === "srcdoc" || n.startsWith("on") || n === "content" || n === "http-equiv" || PAGE_REFERENCES.has(n);
 /** What a kept `<img>` may still carry. */
 const IMG_KEEP_ATTRS: ReadonlySet<string> = new Set(["src", "srcset", "alt", "title", "width", "height", "class"]);
 const REF_CAP = 500;
@@ -163,6 +175,9 @@ export interface LinkGuardOptions {
   allowObsidianLinks?: boolean | undefined;
   /** Keep `<img>` elements whose `src` is local (relative, `app:`, `capacitor:`). Default off: a chat has no reason to load files. */
   allowLocalImages?: boolean | undefined;
+  /** An element with more attributes than this is removed with its subtree without being read (reading them is quadratic in Chromium).
+   *  Default {@link DEFAULT_MAX_ATTRIBUTES} (1 000); `Infinity` switches the check off and gives the quadratic time back. */
+  maxAttributes?: number | undefined;
   /** Who runs the removal of an element that holds a frame in the live document (`web/leave-tree`). Default:
    *  `setTimeout(remove, FRAME_REMOVAL_DELAY_MS)` of the element's window. */
   deferRemoval?: DeferRemoval | undefined;
@@ -217,29 +232,18 @@ const cap = (s: string): string => (s.length > REF_CAP ? `${s.slice(0, REF_CAP)}
  *  of elements and attributes. */
 export function neutralizeUnsafeLinksInTree(root: ParentNode, opts: LinkGuardOptions = {}): { removed: RemovedLink[] } {
   const removed: RemovedLink[] = [];
+  const maxAttributes = opts.maxAttributes ?? DEFAULT_MAX_ATTRIBUTES;
+  const overRef = `more than ${String(maxAttributes)} attributes`;
   const report = (tag: string, attr: string, ref: string): void => { removed.push({ tag, attr, ref: cap(ref) }); };
   const localImage = (value: string): boolean => isLocalRef(value, false, false, LOCAL_IMAGE_SCHEMES);
 
-  /** Takes the attributes that load or navigate off `el` and its subtree BEFORE it leaves the tree (see limit 3). */
-  const defuse = (el: Element): void => {
-    const strip = (node: Element): void => {
-      for (const a of Array.from(node.attributes)) {
-        const n = a.localName.toLowerCase();
-        if (n === "src" || n === "srcset" || n === "data" || n === "poster" || n === "href" || n === "srcdoc" || n.startsWith("on") || n === "content" || n === "http-equiv" || PAGE_REFERENCES.has(n)) node.removeAttributeNode(a);
-      }
-    };
-    strip(el);
-    for (const d of Array.from(el.querySelectorAll("*"))) strip(d);
-  };
-
-  /** Takes `el` out of the tree — later when it holds a frame in the live document (`leaveTree`); a root without a
-   *  parent is emptied instead. */
+  /** Takes `el` out of the tree — later when it holds a frame in the live document — with the attributes that load or navigate taken off it
+   *  and its subtree BEFORE it leaves (see limit 3); a root without a parent is emptied instead (`leave-tree` `defuseAndDrop`). */
   const dropElement = (el: Element, tag: string, ref: string): void => {
-    defuse(el);
-    if (leaveTree(el, opts.deferRemoval) === "rootless") {
-      for (const a of Array.from(el.attributes)) el.removeAttributeNode(a);
-      while (el.firstChild) el.removeChild(el.firstChild);
-    }
+    defuseAndDrop(el, {
+      strip: (node) => { for (const a of Array.from(node.attributes)) if (stripsOnLeave(a.localName.toLowerCase())) node.removeAttributeNode(a); },
+      maxAttributes, deferRemoval: opts.deferRemoval,
+    });
     report(tag, "", ref);
   };
 
@@ -259,6 +263,7 @@ export function neutralizeUnsafeLinksInTree(root: ParentNode, opts: LinkGuardOpt
     const all: Element[] = [];
     const todo: Element[] = [el];
     for (let e = todo.pop(); e; e = todo.pop()) {
+      if (tooManyAttributes(e, maxAttributes)) { dropElement(el, "svg", overRef); return true; }
       if (!SVG_TAGS.has(e.localName.toLowerCase())) {
         dropElement(el, "svg", el.getAttribute("src") ?? el.getAttribute("href") ?? el.getAttribute("data") ?? "");
         return true;
@@ -281,6 +286,7 @@ export function neutralizeUnsafeLinksInTree(root: ParentNode, opts: LinkGuardOpt
   const inspect = (el: Element): boolean => {
     if (stillLeaving(el)) return true;   // waits for its deferred removal: reported already, bare, not walked
     const tag = el.localName.toLowerCase();
+    if (tooManyAttributes(el, maxAttributes)) { dropElement(el, tag, overRef); return true; }   // before ANY attribute is read
     if (tag === "svg") return inspectSvg(el);
     if (ACTIVE_TAGS.has(tag)) {
       if (tag === "img" && opts.allowLocalImages === true) {

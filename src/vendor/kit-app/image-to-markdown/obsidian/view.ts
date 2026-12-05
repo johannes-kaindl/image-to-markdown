@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.125.0, src/apps/image-to-markdown/obsidian/view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.126.0, src/apps/image-to-markdown/obsidian/view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { ItemView, WorkspaceLeaf, setIcon } from "obsidian";
 import { neutralizeModelMarkdown } from "../../../kit/safe-markdown";
 import { splitList } from "../../../kit/split-list";

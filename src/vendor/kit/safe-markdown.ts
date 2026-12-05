@@ -1,4 +1,4 @@
-// vendored from code-kit@0.103.0, src/ts/pure/safe-markdown.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.105.0, src/ts/pure/safe-markdown.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus settings-assistant/src/core/chat-markdown.ts, 2026-10-09
 /** Neutralises Markdown from an untrusted source (a model answer) BEFORE it is handed to a
  *  Markdown renderer. Pure, no dependencies.
@@ -65,6 +65,10 @@ const BRACKET_CAP = 4000;
  *  Exported (0.18.0) so the DOM pass in `web/remote-resources` classifies with the same lists. */
 export const LOADING_ATTRS: ReadonlySet<string> = new Set(["src", "poster", "data", "background", "lowsrc", "dynsrc"]);
 export const SRCSET_ATTRS: ReadonlySet<string> = new Set(["srcset", "imagesrcset"]);
+/** The most attributes ONE element may carry before a DOM guard of this library stops reading it (`web/svg-guard`, `web/link-guard`, `web/remote-resources`,
+ *  `web/export-guard`, `web/leave-tree`). Reading attributes is quadratic in Chromium (`Array.from(el.attributes)` on 40 000: about 3 s, `docs/internal/svg-guard-cost.md`),
+ *  so each of them asks `el.attributes.length` first. The highest count in 28 930 SVG files was 31. */
+export const DEFAULT_MAX_ATTRIBUTES = 1_000;
 /** Tags whose `href` is a link that needs a click; on every other tag (`link`, `base`, `script`, SVG `image`/`use`/
  *  `feImage`/`pattern`/gradients, ...) `href` and `xlink:href` load or apply without one. */
 export const CLICK_HREF_TAGS: ReadonlySet<string> = new Set(["a", "area"]);

@@ -1,4 +1,4 @@
-// vendored from code-kit@0.103.0, src/ts/web/remote-resources.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.105.0, src/ts/web/remote-resources.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Removes every resource from a DOM subtree that the browser would load without a click and that is not
  *  on the positive list. The tree-shaped sibling of `neutralizeRemoteResources` in `pure/safe-markdown`
  *  (the regex pass over Markdown text), and the reason it exists: that pass is a partial protection by
@@ -84,10 +84,20 @@
  *    `values`, `by`, custom ones).
  *  - SMIL: `<set>` / `<animate>` with `attributeName` `href`, `xlink:href` or `src` — they would set the
  *    target AFTER this pass has run.
+ *  - `interestfor`, from every element, whatever its value (Welle 41): not a load, but it opens a popover of the HOST page on hover alone.
+ *    The other page references (`popovertarget`, `commandfor`, `form`) need a click and stay here; `link-guard` takes them off.
  *  - `template.content` is walked as well, nested.
  *  What stays: relative, `#fragment`, `app:`, `data:` and `capacitor:` sources in non-document tags (HTML attributes, not
  *  CSS), and `url(#marker)` references (Mermaid emits `url(#arrowhead)`, `url(#<id>-pointEnd)`; its `xmlns` /
  *  `xmlns:xlink` values are `http://` namespace names and are no sources).
+ *
+ *  - **More than `maxAttributes` attributes on one element (default 1 000; Welle 40):** the element goes with its subtree, one report
+ *    `{ tag, attr: "", ref: "more than 1000 attributes" }`, and NONE of its attributes is read (`attributes.length` is asked first;
+ *    reading is quadratic in Chromium: 3.8 to 14 s for 50 000 attributes). What still has to be taken off — a root without a parent, an
+ *    element leaving a live tree — goes BY NAME (`leave-tree` `defuseAndDrop`, `actsByName`): **every other
+ *    attribute of a rootless element stays on it as data**; an `id`, a `class` or a `data-*` is no load. More than `MAX_NAMED_REMOVALS`
+ *    acting names (that many `on…` names, or a tree built through the DOM API or XML) throw **on a root without a parent only** (**after a
+ *    throw the tree is to be discarded**); an element with a parent leaves through `leaveTree` and the pass goes on.
  *
  *  ── Limits ──────────────────────────────────────────────────────────────────────────────
  *  (1) **A clickable link stays** (`<a href>`, `<area href>`, SVG `<a>`): it loads nothing without a
@@ -121,8 +131,8 @@
  *  directory (e.g. slide-deck `src/vendor/kit`) rewrites the import at the web target in its kit-sync
  *  config: `rewrite: [["../pure/", "./"]]`. */
 
-import { CLICK_HREF_TAGS, DOCUMENT_TAGS, LOADING_ATTRS, SRCSET_ATTRS, cssLoadsRemote, isLocalRef } from "./safe-markdown";
-import { leaveTree, stillLeaving, type DeferRemoval } from "./leave-tree";
+import { CLICK_HREF_TAGS, DEFAULT_MAX_ATTRIBUTES, DOCUMENT_TAGS, LOADING_ATTRS, SRCSET_ATTRS, cssLoadsRemote, isLocalRef } from "./safe-markdown";
+import { CSS_VALUED_ATTRS, defuseAndDrop, loadsOrFires, stillLeaving, tooManyAttributes, type DeferRemoval } from "./leave-tree";
 
 /** Schemes that count as local for sources in a DOM: the app's own (`app:`), inline (`data:`) and the
  *  iOS Capacitor file scheme Obsidian resolves vault images to. */
@@ -132,6 +142,9 @@ export interface RemoteResourcesOptions {
   /** Replaces {@link DEFAULT_DOM_LOCAL_SCHEMES}. Names are compared case-insensitively, a trailing `:`
    *  is accepted. `data` / `app` / `capacitor` are never local in a document tag. */
   localSchemes?: readonly string[];
+  /** An element with more attributes than this is removed with its subtree without being read (reading them is quadratic in Chromium).
+   *  Default {@link DEFAULT_MAX_ATTRIBUTES} (1 000); `Infinity` switches the check off and gives the quadratic time back. */
+  maxAttributes?: number | undefined;
   /** Who runs the removal of an element that holds a frame in the live document (see the module header, "A frame leaves
    *  later"). Default: `setTimeout(remove, FRAME_REMOVAL_DELAY_MS)` of the element's window. */
   deferRemoval?: DeferRemoval | undefined;
@@ -149,11 +162,6 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const REMOVED_TAGS: ReadonlySet<string> = new Set([...DOCUMENT_TAGS, "frameset", "applet", "bgsound", "fencedframe", "webview"]);
 /** Attributes of an `<img>` that make it load: with one of them remote the element becomes text. */
 const IMG_SOURCE_ATTRS: ReadonlySet<string> = new Set(["src", "srcset", "lowsrc", "dynsrc"]);
-/** Presentation attributes read as CSS values. For these, and `style`, `attr()` / `image()` / `cross-fade()` count. */
-const CSS_VALUED_ATTRS: ReadonlySet<string> = new Set([
-  "style", "fill", "stroke", "filter", "mask", "mask-image", "clip-path", "clip", "marker", "marker-start", "marker-mid",
-  "marker-end", "cursor", "shape-outside", "list-style-image", "border-image-source", "background-image",
-]);
 const SMIL_TARGETS: ReadonlySet<string> = new Set(["href", "xlink:href", "src"]);
 const REF_CAP = 500;
 
@@ -165,6 +173,7 @@ const cap = (s: string): string => (s.length > REF_CAP ? `${s.slice(0, REF_CAP)}
 export function neutralizeRemoteResourcesInTree(root: ParentNode, opts: RemoteResourcesOptions = {}): { removed: RemovedResource[] } {
   const schemes = (opts.localSchemes ?? DEFAULT_DOM_LOCAL_SCHEMES).map((s) => s.replace(/:$/, "").toLowerCase());
   const removed: RemovedResource[] = [];
+  const maxAttributes = opts.maxAttributes ?? DEFAULT_MAX_ATTRIBUTES;
   const local = (value: string): boolean => isLocalRef(value, false, false, schemes);
 
   /** The remote reference an attribute carries, or null. */
@@ -172,6 +181,7 @@ export function neutralizeRemoteResourcesInTree(root: ParentNode, opts: RemoteRe
     const name = a.name.toLowerCase();
     const n = a.localName.toLowerCase();
     const v = a.value;
+    if (n === "interestfor") return v;   // no load: it opens a popover of the HOST page on hover alone (review op40-4)
     if (LOADING_ATTRS.has(n)) return local(v) ? null : v;
     if (SRCSET_ATTRS.has(n)) {
       // Every whitespace/comma separated token, not only the first of each "candidate": splitting on commas
@@ -188,30 +198,24 @@ export function neutralizeRemoteResourcesInTree(root: ParentNode, opts: RemoteRe
     removed.push({ tag, attr, ref: cap(ref) });
   };
 
-  /** Takes every attribute the pass knows as loading off `el` and off its whole subtree (`template.content` is another
-   *  document and loads nothing). Run BEFORE an element leaves the tree: on a tree that is already attached, an `<img>`
+  /** Takes `el` out of the tree — later when it holds a frame in the live document; a root without a parent cannot be removed and is
+   *  stripped and emptied instead (`leave-tree` `defuseAndDrop`). BEFORE that, every attribute the pass knows as loading goes off `el` and
+   *  off its whole subtree (`template.content` is another document and loads nothing): on a tree that is already attached, an `<img>`
    *  or `<iframe>` has its fetch scheduled the moment the attribute is set, and taking the element out does not call it
    *  off — removing the attribute does (measured in Obsidian 1.14.4: replace without strip 1 request, strip then replace 0).
-   *  Linear: a removed subtree is not visited by the main walk again. */
-  const defuse = (el: Element): void => {
-    const strip = (node: Element): void => {
-      for (const a of Array.from(node.attributes)) {
-        const n = a.localName.toLowerCase();
-        if (LOADING_ATTRS.has(n) || SRCSET_ATTRS.has(n) || n === "href" || n === "srcdoc" || a.name.toLowerCase() === "xlink:href" || n.startsWith("on") || n === "content" || n === "http-equiv") node.removeAttributeNode(a);
-      }
-    };
-    strip(el);
-    for (const d of Array.from(el.querySelectorAll("*"))) strip(d);
+   *  With `replacement` the element is replaced by it at once. Linear: a removed subtree is not visited by the main walk again. */
+  const defuseAndLeave = (el: Element, replacement?: Node): void => {
+    defuseAndDrop(el, {
+      strip: (node) => {
+        for (const a of Array.from(node.attributes)) {
+          if (loadsOrFires(a.localName.toLowerCase()) || a.name.toLowerCase() === "xlink:href") node.removeAttributeNode(a);
+        }
+      },
+      maxAttributes, deferRemoval: opts.deferRemoval, replacement,
+    });
   };
-
-  /** Takes `el` out of the tree — later when it holds a frame in the live document (`leaveTree`). A root without a
-   *  parent cannot be removed: it is stripped instead. */
   const dropElement = (el: Element, tag: string, ref: string): void => {
-    defuse(el);
-    if (leaveTree(el, opts.deferRemoval) === "rootless") {
-      for (const a of Array.from(el.attributes)) el.removeAttributeNode(a);
-      while (el.firstChild) el.removeChild(el.firstChild);   // a root <style> keeps its rules otherwise
-    }
+    defuseAndLeave(el);
     report(tag, "", ref);
   };
 
@@ -219,6 +223,7 @@ export function neutralizeRemoteResourcesInTree(root: ParentNode, opts: RemoteRe
   const inspect = (el: Element): boolean => {
     if (stillLeaving(el)) return true;   // waits for its deferred removal: reported already, bare, not walked
     const tag = el.localName.toLowerCase();
+    if (tooManyAttributes(el, maxAttributes)) { dropElement(el, tag, `more than ${String(maxAttributes)} attributes`); return true; }   // before ANY attribute is read
     const attrs = Array.from(el.attributes);   // a snapshot: removing while iterating the live map skips the next one
     const find = (...names: string[]): string => {
       for (const n of names) for (const a of attrs) if (a.localName.toLowerCase() === n) return a.value;
@@ -250,9 +255,7 @@ export function neutralizeRemoteResourcesInTree(root: ParentNode, opts: RemoteRe
     const parent = el.parentNode;
     const source = tag === "img" && el.namespaceURI !== SVG_NS ? hits.find((h) => IMG_SOURCE_ATTRS.has(h.a.localName.toLowerCase())) : undefined;
     if (source && parent) {
-      const text = el.ownerDocument.createTextNode(`${el.getAttribute("alt") ?? ""} (${source.ref})`);
-      defuse(el);
-      parent.replaceChild(text, el);
+      defuseAndLeave(el, el.ownerDocument.createTextNode(`${el.getAttribute("alt") ?? ""} (${source.ref})`));
       report(tag, source.a.name, source.ref);
       return true;
     }

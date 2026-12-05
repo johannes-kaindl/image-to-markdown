@@ -1,7 +1,8 @@
-// vendored from code-kit@0.103.0, src/ts/web/leave-tree.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.105.0, src/ts/web/leave-tree.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Takes an element out of a DOM tree — at once where that is safe, a moment later where the element holds a frame
  *  the host is still asking about. Written here for `web/remote-resources` and `web/link-guard` (code-kit, 2026-11-15);
- *  both passes drop elements through {@link leaveTree}, so one element is handled once whichever pass meets it first.
+ *  both passes drop elements through {@link defuseAndDrop} and so through {@link leaveTree}, and one element is handled once whichever pass
+ *  meets it first.
  *
  *  ── Why a frame may not leave in the task it arrived in ─────────────────────────────────
  *  Measured in Obsidian 1.15.1 (Chrome 142, Electron) by obsidian-kit, Welle 34, 2026-11-14 (33 fresh starts): an
@@ -56,7 +57,21 @@
  *  (3) Until the deferred removal ran, `querySelector("iframe")` still finds the skeleton (its elements, without
  *  attributes and without text). A frame owner that is nested in another one (`<object><embed>`) waits with it. (4) The mark lives in this module: two bundled copies of it (two plugins) do not see each other's marks,
  *  which costs a second report, not a second request. (5) What `<object>` and `<embed>` do to their frame when `data` /
- *  `src` and their box go is the engine's business; they are deferred with the frames because they can own one. */
+ *  `src` and their box go is the engine's business; they are deferred with the frames because they can own one. (6) **An element with
+ *  more than 1 000 attributes (`DEFAULT_MAX_ATTRIBUTES`, `pure/safe-markdown`; Welle 40) is not bare after the cut:** reading or removing
+ *  them one by one is quadratic in Chromium (a skeleton with 50 000 took 8.6 s), so only what acts goes, by name (`disarmByName`:
+ *  loading, navigating, `on…`, page-reference, CSS-valued, SMIL-writing, `usemap`, `name` and `target` attributes); everything else stays on the hidden element as data. With more than
+ *  {@link MAX_NAMED_REMOVALS} acting names the element waits all the same, cut and hidden, and may keep `on…` names that are neither a property of it nor
+ *  taken by a browser without one, and other spellings of names (which only the DOM API or an XML parser can put there, and which do not act).
+ *  Neither {@link leaveTree} nor {@link defuseAndDrop}
+ *  throws for an element with a parent; **a root without a parent throws** (also a direct call of {@link disarmByName} or {@link stripAttributes},
+ *  with or without a parent), and after a throw the tree is to be discarded. There is no option here: `link-guard` and `remote-resources` remove an over-limit element before it waits, only a caller of `leaveTree` and a
+ *  frame skeleton below a removed element meet it.
+ *
+ *  ── Vendoring ───────────────────────────────────────────────────────────────────────────
+ *  Imports `../pure/safe-markdown` (since Welle 40: the attribute tables and the shared limit); a flat vendor folder rewrites the path. */
+import { DEFAULT_MAX_ATTRIBUTES, LOADING_ATTRS, SRCSET_ATTRS } from "./safe-markdown";
+
 export type DeferRemoval = (remove: () => void) => void;
 
 /** How long a frame that leaves the live document waits before the default removal, in milliseconds. See the module header
@@ -69,9 +84,124 @@ const FRAME_OWNER_SELECTOR = "iframe,frame,object,embed";
 const KEPT_ATTR = "hidden";
 
 const leaving = new WeakSet<Element>();
+/** Elements whose acting names filled {@link MAX_NAMED_REMOVALS} once (see {@link disarmByName}). */
+const filledTheBound = new WeakSet<Element>();
+/** Handler names that a browser takes as an attribute although the element exposes no property for them. Measured in chrome-headless-shell
+ *  (Fix 3): every `on…` string of the binary set on 38 kinds of element, the registered listeners read with `DOMDebugger.getEventListeners`
+ *  (`onfocusin` and `onfocusout` were seen to fire, re-measurement op41); the second line adds the names of the specifications' event-attribute
+ *  lists that no element exposes and that build did not register. They go with the exposed handlers. */
+const UNEXPOSED_HANDLERS: ReadonlySet<string> = new Set([
+  "onbeforefilter", "onbeforeunload", "onfocusin", "onfocusout", "onlocation", "onpromptaction", "onpromptdismiss", "onstream", "ontouchcancel", "ontouchend", "ontouchmove", "ontouchstart", "onvalidationstatuschange",
+  "onactivate", "ondomactivate", "ondragexit", "oninterest", "onloseinterest", "onoverscroll", "onpagereveal", "onpageswap", "onshow", "onsvgload", "onzoom",
+]);
 
-/** Takes every attribute off `el`; with `keepHidden` the `hidden` attribute stays. Removes only what is there. */
-function strip(el: Element, keepHidden: boolean): void {
+const XLINK_NS = "http://www.w3.org/1999/xlink";
+
+/** Attributes of `link-guard` that name an element of the HOST page by id (second review, N-A / N-B): `form` hands a button of the
+ *  answer a form of the page, `commandfor` / `command` and `popovertarget` / `popovertargetaction` open or close a dialog or popover,
+ *  `interestfor` opens a popover of the page on hover alone (review op40-4, Chromium 159; Welle 41). */
+export const PAGE_REFERENCES: ReadonlySet<string> = new Set(["form", "commandfor", "command", "popovertarget", "popovertargetaction", "interestfor"]);
+
+/** Attributes whose value is read as CSS: `style` and the presentation attributes that take a `url(…)`. One table for the pass of
+ *  `remote-resources` (what it judges as CSS) and for {@link actsByName} (what an element over the limit loses). */
+export const CSS_VALUED_ATTRS: ReadonlySet<string> = new Set([
+  "style", "fill", "stroke", "filter", "mask", "mask-image", "clip-path", "clip", "marker", "marker-start", "marker-mid",
+  "marker-end", "cursor", "shape-outside", "list-style-image", "border-image-source", "background-image",
+]);
+
+/** What makes a SMIL element (`set`, `animate`) write another attribute: without the name of its target and without values it does
+ *  nothing, so a skeleton cannot set an `href` after the pass (review op40-4, case 1(a)). */
+const SMIL_WRITERS: ReadonlySet<string> = new Set(["attributename", "to", "from", "values", "by"]);
+
+/** The other names that act on an element that cannot leave: `ping` and `attributionsrc` send a request on a click or a load, `formaction`
+ *  and `action` redirect a form, `for` toggles a control of the page, `usemap` follows an `<area>` of the page, `name` makes the element a
+ *  property of `document` / `window` (DOM clobbering), `target` of a `<base>` steers every link of the page into a frame (`href`, the other
+ *  thing a `<base>` does, is in {@link loadsOrFires}). */
+const OTHER_ACTING: ReadonlySet<string> = new Set(["ping", "attributionsrc", "formaction", "action", "for", "usemap", "name", "target"]);
+
+/** What makes an element load, navigate or fire, by lower-case local name: the strip predicate of `remote-resources`, kept here so that
+ *  the by-name way below uses the same one. `on…` is any handler-shaped name. */
+export function loadsOrFires(local: string): boolean {
+  return LOADING_ATTRS.has(local) || SRCSET_ATTRS.has(local) || local === "href" || local === "srcdoc" || local.startsWith("on") || local === "content" || local === "http-equiv";
+}
+
+/** {@link loadsOrFires} plus everything else that acts by itself on an element: {@link PAGE_REFERENCES}, {@link CSS_VALUED_ATTRS}, the SMIL
+ *  writers and the other names above. Used where the whole attribute list cannot be taken off. What it leaves is data: every name of the
+ *  HTML, SVG, SMIL and MathML specifications is either taken by it or listed with a reason in `tests/fixtures/spec-attribute-names.json`. */
+export function actsByName(local: string): boolean {
+  return loadsOrFires(local) || PAGE_REFERENCES.has(local) || CSS_VALUED_ATTRS.has(local) || SMIL_WRITERS.has(local) || OTHER_ACTING.has(local);
+}
+
+/** The most attributes {@link disarmByName} takes off one element; each removal is a linear search, so the number bounds the time.
+ *  The acting names without the `on` prefix, the handlers a browser exposes and the ones it takes without exposing them are finite (about 55,
+ *  about 150 and 24). Other `on…` names are not: an HTML parser can write more of them than the bound, and the element then has to leave. */
+export const MAX_NAMED_REMOVALS = 512;
+
+/** `true` when `el` carries more than `max` attributes. Asks `length` only: reading them is quadratic in Chromium. */
+export function tooManyAttributes(el: Element, max: number = DEFAULT_MAX_ATTRIBUTES): boolean {
+  return el.attributes.length > max;
+}
+
+/** Takes off up to {@link MAX_NAMED_REMOVALS} acting names, see {@link disarmByName} for what acts and in which order. `false`: acting names
+ *  are left; `el` then has no `style`, carries `hidden` and is remembered. Nothing else is touched and nothing is thrown, so whoever gets `false`
+ *  has to see to it that `el` leaves: that is why this function stays inside the module. With `waiting`, an element that is remembered and
+ *  has a parent loses only the names of the first two groups in the spelling a browser acts on. */
+function takeActing(el: Element, acts: (local: string) => boolean, waiting: boolean): boolean {
+  if (el.hasAttributeNS(XLINK_NS, "href")) el.removeAttributeNS(XLINK_NS, "href");
+  const again = waiting && el.parentNode !== null && filledTheBound.has(el);
+  const plain: string[] = [], handlers: string[] = [], others: string[] = [];
+  for (const name of el.getAttributeNames()) {
+    const lower = name.toLowerCase();
+    const local = lower === "xlink:href" ? "href" : lower;
+    if (acts(local)) (!local.startsWith("on") ? plain : local in el || UNEXPOSED_HANDLERS.has(local) ? handlers : others).push(name);
+  }
+  // the spelling a browser acts on first: an XML parser or the DOM API can put more case variants of a name on an element than the bound
+  const real = (name: string): boolean => name === name.toLowerCase() || name === "attributeName";
+  const first = plain.filter(real).concat(handlers.filter(real));
+  const later = plain.filter((n) => !real(n)).concat(handlers.filter((n) => !real(n)), others);
+  const due = again ? first : first.concat(later);
+  for (const name of due.slice(0, MAX_NAMED_REMOVALS)) {
+    el.removeAttributeNS(null, name);   // by exact name: `removeAttribute` lower-cases it on an HTML element
+    el.removeAttribute(name);           // and by qualified name, for a prefixed one
+  }
+  if (due.length <= MAX_NAMED_REMOVALS && !(again && later.length > 0)) return true;
+  filledTheBound.add(el);
+  if (el.hasAttribute("style")) el.removeAttribute("style");          // both only where something changes: an observer must come to rest
+  if (!el.hasAttribute(KEPT_ATTR)) el.setAttribute(KEPT_ATTR, "");
+  return false;
+}
+
+/** The end for an element that keeps acting names and is not going to be taken out: emptied, and the call throws. */
+function giveUp(el: Element): never {
+  el.replaceChildren();
+  throw new Error(`leave-tree: more than ${String(MAX_NAMED_REMOVALS)} acting attributes on one <${el.localName}>, it cannot be made safe in bounded time`);
+}
+
+/** {@link takeActing} for an element that is on its way out: `false` for one that has a parent (the caller takes it out), a throw for a root
+ *  without a parent, which nothing can take out. */
+function disarmLeaving(el: Element, acts: (local: string) => boolean, waiting: boolean): boolean {
+  if (takeActing(el, acts, waiting)) return true;
+  if (el.parentNode === null) giveUp(el);
+  return false;
+}
+
+/** For an element over the limit: takes off every attribute whose NAME `acts` accepts, without reading a value or an `Attr` node
+ *  (`getAttributeNames` is linear). Every `on…` name acts, also one the element does not expose as a property: Chromium fires `onfocusin` and
+ *  `onfocusout` without one (re-measurement op41). XLink `href` is taken by its namespace, whatever its prefix. Everything else STAYS on the
+ *  element, as data. The names without the `on` prefix go first, then the handlers the element exposes together with the ones a browser takes
+ *  without exposing them, then every other `on…` name; within the first two groups the lower-case spelling (and SMIL's `attributeName`) goes
+ *  before other spellings, so no number of case variants keeps a name that acts. Throws when more than {@link MAX_NAMED_REMOVALS} names act (more than that many `on…`
+ *  names, or a tree built through the DOM API or an XML parser): the element cannot be made bare in bounded time. Before the throw it is hidden
+ *  (`style` goes, an inline `display` would win over `hidden`) and emptied, but names that act may still stand on it: **after a throw the tree is
+ *  to be discarded.** A pass that drops an element and has to go on uses {@link defuseAndDrop}, which takes such an element out instead. */
+export function disarmByName(el: Element, acts: (local: string) => boolean = actsByName): void {
+  if (!takeActing(el, acts, false)) giveUp(el);
+}
+
+/** Takes every attribute off `el`; with `keepHidden` the `hidden` attribute stays. Removes only what is there. An element over
+ *  `max` attributes is not read: {@link disarmByName} takes off what acts (`acts`), the rest stays, and it throws as that one does. */
+export function stripAttributes(el: Element, keepHidden: boolean, max: number = DEFAULT_MAX_ATTRIBUTES, acts: (local: string) => boolean = actsByName): void {
+  if (tooManyAttributes(el, max)) { disarmByName(el, acts); return; }
   for (const a of Array.from(el.attributes)) {
     if (keepHidden && a.name.toLowerCase() === KEPT_ATTR) continue;
     el.removeAttributeNode(a);
@@ -81,10 +211,23 @@ function strip(el: Element, keepHidden: boolean): void {
 /** Cuts `el` down to its skeleton: `el` keeps `hidden` and nothing else; below it only the frame owners and the elements
  *  on the way to them stay, without attributes; every other node (element, text, comment) is removed now. Writes only
  *  where something has to change. Linear in the subtree: one `querySelectorAll`, each ancestor chain walked until it
- *  meets one that is known, each node looked at once (no recursion, a DOM built through the API has no depth limit). */
+ *  meets one that is known, each node looked at once (no recursion, a DOM built through the API has no depth limit).
+ *  An element over the limit loses what acts by name; with more acting names than the bound it still waits, hidden, and keeps the names
+ *  the bound did not reach (`on…` names the browser takes for no event, other spellings). A throw (such an element that the host has taken out of its parent) leaves `el` hidden and empty. */
 function bare(el: Element): void {
-  strip(el, true);
-  if (!el.hasAttribute(KEPT_ATTR)) el.setAttribute(KEPT_ATTR, "");
+  const over = tooManyAttributes(el);   // asked before `hidden` is added, which would push an element at the limit over it
+  if (!el.hasAttribute(KEPT_ATTR)) el.setAttribute(KEPT_ATTR, "");   // before the strip, which takes time and may throw
+  try {
+    if (over) disarmLeaving(el, actsByName, true);
+    else stripAttributes(el, true, Infinity);
+    cutBelow(el);
+  } catch (e) {
+    el.replaceChildren();   // a half cut skeleton may still hold a `<style>` that applies to the page
+    throw e;
+  }
+}
+
+function cutBelow(el: Element): void {
   const keep = new Set<Element>([el]);
   for (const owner of Array.from(el.querySelectorAll(FRAME_OWNER_SELECTOR))) {
     for (let n: Element | null = owner; n !== null && !keep.has(n); n = n.parentElement) keep.add(n);
@@ -93,7 +236,8 @@ function bare(el: Element): void {
   for (let cur = stack.pop(); cur; cur = stack.pop()) {
     for (const child of Array.from(cur.childNodes)) {
       if (child.nodeType === 1 && keep.has(child as Element)) {
-        strip(child as Element, false);
+        if (tooManyAttributes(child as Element)) disarmLeaving(child as Element, actsByName, true);
+        else stripAttributes(child as Element, false, Infinity);
         stack.push(child as Element);
       } else cur.removeChild(child);
     }
@@ -135,4 +279,41 @@ export function leaveTree(el: Element, defer?: DeferRemoval): "removed" | "defer
   if (defer) defer(remove);
   else view.setTimeout(remove, FRAME_REMOVAL_DELAY_MS);
   return "deferred";
+}
+
+export interface DefuseAndDropOptions {
+  /** Takes off an element UNDER the limit what has to be gone before it leaves. */
+  strip: (node: Element) => void;
+  /** An element with more attributes than this is not read; what acts goes by name ({@link actsByName}). */
+  maxAttributes: number;
+  deferRemoval?: DeferRemoval | undefined;
+  /** Takes the place of `el` instead of a plain removal (the text for a lost image), at once. A root without a parent has no place. */
+  replacement?: Node | undefined;
+}
+
+/** The drop of a guard pass (`link-guard`, `remote-resources`): takes what loads or fires off `el` and its whole subtree and then takes
+ *  `el` out of its parent ({@link leaveTree}, so a frame in the live document waits). **When this returns, `el` is defused and gone, or
+ *  waits as a bare hidden skeleton, or is a root without a parent that is bare and empty.** An element with a parent that has more acting
+ *  names than {@link MAX_NAMED_REMOVALS} leaves like any other (hidden; empty when it goes at once; a waiting one may keep `on…` names that are
+ *  neither a property of it nor taken by a browser without one), so the pass can go on. Only a root without a parent in that state throws, hidden and emptied; **after a throw the tree
+ *  is to be discarded.** */
+export function defuseAndDrop(el: Element, opts: DefuseAndDropOptions): void {
+  const defuse = (node: Element): boolean => {
+    if (tooManyAttributes(node, opts.maxAttributes)) return disarmLeaving(node, actsByName, false);
+    opts.strip(node);
+    return true;
+  };
+  // the subtree first: when `el` is a root that cannot be made bare, the throw finds what is below defused
+  for (const d of Array.from(el.querySelectorAll("*"))) defuse(d);
+  const isBare = defuse(el);
+  const parent = el.parentNode;
+  if (parent !== null && opts.replacement !== undefined) {
+    parent.replaceChild(opts.replacement, el);
+    if (!isBare) el.replaceChildren();
+    return;
+  }
+  const left = leaveTree(el, opts.deferRemoval);
+  if (left === "rootless") stripAttributes(el, false, opts.maxAttributes);
+  // a root `<style>` keeps its rules otherwise; an element that kept names leaves empty (a waiting one was cut by `leaveTree`)
+  if (left === "rootless" || (left === "removed" && !isBare)) el.replaceChildren();
 }

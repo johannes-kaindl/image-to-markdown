@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.125.0, src/apps/image-to-markdown/index.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.126.0, src/apps/image-to-markdown/index.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Image to Markdown als App im Kit (Welle 42): Bilder und PDFs einer Notiz per lokalem Vision-LLM nach Markdown transkribieren oder beschreiben, Seitenleiste, Einstellungs-Tab, Befehle, Obsidian-CLI und die
  *  Anbieter-API v1 (`extractText`, `describeImage`, Kit-Verträge `ocr-provider` und `describe-provider`). Das Plugin trägt nur noch Manifest, `main.ts` (`extends Plugin`, ruft `mountImageToMarkdown` und reicht pdf.js samt Worker ein),
  *  `styles.css` (Kopie von `IMAGE_TO_MARKDOWN_CSS` aus `./css`, nicht aus diesem Index) und Doku; vendort wird `src/apps/image-to-markdown/` über `tools/kit-sync` nach `src/vendor/kit-app/image-to-markdown/`. Kein Export über das Haupt-Barrel.
