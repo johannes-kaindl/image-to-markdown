@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.116.0, src/obsidian/status-indicator.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.125.0, src/obsidian/status-indicator.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { setIcon } from "obsidian";
 
 /** §8-Baustein Status-Indikator (UI-STANDARD, `.claude/rules/ui-bausteine.md`): Form (Symbol) UND Farbe UND Klasse UND `aria-label` — nie Farbe allein.
@@ -21,6 +21,8 @@ export interface StatusParts {
   labelEl: HTMLElement;
   /** Symbol für `idle` (aus `StatusOptions`). */
   idleIcon: string | null;
+  /** Zuletzt gesetztes Symbol (`null`: keines; fehlt: noch nie gezeichnet). `paintStatus` setzt das Symbol nur neu, wenn es wechselt: ein erneutes `setIcon` startete den Dreher bei jedem Fortschrittsschritt von vorn. */
+  shownIcon?: string | null;
 }
 
 const PHASE_ICON: Record<Exclude<StatusPhase, "idle">, string> = {
@@ -42,12 +44,12 @@ export function buildStatus(parent: HTMLElement, cls?: string, opts: StatusOptio
 /** Setzt Zustandsklasse, Symbol, Text und `aria-label` (derselbe Text). Idempotent; jeder Aufruf räumt die Klasse der vorigen Phase weg. */
 export function paintStatus(parts: StatusParts, phase: StatusPhase, text: string): void {
   parts.statusEl.removeClass(...PHASE_CLASSES);
-  parts.iconEl.empty();
-  if (phase === "idle") {
-    if (parts.idleIcon !== null) setIcon(parts.iconEl, parts.idleIcon);
-  } else {
-    parts.statusEl.addClass(`is-${phase}`);
-    setIcon(parts.iconEl, PHASE_ICON[phase]);
+  if (phase !== "idle") parts.statusEl.addClass(`is-${phase}`);
+  const icon = phase === "idle" ? parts.idleIcon : PHASE_ICON[phase];
+  if (parts.shownIcon !== icon) {
+    parts.iconEl.empty();
+    if (icon !== null) setIcon(parts.iconEl, icon);
+    parts.shownIcon = icon;
   }
   parts.labelEl.setText(text);
   parts.statusEl.setAttribute("aria-label", text);

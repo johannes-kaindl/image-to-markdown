@@ -1,4 +1,4 @@
-// vendored from code-kit@0.97.0, src/ts/pure/sse.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.103.0, src/ts/pure/sse.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { isRecord } from "./is-record";
 
 /** Ein `tool_calls`-Delta aus einem SSE-Chunk; `id`/`name` stehen nur im ersten Chunk eines Aufrufs. */

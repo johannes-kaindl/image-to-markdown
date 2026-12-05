@@ -87,7 +87,7 @@ import {
 import { createBilanz, parseArgs, runDriver } from "../../tools/obsidian-cdp/bilanz.js";
 import { requireEigenerBuild } from "../../tools/obsidian-cdp/vault.js";
 import { MODES, familyFromName } from "../src/vendor/kit/sampling-profiles";
-import { MODE } from "../src/request_params";
+import { MODE } from "../src/vendor/kit-app/image-to-markdown/core/request-params";
 
 const PLUGIN_ID = "image-to-markdown";
 const VIEW_TYPE = "image-to-markdown-view";

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.116.0, src/obsidian/resolve-link.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.125.0, src/obsidian/resolve-link.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Resolves a link text or an embed's `src` to a vault file the way Obsidian resolves a wikilink: relative to the note that holds the
  *  link, vault-absolute, or by the shortest path (`metadataCache.getFirstLinkpathDest`). A plugin-own lookup would differ from the
  *  rest of the vault and surprise the user (3d-codeblocks `src/obsidian/file-source.ts`, header). The split of the text is
@@ -11,7 +11,18 @@
  *    so the caller can still name it. Without `extensions` any file counts. "No Markdown" is `extensions: ["md"]`.
  *  - No file found: a folder at a candidate's vault path is `reason: "folder"` (`getFirstLinkpathDest` never returns one), else
  *    `"not-found"`. The folder check reads vault-absolute paths only; a relative folder link is `"not-found"`.
- *  - `"empty"` for a text without a link, `"external"` for a URL (the parsed target says which one).
+ *  - `"empty"` for a text without a link, `"external"` for a URL (the parsed target says which one), with one exception: the resource
+ *    URL of a vault file.
+ *  - A resource URL (`app:`, `capacitor:`, what a rendered picture carries in `src`) resolves to the file whose own
+ *    `vault.getResourcePath` it is, query and fragment aside; a fragment becomes the `subpath`, `target` stays the parsed URL
+ *    (`kind: "external"`). The file name in the URL only narrows the search (`getFirstLinkpathDest`, then the files of that name),
+ *    the resource URL decides, so equal names in different folders stay apart. A URL no file claims stays `"external"`: unlike
+ *    epub-exporter `src/obsidian/deps.ts:28` (best copy, `fileBehindResourceUrl`) this never falls back to the name, which would put
+ *    another picture in place of a file outside the vault.
+ *    Measured in Obsidian 1.15.1, desktop and mobile emulation (pilot `pilot/ressourcen-url.ts`):
+ *    `app://<id>/<absolute path, percent-encoded per segment>?<mtime>` (`#`, `?` and `%` in a name are encoded, `&=+;,@()'` are
+ *    not), and the `src` in the DOM equals `getResourcePath`. Not measured: a real iPhone or Android device. A resource URL under
+ *    another scheme than `app:` or `capacitor:` stays `"external"`.
  *  - Both hits and findings carry `target`, the parsed link, so a caller reads the alias, the size and the subpath from the same
  *    call. The subpath is not checked against the headings of the file (hypertext-exporter does that with its own finding).
  *
@@ -51,19 +62,51 @@ function sourceFile(app: App, sourcePath: string): TFile | null {
   return file instanceof TFile ? file : null;
 }
 
-function judge(file: TFile, target: LinkTarget, options: ResolveLinkOptions): LinkResolution {
+const RESOURCE_SCHEME = /^(?:app|capacitor):\/\//i;
+
+/** A resource URL without query and fragment; both characters are percent-encoded where a file name holds them. */
+function bareUrl(url: string): string {
+  const cut = url.search(/[?#]/);
+  return cut < 0 ? url : url.slice(0, cut);
+}
+
+function decodeSafely(text: string): string {
+  try { return decodeURIComponent(text); } catch { return text; }
+}
+
+/** The vault file whose own resource URL `url` is, or `null`; see the module comment. */
+function fileOfResourceUrl(app: App, url: string, sourcePath: string): TFile | null {
+  if (!RESOURCE_SCHEME.test(url)) return null;
+  const wanted = bareUrl(url);
+  const name = decodeSafely(wanted.slice(wanted.lastIndexOf("/") + 1));
+  if (name === "") return null;
+  const claims = (file: TFile): boolean => bareUrl(app.vault.getResourcePath(file)) === wanted;
+  const named = app.metadataCache.getFirstLinkpathDest(name, sourcePath);
+  if (named instanceof TFile && claims(named)) return named;
+  return app.vault.getFiles().find((file) => file.name === name && claims(file)) ?? null;
+}
+
+function fragmentOf(url: string): string {
+  const hash = url.indexOf("#");
+  return hash < 0 ? "" : decodeSafely(url.slice(hash));
+}
+
+function judge(file: TFile, target: LinkTarget, options: ResolveLinkOptions, subpath: string = target.subpath): LinkResolution {
   const wanted = options.extensions;
   if (wanted !== undefined && !wanted.includes(file.extension.toLowerCase())) {
     return { ok: false, reason: "extension", target, file };
   }
-  return { ok: true, file, subpath: target.subpath, target };
+  return { ok: true, file, subpath, target };
 }
 
 /** Resolves `text` (wikilink, Markdown link or bare `src`) from the note at `sourcePath`; see the module comment. */
 export function resolveLinkTarget(app: App, text: string, sourcePath: string, options: ResolveLinkOptions = {}): LinkResolution {
   const target = parseLinkTarget(text);
   if (target === null) return { ok: false, reason: "empty", target: null };
-  if (target.kind === "external") return { ok: false, reason: "external", target };
+  if (target.kind === "external") {
+    const file = fileOfResourceUrl(app, target.path, sourcePath);
+    return file !== null ? judge(file, target, options, fragmentOf(target.path)) : { ok: false, reason: "external", target };
+  }
 
   if (options.exactPath === true) {
     const whole = exactFile(app, text.trim());
