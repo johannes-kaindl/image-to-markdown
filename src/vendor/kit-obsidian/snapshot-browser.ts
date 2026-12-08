@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/obsidian/snapshot-browser.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.137.0, src/obsidian/snapshot-browser.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // „Stände dieser Datei“ (Welle 42, K-A, Design Runde A, F2 und F3): jedes schreibende Plugin zeigt die Stände, die es selbst gesichert hat, und holt sie ohne Dateimanager zurück.
 //
 // - **Liste:** die Stände je Datei (`listFileSnapshots`) als `version-list` im Modus `action` mit den Gruppen Heute / Tage / Wochen / Monate, darunter die Läufe aus `listRuns`, die den Pfad berühren (`runTouches`).

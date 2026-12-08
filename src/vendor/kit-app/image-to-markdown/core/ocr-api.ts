@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/image-to-markdown/core/ocr-api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.137.0, src/apps/image-to-markdown/core/ocr-api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { OCR_PROVIDER_API_VERSION, type OcrOptions, type OcrProviderApi, type OcrProviderError, type OcrProviderErrorCode } from "../../../kit/ocr-provider";
 import type { ShortcutResult } from "../../../kit-obsidian/shortcuts-bridge";
 import { isAbortError, raceAbort } from "../../../kit/race-abort";

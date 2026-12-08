@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/image-to-markdown/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.137.0, src/apps/image-to-markdown/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Image to Markdown — UI-Texte (EN kanonisch, DE Übersetzung; Kit-Konvention `…_STRINGS_EN/DE`). Aus image-to-markdown@0.38.0 `src/i18n.ts` gehoben (Welle 42).
 // EN und DE müssen dieselben Schlüssel tragen (Test `tests/apps/image-to-markdown/i18n.test.ts`). Die Sprache setzt `mountImageToMarkdown` mit `initPluginLanguage`, die Module lesen `t()` aus code-kit `i18n`.
 

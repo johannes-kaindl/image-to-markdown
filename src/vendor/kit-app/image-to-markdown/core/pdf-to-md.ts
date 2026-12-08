@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/image-to-markdown/core/pdf-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.137.0, src/apps/image-to-markdown/core/pdf-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { ImgToMdIO, replaceEmbed, transcriptNotePath, basenameNoExt, rewriteTranscript, overwriteTranscript, updateSource, type WriteResult } from "./img-to-md";
 import { t } from "../../../kit/i18n";
 import { DEFAULT_FM_MAP, type FrontmatterMap } from "./frontmatter-map";

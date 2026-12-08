@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/image-to-markdown/obsidian/view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.137.0, src/apps/image-to-markdown/obsidian/view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Die Seitenleiste im Auftrags-Fenster des Kits (`buildPromptPanel`). Der Rahmen trägt Ziel, Modellzeile, Auftragsfeld, „Abbrechen“ und „Alle abbrechen“, Gedankenblock, Kopieren, Runden, Übernehmen,
 // Verwerfen, „Stände“ und Schließen; hier steht nur das Eigene: Verbindungsstatus, Preset, Modus, Bild-Auswahl, gescheiterte Karten, Vorschau je Karte und Kategorie/Tags. Ablauf und Sitzung: `./desk`.
 import { Component, ItemView, setIcon, type WorkspaceLeaf } from "obsidian";
@@ -329,7 +329,7 @@ export class ImgToMdView extends ItemView {
     owner.load();
     this.md = owner;
     // Modell-Text: erst neutralisieren (keine Bilder, keine Codeblock-Prozessoren), dann mit DOM-Wächter rendern; scheitert der Renderer, bleibt der Rohtext.
-    void renderMarkdownGuarded(this.app, neutralizeModelMarkdown(round.text), text, "", owner).catch(() => { text.empty(); text.setText(round.text); });
+    void renderMarkdownGuarded(this.app, neutralizeModelMarkdown(round.text), text, "", owner).catch(() => { text.empty(); text.addClass("is-raw"); text.setText(round.text); });
     if (card && cardStatus(s, card) === "written" && card.writtenPath) {
       const path = card.writtenPath;
       const w = el.createEl("button", { cls: "img2md-written", text: t("view.created", path), attr: { type: "button" } });

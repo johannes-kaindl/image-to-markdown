@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/obsidian/panel-accept-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.137.0, src/obsidian/panel-accept-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { INSERT_STRINGS_DE, INSERT_STRINGS_EN } from "./insert-at-cursor";
 import type { AcceptStrings } from "./panel-accept";
 

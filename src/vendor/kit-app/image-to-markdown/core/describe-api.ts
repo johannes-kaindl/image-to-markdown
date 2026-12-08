@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/image-to-markdown/core/describe-api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.137.0, src/apps/image-to-markdown/core/describe-api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { Lang } from "../../../kit/i18n";
 import { buildDescribePrompt, parseDescription } from "./describe";
 import type {

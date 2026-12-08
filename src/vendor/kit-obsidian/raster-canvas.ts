@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/obsidian/raster-canvas.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.137.0, src/obsidian/raster-canvas.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Gemeinsamer Canvas-Kern zum Rastern (Welle 40, kw40f, DrawPad Etappe 2): eine Zeichenfläche öffnen, ihre Größe begrenzen, sie zu Bytes kodieren, Fehler als Wert.
  * Darauf sitzt `rasterize-svg`; die Eigenbauten der Träger (siehe unten) tun jeder ein Stück davon.

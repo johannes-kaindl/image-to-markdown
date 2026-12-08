@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/image-to-markdown/core/session.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.137.0, src/apps/image-to-markdown/core/session.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Die Sitzung des Auftrags-Fensters: eine Sitzung, mehrere Karten (Bild oder PDF-Seite), jedes Ergebnis eine Runde. Entscheidung E5 (Chat-Kanon): Karten laufen nacheinander, je Karte ein Lauf.
 // Rein: kein Obsidian, kein DOM, kein I/O. Eine Karte hat keinen eigenen Statuswert; er folgt aus ihren Runden und dem, was zuletzt geschrieben wurde.
 import { activeRound, EMPTY_ROUNDS, pushRound } from "../../../kit/rounds";

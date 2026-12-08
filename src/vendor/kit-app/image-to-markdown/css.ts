@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/image-to-markdown/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.137.0, src/apps/image-to-markdown/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Image to Markdown — das CSS des Plugins (Welle 42): die eigenen Regeln zwischen den Kit-Konstanten der Bausteine, die Seitenleiste und Einstellungs-Tab zeichnen. Das Kit injiziert kein CSS: das Plugin kopiert
 // `IMAGE_TO_MARKDOWN_CSS` mit Kopf in seine `styles.css`; der Verdrahtungstest des Plugins vergleicht beide. Die Reihenfolge entspricht der bisherigen `styles.css` (Kaskade). Nur Theme-Variablen (UI-STANDARD §3).
 import { CHANGE_REVIEW_CSS } from "../../kit-obsidian/change-review";
@@ -51,7 +51,9 @@ const OWN_0 = `/* Image to Markdown — Sidebar-Styles */
 .img2md-empty { color: var(--text-muted); font-size: 12px; padding: 4px 0; }
 .img2md-card { border: 1px solid var(--background-modifier-border); border-radius: 6px; padding: 6px 8px; }
 .img2md-card-head { font-size: 11px; color: var(--text-muted); margin-bottom: 4px; }
-.img2md-text { white-space: pre-wrap; font-size: 13px; }
+.img2md-text { font-size: 13px; }
+/* pre-wrap nur für den Rohtext-Rückfall: im gerenderten Markdown würden die Zeilenumbrüche zwischen den Blöcken zu Leerzeilen. */
+.img2md-text.is-raw { white-space: pre-wrap; }
 .img2md-error { color: var(--text-error); font-size: 12px; display: flex; align-items: center; gap: 4px; }
 .img2md-error-msg { flex: 1 1 auto; min-width: 0; }
 .img2md-retry.clickable-icon { color: var(--text-error); padding: 2px 4px; height: auto; width: auto; flex: 0 0 auto; }

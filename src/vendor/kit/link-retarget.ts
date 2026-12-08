@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/pure/link-retarget.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.137.0, src/pure/link-retarget.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: obsidian-kit selbst (Welle 42, vault-crews). Träger: `obsidian/run-snapshot` (Zurückholen eines Zugs) und `apps/vault-crews/core/orchestrator` (Stand eines Laufs nach `note.move`).
 //
 // ## Wofür

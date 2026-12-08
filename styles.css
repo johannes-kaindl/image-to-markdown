@@ -1,4 +1,4 @@
-/* Image to Markdown — styles. Kopie der Kit-Konstante IMAGE_TO_MARKDOWN_CSS (obsidian-kit 0.136.0, src/apps/image-to-markdown/css.ts); nicht hier ändern, sondern im Kit, dann `npm run styles`. */
+/* Image to Markdown — styles. Kopie der Kit-Konstante IMAGE_TO_MARKDOWN_CSS (obsidian-kit 0.137.0, src/apps/image-to-markdown/css.ts); nicht hier ändern, sondern im Kit, dann `npm run styles`. */
 
 /* Host-Abstand im Hauptbereich auf dem Handy (0.76.0, Befund der Realprobe am iPhone: 215 px leere Fläche zwischen Senden und Tastatur). Die schwebende Navigationsleiste liegt über dem unteren Rand und braucht Platz
    (--navbar-height plus die echte Safe-Area); bei offener Tastatur verkleinert Obsidian den App-Container selbst und die Leiste ist weg, dann braucht der Host nichts. Zwei Fallen: Obsidian setzt bei offener Tastatur
@@ -306,7 +306,9 @@
 .img2md-empty { color: var(--text-muted); font-size: 12px; padding: 4px 0; }
 .img2md-card { border: 1px solid var(--background-modifier-border); border-radius: 6px; padding: 6px 8px; }
 .img2md-card-head { font-size: 11px; color: var(--text-muted); margin-bottom: 4px; }
-.img2md-text { white-space: pre-wrap; font-size: 13px; }
+.img2md-text { font-size: 13px; }
+/* pre-wrap nur für den Rohtext-Rückfall: im gerenderten Markdown würden die Zeilenumbrüche zwischen den Blöcken zu Leerzeilen. */
+.img2md-text.is-raw { white-space: pre-wrap; }
 .img2md-error { color: var(--text-error); font-size: 12px; display: flex; align-items: center; gap: 4px; }
 .img2md-error-msg { flex: 1 1 auto; min-width: 0; }
 .img2md-retry.clickable-icon { color: var(--text-error); padding: 2px 4px; height: auto; width: auto; flex: 0 0 auto; }
