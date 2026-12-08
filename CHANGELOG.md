@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+## [0.40.0] — 2026-12-08
+
 ### Changed
 - The sidebar now uses the task window shared by this family of plugins: the images and pages of a note are cards that run one after another, with **Stop** and **Stop all**, a common thinking block, a copy button, and the write actions as buttons below the result.
 - The settings page is laid out in areas with subpages. The time limit for the Apple Shortcut is entered in seconds (stored as before), and the frontmatter fields and categories are one row each. Nothing to migrate.
