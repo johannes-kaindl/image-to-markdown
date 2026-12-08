@@ -13,7 +13,7 @@ const result = await esbuild.build({
 
 const code = result.outputFiles[0].text;
 writeFileSync(
-  "src/pdf-worker-src.generated.ts",
+  "src/pdf-worker-src.generated.js",
   "// AUTO-GENERATED – nicht editieren. Quelle: pdfjs-dist legacy worker.\n" +
     "export const PDF_WORKER_SRC = " + JSON.stringify(code) + ";\n",
 );

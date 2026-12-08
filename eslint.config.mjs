@@ -16,8 +16,6 @@ export default [
   {
     ignores: [
       "main.js",
-      // Typdeklaration des erzeugten Worker-Moduls: liegt die .ts-Datei vor, ist die .d.ts nicht im Projekt; die Store-Prüfung im frischen Klon liest sie trotzdem.
-      "src/pdf-worker-src.generated.d.ts",
       "node_modules/**",
       "coverage/**",
       "tests/**",

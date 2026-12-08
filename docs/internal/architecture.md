@@ -4,7 +4,7 @@ Modul-Layout und Datenfluss. Der Kern (`AGENTS.md`) nennt nur die Trennlinie; hi
 
 ## Wo der Code liegt (seit Welle 42)
 
-Der ganze Code ist die App `image-to-markdown` im obsidian-kit (`src/apps/image-to-markdown/`, Fachtests `tests/apps/image-to-markdown/`), hier vendort nach `src/vendor/kit-app/image-to-markdown/`. Eigen sind nur `src/main.ts` (montiert die App und reicht pdf.js samt Worker als `PdfEngine` ein), die erzeugte `src/pdf-worker-src.generated.ts`, `styles.css` (Kopie von `IMAGE_TO_MARKDOWN_CSS`, `npm run styles`), die Skripte und der Verdrahtungstest. Verhalten ändert man im Kit und vendort neu.
+Der ganze Code ist die App `image-to-markdown` im obsidian-kit (`src/apps/image-to-markdown/`, Fachtests `tests/apps/image-to-markdown/`), hier vendort nach `src/vendor/kit-app/image-to-markdown/`. Eigen sind nur `src/main.ts` (montiert die App und reicht pdf.js samt Worker als `PdfEngine` ein), die erzeugte `src/pdf-worker-src.generated.js`, `styles.css` (Kopie von `IMAGE_TO_MARKDOWN_CSS`, `npm run styles`), die Skripte und der Verdrahtungstest. Verhalten ändert man im Kit und vendort neu.
 
 ## Trennlinie: reiner Kern und Obsidian-Schicht
 
@@ -117,7 +117,7 @@ obsidian/app.ts             Ablauf der App (`ImageToMarkdownApp`; `index.ts::mou
                             `vision`, Modus `transform` (kein `levelPicker`: die Modellzeile zeigt die Stufe immer als Dropdown, Kit 0.73.0); `persist` bildet endpoints→visionEndpoints,
                             model→aktive Zeile synchron ab, `llm.setModel`) + `callLlm` (ein Aufruf mit `messages`, optional EIN Retry nach
                             `invalidate()`, nie nach Abbruch oder bereits gestreamtem Text) + `testVision` + `reconnect`.
-src/pdf-worker-src.generated.ts  Auto-generiert von scripts/build-pdf-worker.mjs — enthält den
+src/pdf-worker-src.generated.js  Auto-generiert (Typ: getrackte .d.ts daneben) von scripts/build-pdf-worker.mjs — enthält den
                             gebündelten pdf.js-Worker als eingebetteten String (Blob-URL-Quelle). Nicht
                             manuell editieren; wird bei `npm run build` neu erzeugt.
 ```
@@ -160,4 +160,4 @@ vendor/kit-obsidian/
 
 ## Build
 
-`scripts/build-pdf-worker.mjs` bündelt `pdfjs-dist/build/pdf.worker.mjs` via esbuild zu einem Single-File-Bundle, das als Template-Literal in `pdf-worker-src.generated.ts` eingebettet wird (separater esbuild-Lauf vor dem Haupt-Build, die Datei wird im Haupt-Build mitgebundelt). Zur Laufzeit erzeugt `pdf_render.ts` daraus eine Blob-URL — kein CDN, kein Netz, kein Import-Assertion-Trick. `pdfjs-dist` ist eine runtime-`dependency` (nicht `devDependency`): `src/pdf_render.ts` importiert `pdfjs-dist/legacy/build/pdf.mjs`, sodass Hauptmodul und Worker in `main.js` gebündelt werden — der Hauptgrund für das größere Bundle (~2,2 MB).
+`scripts/build-pdf-worker.mjs` bündelt `pdfjs-dist/build/pdf.worker.mjs` via esbuild zu einem Single-File-Bundle, das als Template-Literal in `pdf-worker-src.generated.js` eingebettet wird (separater esbuild-Lauf vor dem Haupt-Build, die Datei wird im Haupt-Build mitgebundelt). Zur Laufzeit erzeugt `pdf_render.ts` daraus eine Blob-URL — kein CDN, kein Netz, kein Import-Assertion-Trick. `pdfjs-dist` ist eine runtime-`dependency` (nicht `devDependency`): `src/pdf_render.ts` importiert `pdfjs-dist/legacy/build/pdf.mjs`, sodass Hauptmodul und Worker in `main.js` gebündelt werden — der Hauptgrund für das größere Bundle (~2,2 MB).
