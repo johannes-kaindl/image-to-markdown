@@ -14,11 +14,11 @@ The manual is written in English. The plugin's interface, however, is bilingual 
 
 ### [How-to guides](how-to.md)
 
-*Task-oriented.* Short, goal-directed recipes for specific jobs once you know your way around — for example transcribing the images of the active note from the command palette ("Transcribe images in the active note" / "Bilder der aktiven Notiz transkribieren"), transcribing only the image under the cursor via the editor context menu, transcribing an embedded PDF page by page from the sidebar, pointing the endpoint at LM Studio (`:1234`) instead of the MLX default (`:8080`), or dealing with skipped HEIC/HEIF images from iOS.
+*Task-oriented.* Short, goal-directed recipes for specific jobs once you know your way around — for example transcribing the images of the active note from the command palette ("Transcribe images in the active note" / "Bilder der aktiven Notiz transkribieren"), transcribing only the image under the cursor via the editor context menu, transcribing an embedded PDF page by page from the sidebar, pointing the endpoint at LM Studio (`:1234`) or an MLX server (`:8080`), or dealing with skipped HEIC/HEIF images from iOS.
 
 ### [Reference](reference.md)
 
-*Information-oriented.* The dry, lookup-style facts: every setting and its default (under the "Vision (Image → Markdown)" heading), all commands and their ids, the ribbon and context-menu entries, the supported and skipped image formats, the `transcribed_by` frontmatter written into each transcript note, and how the bilingual UI follows Obsidian's language (English canonical, German translated).
+*Information-oriented.* The dry, lookup-style facts: every setting and its default (grouped by settings page), all commands and their ids, the ribbon and context-menu entries, the supported and skipped image formats, the `transcribed_by` frontmatter written into each transcript note, and how the bilingual UI follows Obsidian's language (English canonical, German translated).
 
 ### [Explanation](explanation.md)
 

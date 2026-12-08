@@ -105,6 +105,31 @@ for reihe in reihen:
 im.save(ziel + "/field-notes.png")
 print("  field-notes.png  1000x1300")
 
+# --- recipe-card.png: ein zweiter Text-Zettel ohne vorhandenes Transkript ------------
+# Gegenstand fuer die Aufnahmen "vor dem Lauf" und "fertiges Ergebnis": field-notes.png
+# traegt schon ein Transkript und ist deshalb in der Liste abgewaehlt.
+im = Image.new("RGB", (1000, 800), PAPIER)
+d = ImageDraw.Draw(im)
+d.text((70, 60), "Trail porridge", font=font(52, True), fill=TINTE)
+d.text((70, 138), "Serves two, one pot.", font=font(28), fill=BLASS)
+d.line((70, 196, 930, 196), fill=BLASS, width=2)
+y = 224
+for punkt in ["Warm the water before the oats go in", "Stir for four minutes over a low flame", "Add the fruit off the heat"]:
+    d.ellipse((74, y + 12, 86, y + 24), fill=TINTE)
+    d.text((106, y), punkt, font=font(30), fill=TINTE); y += 48
+y += 36
+for x, text in zip([70, 620], ["Ingredient", "Amount"]):
+    d.text((x, y), text, font=font(28, True), fill=TINTE)
+y += 44
+d.line((70, y, 930, y), fill=BLASS, width=2); y += 18
+for reihe in [["Rolled oats", "160 g"], ["Water", "500 ml"], ["Dried apricots", "60 g"], ["Salt", "1 pinch"]]:
+    for x, text in zip([70, 620], reihe):
+        d.text((x, y), text, font=font(28), fill=TINTE)
+    y += 46
+
+im.save(ziel + "/recipe-card.png")
+print("  recipe-card.png  1000x800")
+
 # --- water-cycle.png: ein Schema, kein Fliesstext -------------------------------
 # Gegenstand fuer den Beschreiben-Modus: hier ist "transkribiere den Text" die
 # falsche Antwort, und genau daran zeigt sich der Moduswechsel.

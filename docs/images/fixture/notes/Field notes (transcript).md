@@ -8,8 +8,7 @@ created: 2026-08-30
 
 # Ridge survey — 14 August
 
-Wind held from the north-west all morning. Cloud base sat just below the saddle,
-so the upper traverse stayed out of sight until noon.
+Wind held from the north-west all morning. Cloud base sat just below the saddle, so the upper traverse stayed out of sight until noon.
 
 - Snow line: 1 840 m, receding
 - Stream crossing at marker 7: passable, ankle deep

@@ -70,12 +70,12 @@ In the sidebar, an already-transcribed source is shown with its row marked **"�
 Reasoning ("thinking") models emit their chain of thought separately from the final answer. Image to Markdown surfaces that as a collapsible thinking block so you can see how the model arrived at a transcription.
 
 1. Configure a reasoning-capable vision model as the model of your endpoint row (see [Pick or pin a specific model](#pick-or-pin-a-specific-model)).
-2. Open the sidebar (ribbon **"Image → Markdown"**, view title **"Image transcription"**) and click **"Transkribieren"** (Transcribe).
-3. As each card streams, click the thinking block at the top of the card to expand or collapse the model's reasoning.
+2. Open the sidebar (ribbon **"Image → Markdown"**, view title **"Image transcription"**) and click **"Transcribe"** ("Transkribieren").
+3. While the answer streams, the block **"Thinking…"** shows the model's reasoning; a finished result keeps it as a collapsible **"Thoughts"** ("Gedanken") block above the transcription. The command **"Toggle thinking"** ("Denken umschalten") switches thinking off and on without the mouse.
 
 The thinking content comes from the stream's `reasoning_content` plus any inline `<think>` tags in the output. It is shown for your insight only: reasoning is ephemeral and never enters the model's conversation history, and it is not part of the written transcript.
 
-![A sidebar card with its thinking block expanded, showing the model’s reasoning above the transcription](../images/thinking-block.png)
+![A finished result with its “Thoughts” block expanded, showing the model’s reasoning above the transcription](../images/thinking-block.png)
 
 ---
 
@@ -83,7 +83,7 @@ The thinking content comes from the stream's `reasoning_content` plus any inline
 
 Adjust the instruction sent to the vision model — for example to transcribe into a specific language, or to change the formatting style.
 
-1. Open **Settings → Community plugins**, then open the Image to Markdown settings (heading **"Vision (Image → Markdown)"**).
+1. Open **Settings → Community plugins**, then open the Image to Markdown settings, page **"Recognition"** ("Erkennung").
 2. Edit the **"Vision prompt"** text area.
 
 The shipped default prompt is localized — you start from the variant matching Obsidian's language. The English default is:
@@ -124,11 +124,11 @@ The built-in presets are fixed; only the **Default** preset's text is editable (
 
 ## Point at LM Studio instead of MLX
 
-The default endpoint targets a local MLX server on port `8080`. LM Studio's local server listens on a different port (`1234`) — pointing at the wrong port is the most common misconfiguration.
+The default endpoint targets LM Studio's local server on port `1234`. An MLX server listens on a different port (`8080`) — pointing at the wrong port is the most common misconfiguration.
 
 1. Start the LM Studio local server with a vision model loaded.
-2. Open the Image to Markdown settings (heading **"Vision (Image → Markdown)"**).
-3. Under **"Vision endpoints"**, set the first address to `http://localhost:1234`.
+2. Open the Image to Markdown settings, page **"Connection"** ("Verbindung").
+3. Under **"Endpoints"** ("Endpunkte"), set the first address to `http://localhost:1234`.
 
 Notes:
 
@@ -162,8 +162,8 @@ To get iPhone photos transcribed, do one of the following:
 
 Choose exactly which vision model runs, or pin one when you have several loaded.
 
-1. Open the Image to Markdown settings (heading **"Vision (Image → Markdown)"**).
-2. In the **"Vision endpoints"** list, use the **model field of the endpoint row**:
+1. Open the Image to Markdown settings, page **"Connection"** ("Verbindung").
+2. In the **"Endpoints"** list, use the **model field of the endpoint row**:
    - When the endpoint is reachable, this is a **dropdown** populated from the endpoint's `/v1/models`. Pick the model you want (examples: Qwen2-VL, Llama-3.2-Vision).
    - When the endpoint is offline, the same field becomes a **free-text field** so you can type a model name; the refresh icon re-fetches the list once the server is back up.
    - Each endpoint row carries its own model. There is no separate global model setting any more.
@@ -180,7 +180,7 @@ Good to know:
 
 Image to Markdown only works with **vision-capable** models. Picking a text-only model leads to empty or garbage transcripts, so the settings tab surfaces a capability hint and an active test.
 
-1. Open the Image to Markdown settings (heading **"Vision (Image → Markdown)"**).
+1. Open the Image to Markdown settings, page **"Connection"** ("Verbindung").
 2. Look at the **"Vision-Fähigkeit"** (Vision capability) row for the selected model:
    - **"Vision"** (eye icon) — confirmed vision, from server metadata or a previous test.
    - **"Vision (unbestätigt)"** (Vision unconfirmed) — the model *name* looks vision-capable, but nothing has confirmed it.
@@ -205,8 +205,8 @@ Use this when a note contains an embedded PDF and you want a Markdown transcript
 1. Open the note that embeds the PDF you want to transcribe.
 2. Click the ribbon icon **"Image → Markdown"** (or run the command **"Open image transcription"**) to open the **"Image transcription"** sidebar. The PDF appears in the list alongside any images, with a page-range widget — **"Page" [from] "to" [to]** ("Seite" [von] "bis" [bis]) — built from two number fields. (The total page count itself is shown in the row's tooltip on hover.)
 3. *(Optional)* Adjust the **page range** in those two fields if you only need a subset of pages. The default covers all pages. On mobile, keep the range short to stay within memory limits.
-4. Make sure the PDF checkbox is selected and click **"Transcribe"** ("Transkribieren"). The sidebar streams one card per page as the vision model works through them.
-5. Click **"Create note"** ("Notiz anlegen") on the finished card, or **"Apply"** ("Anwenden") if you transcribed both images and a PDF in the same run. One transcript note is written for the whole PDF, and the PDF embed in the source note is replaced by an embed of the new note.
+4. Make sure the PDF checkbox is selected and click **"Transcribe"** ("Transkribieren"). The pages run one after another; the sidebar lists each one as waiting, running or done.
+5. Click **"Create note"** ("Notiz anlegen") or **"Apply"** ("Anwenden"). One transcript note is written for the whole PDF, and the PDF embed in the source note is replaced by an embed of the new note.
 
 > **Born-digital PDFs (text layer):** With the **"Use embedded PDF text"** setting on (the default), a page that already carries a real text layer — exported slides, papers, text PDFs — is not OCR'd from a rendered image. Instead its exact text is sent to the model as plain text and only formatted to Markdown: noticeably faster and free of OCR errors. Scanned or figure-only pages (too little text) automatically fall back to the vision model, so mixed PDFs just work. Turn the setting off to always render + OCR every page.
 
@@ -269,7 +269,7 @@ Use this when you sync your vault across devices (desktop, iPhone, iPad) and the
 
 **The idea:** put `localhost:1234` first (works on the machine that runs LM Studio) and a LAN IP second (works from your phone or tablet via WireGuard when you are at home). The plugin picks the first reachable one automatically, so the same config file works on every device.
 
-1. Open **Settings → Community plugins → Image to Markdown** (heading **"Vision (Image → Markdown)"**).
+1. Open **Settings → Community plugins → Image to Markdown**, page **"Connection"** ("Verbindung").
 2. You will see an **endpoint list** — one input field per endpoint, with an empty field at the bottom as the "add new" slot.
 3. In the **first field**, enter `http://localhost:1234` (the address of your local LM Studio).
 4. Click into the **empty field** at the bottom and enter the LAN IP of the machine running LM Studio, e.g. `http://192.0.2.10:1234` (your LAN address).
@@ -297,7 +297,7 @@ Use this on iOS/macOS 26+ to read text out of images without a vision model or n
 **Setup (once):**
 
 1. Import or build the Shortcut named exactly **"Extract Text (Obsidian)"** — see the central [Apple shortcuts for Obsidian plugins](https://jkaindl.de/uplink/apple-shortcuts/) guide for the iCloud link, a copy-paste generator prompt, and a by-hand recipe.
-2. Open the Image to Markdown settings (heading **"Vision (Image → Markdown)"**).
+2. Open the Image to Markdown settings, page **"Recognition"** ("Erkennung").
 3. Set **"Text extraction path"** ("Text-Erkennungsweg") to **"Apple Shortcut (on-device OCR)"**.
 4. If you renamed the Shortcut, update **"Shortcut name"** ("Kurzbefehl-Name") to match exactly.
 

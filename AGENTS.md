@@ -81,8 +81,6 @@ Stand: siehe `CHANGELOG.md` / `manifest.json` (dort steht die maßgebliche Versi
 
 ## UI-Abweichungen
 
-- **stream-area** — Grund: (Streaming-Antwortbereich, UI-STANDARD §8, verbindlich seit 2026-09-07) `buildStreamArea` aus dem Kit baut EINEN Antwortbereich für einen Anstrich; die Ansicht der App (`obsidian/view.ts`) rendert dagegen `N` gleichzeitig aktive Karten (eine je Bild/PDF-Seite/Refine-Runde), jede mit eigenem Gedankenblock, Trunkierungs-Hinweis, Versions-Verlauf (`syncRefineLog`) und eigenem "Notiz anlegen" je Version — eine Komposition, die das Kit-Modul nicht abbildet (dessen Vertrag ist EIN Gedankenblock + EIN Tail + EINE Statuszeile). Ein Vendoring würde die Push-Mechanik (Bauart 2 laut Kit-Dateikopf) aufnehmen, aber die Mehrkarten-/Versions-Struktur daneben nachbauen müssen — kein Baustein spart dann Code, nur Vokabular. — gilt-solange: `src/vendor/kit-app/image-to-markdown/obsidian/view.ts` enthaelt `cardEls: CardRefs[]`
-
 - **strings-location** — Grund: (UI-STANDARD §10 nennt `src/i18n/strings.ts` als Ablageort) Die Texte dieses Plugins liegen in `strings.ts` der App im Kit (Kit-Konvention, EN kanonisch, EN/DE); ein Umzug würde nur Dateipfade ändern, keinen Text und keine Auflösung von Fachbegriffen. Entscheidung Master Welle 14, 2026-09-30. — gilt-solange: `src/vendor/kit-app/image-to-markdown/strings.ts` die einzige Textquelle des Plugins ist
 
 ## Dach-Kontext (obsidian-plugins)

@@ -19,7 +19,7 @@ Image to Markdown does not include an AI model. It talks to an OpenAI-compatible
 2. Search for and download a **vision-capable** model. The vision capability is the part that matters — a normal text model cannot see your image. Good starting points are **Qwen2-VL** or **Llama-3.2-Vision**.
 3. Load that model, then start the local server.
 
-Now note the address LM Studio is serving on. **LM Studio listens on port `1234`** — so its address is `http://localhost:1234`. Keep this in mind: the plugin's default is `http://localhost:8080` (that is the default for an MLX server), so with LM Studio you will need to change it. Mixing these two ports up is the single most common reason a first run produces nothing, so we will get it right in Step 3.
+Now note the address LM Studio is serving on. **LM Studio listens on port `1234`** — so its address is `http://localhost:1234`. Keep this in mind: that is also the plugin's default (an MLX server uses `:8080` instead). Mixing these two ports up is the single most common reason a first run produces nothing, so we will get it right in Step 3.
 
 ![LM Studio's Developer tab: the local server running (“Status: Running”) with the vision-capable model google/gemma-4-e4b loaded and ready, reachable on port 1234](../images/tutorial-lmstudio.png)
 
@@ -33,14 +33,14 @@ When it is enabled you will see a new icon in the left ribbon labelled **"Image 
 
 This is the one piece of configuration we must get right, and it is quick.
 
-1. Open **Settings** and find the heading **"Vision (Image → Markdown)"**.
-2. Under **"Vision endpoints"**, enter the address of your server in the first field. Since we are using LM Studio, that is:
+1. Open **Settings → Community plugins → Image to Markdown** and go to the page **"Connection"** ("Verbindung").
+2. Under **"Endpoints"** ("Endpunkte"), check the address of your server in the first field. Since we are using LM Studio, it should read:
 
    ```
    http://localhost:1234
    ```
 
-   Replace the default `http://localhost:8080` with this. (If you had chosen an MLX server on the default port, you could have left it as-is — but with LM Studio, this change is what makes the whole thing work.)
+   This is the default, so with LM Studio on its standard port there is nothing to change. (An MLX server listens on `:8080` — enter that address instead.)
 
 A small but important detail: **enter the base URL only — do not add a trailing `/v1`.** The plugin appends `/v1` itself when it calls the server. Writing `http://localhost:1234/v1` here would lead to a doubled `/v1/v1/...` path, and LM Studio answers a wrong path with an empty success rather than a visible error — which looks like the transcription silently did nothing. So: base URL, no `/v1`. The plugin handles the rest.
 
@@ -74,15 +74,15 @@ Look at what it shows: a checkbox list of every image embedded in your active no
 
 Click the **"Transcribe"** button (**"Transkribieren"** in German).
 
-Now watch the sidebar rather than waiting for a final result. The plugin sends your image to your local server and **streams the answer back live**, filling a card for the image word by word as the model reads it. This is the moment the tutorial is built around — you can literally watch the Markdown appear.
+Now watch the sidebar rather than waiting for a final result. The plugin sends your image to your local server and **streams the answer back live**, word by word as the model reads it. This is the moment the tutorial is built around — you can literally watch the Markdown appear.
 
-If you loaded a reasoning model, you will also see an **expandable thoughts block** above the transcript: this is the model thinking out loud before it commits to an answer. Click it open if you are curious. (This reasoning is shown for transparency only and is never written into your note.)
+If you loaded a reasoning model, you will also see a **thinking block** above the transcript: this is the model thinking out loud before it commits to an answer. Click it open if you are curious. (This reasoning is shown for transparency only and is never written into your note.)
 
-The card is read-only and shows the raw Markdown as plain text, and there is a copy button if you want to grab the result by hand. Wait until the stream finishes.
+When the stream finishes, the result appears below as a rendered preview, with a copy button if you want to grab the Markdown by hand.
 
 ## Step 7 — Click "Create note" and see the result
 
-When the transcript is complete, click **"Create note"** (**"Notiz anlegen"** in German) on the card.
+When the transcript is complete, click **"Create note"** (**"Notiz anlegen"** in German) at the bottom of the sidebar.
 
 Here is what just happened, and why it is safe:
 
@@ -93,15 +93,15 @@ Crucially, this is **non-destructive**: your original text was never overwritten
 
 Open your original note again and look: the scanned page is now living text. You have done it.
 
-(If you had several images, **"Apply"** (**"Anwenden"** in German) at the bottom of the sidebar would do the same for every finished card at once — but one image was all we needed for your first success.)
+(If you had several images, **"Apply"** (**"Anwenden"** in German) at the bottom of the sidebar would do the same for every finished result at once — but one image was all we needed for your first success.)
 
 ## What you learned
 
 In this tutorial you:
 
-- Started a **local vision server** (LM Studio with a vision model such as Qwen2-VL), and learned that LM Studio uses port `:1234` while the plugin default is `:8080`.
+- Started a **local vision server** (LM Studio with a vision model such as Qwen2-VL), and learned that LM Studio uses port `:1234`, which is also the plugin default.
 - **Installed and enabled** Image to Markdown.
-- Set the **"Vision endpoints"** address correctly — base URL only, no trailing `/v1`.
+- Set the **"Endpoints"** address correctly — base URL only, no trailing `/v1`.
 - Opened a note with an embedded image and saw it **pre-selected** in the **"Image transcription"** sidebar.
 - Clicked **"Transcribe"** ("Transkribieren") and watched the transcript **stream in live**, including a reasoning model's thoughts block.
 - Clicked **"Create note"** ("Notiz anlegen") and ended up with a new transcript note, with the original image embed **non-destructively replaced** by an embed of that note.
