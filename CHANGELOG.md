@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Fixed
+- The source now type-checks in a fresh clone without a build: the generated PDF worker module has a tracked type declaration. The community review had flagged an untyped value in `main.ts`. No change for users.
+
 ## [0.40.0] — 2026-12-08
 
 ### Changed
