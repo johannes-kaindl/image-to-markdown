@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.131.0, src/obsidian/chat-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/obsidian/chat-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Ein Chat-Aufruf gegen `/v1/chat/completions` (OpenAI-kompatibel) — Streaming, Tool-Calls,
  *  Abbruch, Idle-Timeout, Fehlerbody, Fallback ohne Stream. Kein `obsidian`-Import: der Transport
  *  wird injiziert (`chat-transport.ts` liefert XHR und `requestUrl`), die Uhr ebenso. Damit ist
@@ -67,6 +67,7 @@ import { errorMessageFromText } from "../kit/error_body";
 import { createRedactionSession, DEFAULT_REDACT_RULES, type RedactionSession, type RedactRules } from "../kit/redact";
 import { realClock, type ClockPort } from "./clock";
 import { isRecord } from "../kit/is-record";
+import { capText } from "../kit/text-clip";
 
 /** Der Transport-Vertrag der Koda-Linie (koda-agent, kuro-gamification, neurovim-obsidian):
  *  schickt `body` als JSON, reicht jeden neuen Rohtext-Abschnitt an `onChunk` und löst mit dem
@@ -221,8 +222,7 @@ const OVERFLOW_RE = /context (length|window)|too many tokens|maximum context len
 const RESERVED = new Set(["model", "messages", "stream", "tools"]);
 
 function oneLine(s: string): string {
-  const t = s.replace(/\s+/g, " ").trim();
-  return t.length > DETAIL_CAP ? `${t.slice(0, DETAIL_CAP)}…` : t;
+  return capText(s.replace(/\s+/g, " ").trim(), DETAIL_CAP);
 }
 
 function namedErrorName(e: unknown): string {

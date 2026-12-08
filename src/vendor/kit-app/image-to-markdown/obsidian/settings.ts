@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.131.0, src/apps/image-to-markdown/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/image-to-markdown/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, PluginSettingTab, Setting, setIcon, Notice, type Plugin, type SettingDefinitionItem } from "obsidian";
 import type { LlmConnection } from "../../../kit-obsidian/llm-connection";
 import { VisionClient } from "../core/vision-client";
@@ -7,9 +7,13 @@ import { t, getLang } from "../../../kit/i18n";
 import { defaultVisionPrompt } from "../core/prompts";
 import type { PdfPageSeparator } from "../core/pdf-to-md";
 import { DEFAULT_FM_MAP, type FrontmatterMap } from "../core/frontmatter-map";
-import { helpSettingDefinition, githubHelpUrls } from "../../../kit-obsidian/help-setting";
+import { settingsOverviewDefinitions, installSettingsOverviewRefresh, type SettingsArea } from "../../../kit-obsidian/settings-overview";
+import { fieldMappingSettingDefinitions } from "../../../kit-obsidian/field-mapping-settings";
+import { namedListSettingDefinition } from "../../../kit-obsidian/named-list-settings";
+import { shortcutNameDefinition, shortcutTimeoutDefinition, timeoutUnits } from "../../../kit-obsidian/shortcut-settings";
 import { DEFAULT_REQUEST_SETTINGS, type RequestSettings } from "../../../kit/sampling-profiles";
-import { settingBodyHost } from "../../../kit-obsidian/settings_walker";
+import { settingBodyHost, refreshSettingsTab } from "../../../kit-obsidian/settings_walker";
+import { statusBarEnabled, statusBarSettingDefinition } from "../../../kit-obsidian/status-bar-item";
 import { fillMissingRowModels, migrateEndpointList, type EndpointConfig } from "../../../kit/endpoint_config";
 import { FolderSuggest } from "../../../kit-obsidian/folder-suggest";
 import type { EndpointChoice } from "../../../kit/endpoint-source";
@@ -36,24 +40,6 @@ export function migrateVisionModel(
   return { endpoints: fillMissingRowModels(endpoints, saved?.visionModel), changed: saved != null && "visionModel" in saved };
 }
 
-/** Wendet die Bearbeitung eines Listen-Felds auf die Liste an — bewusst EINMAL bei `blur`,
- *  nicht pro `onChange`/Tastendruck (sonst hängt das Add-Feld jeden Zwischenstand `l`,`lo`,`loc`,…
- *  als eigenen Eintrag an). `isAdder=true`: nicht-leerer Wert wird angehängt, leer → unverändert.
- *  `isAdder=false`: Index wird gesetzt (leer → Eintrag entfernt). Ergebnis getrimmt + leer-gefiltert.
- *  Reiner Helfer für die Taxonomie-Liste; Endpunkte nutzen das Kit-`applyEndpointEdit` (Configs). */
-export function applyListEdit(endpoints: string[], index: number, value: string, isAdder: boolean): string[] {
-  const v = value.trim();
-  const next = [...endpoints];
-  if (isAdder) {
-    if (v) next.push(v);
-  } else if (v) {
-    next[index] = v;
-  } else {
-    next.splice(index, 1);
-  }
-  return next.map(e => e.trim()).filter(e => e);
-}
-
 export interface ImageToMarkdownSettings {
   visionEndpoints: EndpointConfig[];
   /** Wahl gegenüber dem LLM Endpoint Manager (Endpunkt + Modell). Leer = automatisch. Nur
@@ -68,7 +54,8 @@ export interface ImageToMarkdownSettings {
   /** Anfrage-Einstellungen (Sampling-Profil, Modus `transform`): Denkstufe und Ueberschreibungen je
    *  Familie. Ersetzt das Altfeld `suppressThinking` (migriert in `request_params.ts`). */
   request: RequestSettings;
-  reasoningExpanded: boolean;
+  /** Statusleisten-Eintrag, solange ein Lauf ohne offenes Fenster läuft oder ein Ergebnis wartet. */
+  showStatusBar?: boolean;
   describeTaxonomy: string[];
   frontmatterMap: FrontmatterMap;
   /** Zielordner für neue Transkript-/Beschreibungs-Notizen; leer = neben der Quellnotiz
@@ -95,7 +82,7 @@ export function defaultSettings(): ImageToMarkdownSettings {
     pdfPageSeparator: "comment",
     pdfUseTextLayer: true,
     request: structuredClone(DEFAULT_REQUEST_SETTINGS),
-    reasoningExpanded: false,
+    showStatusBar: true,
     // Folgt der Sprache beim Anlegen; eine gespeicherte Liste bleibt, wie sie ist (mergeSettings: gespeichert schlaegt Default).
     describeTaxonomy: t("taxonomy.default").split("|"),
     frontmatterMap: { ...DEFAULT_FM_MAP },
@@ -105,12 +92,6 @@ export function defaultSettings(): ImageToMarkdownSettings {
     ocrShortcutName: "Extract Text (Obsidian)",
     ocrTimeoutMs: 30000,
   };
-}
-
-/** Wendet die Bearbeitung eines Taxonomie-Felds auf die Liste an — analog `applyListEdit`
- *  (siehe dort für die blur-statt-onChange-Begründung). Reiner Helfer. */
-export function applyTaxonomyEdit(list: string[], index: number, value: string, isAdder: boolean): string[] {
-  return applyListEdit(list, index, value, isAdder);
 }
 
 /** Frontmatter-Mapping aus geladenen Settings: fehlende Keys werden aus DEFAULT_FM_MAP
@@ -155,17 +136,25 @@ export interface ImageSettingsHost {
   /** Der offene Tab hängt hier die Fähigkeits-Anzeige ein. */
   onSourceResolved?: () => void;
   saveSettings(): Promise<void>;
+  setStatusBarVisible(on: boolean): void;
   testVision(model: string, dataUrl: string): Promise<boolean>;
   offerFmMigration(oldMap: FrontmatterMap, newMap: FrontmatterMap): Promise<void>;
 }
+
+/** Grenzen des Kurzbefehl-Zeitlimits in Millisekunden; die Zeile zeigt sie in Sekunden (D8). */
+const OCR_TIMEOUT_MS = { min: 1000, max: 300000 } as const;
 
 export class ImageToMarkdownSettingTab extends PluginSettingTab {
   private confirmedModels = new Set<string>();
   /** Von der Capability-Hatch gesetzt; das Modell-Dropdown ruft sie nach einem Wechsel. */
   private showCaps: (model: string) => void = () => { /* bis die Capability-Zeile gerendert ist */ };
 
+  /** D8: Zeitlimit in Sekunden anzeigen, in Millisekunden unter dem alten Schlüssel speichern (keine Migration). */
+  private readonly units = timeoutUnits({ ocrTimeoutMs: "ms" });
+
   constructor(app: App, plugin: Plugin, private readonly owner: ImageSettingsHost) {
     super(app, plugin);
+    installSettingsOverviewRefresh(this, () => this.areas());
   }
 
   /** Vertragspflicht der Kit-Verbindung: `hideSettings()` verwirft die Modell-Listen des Tabs. Ohne
@@ -188,14 +177,130 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
 
   // ── Die eine Wahrheit ──────────────────────────────────────────────────────
   // Der Host zeichnet aus dieser Struktur (Floor 1.15.1, kein `display()`); nur so
-  // erscheinen die Einstellungen in der Settings-Suche. Beim erneuten Zeigen laufen die
-  // `render`-Hatches neu („Letzte Anfrage“ und Abweichungen sind dann aktuell).
+  // erscheinen die Einstellungen in der Settings-Suche. Die Seite baut die Kit-Übersicht aus den
+  // Bereichen von `areas()` (Hilfe-Zeile oben, ab 20 Zeilen eine Unterseite je Bereich).
+  // Beim erneuten Zeigen laufen die `render`-Hatches neu („Letzte Anfrage“ und Abweichungen sind dann aktuell).
   //
   // Zeilen mit generischem Control sind deklarativ; alles Stateful (Endpunkt-Liste mit
-  // Live-Erreichbarkeit, asynchron befülltes Modell-Dropdown, Taxonomie-Liste, die
-  // migrationsauslösenden Frontmatter-Felder) sind `render`-Hatches.
+  // Live-Erreichbarkeit, asynchron befülltes Modell-Dropdown) sind `render`-Hatches.
   getSettingDefinitions(): SettingDefinitionItem[] {
-    const fmFields: Array<[keyof FrontmatterMap, string]> = [
+    return settingsOverviewDefinitions({ help: { repo: "image-to-markdown" }, areas: this.areas(), lang: this.lang() });
+  }
+
+  private lang(): "en" | "de" { return getLang() === "de" ? "de" : "en"; }
+
+  /** Die Bereiche der Seite: Fachbereiche des Plugins, dann die festen (Ablage, Darstellung, Verbindung). */
+  private areas(): SettingsArea[] {
+    const lang = this.lang();
+    const s = this.owner.settings;
+    return [
+      {
+        kind: "fach", name: t("settings.area.read.name"), desc: t("settings.area.read.desc"),
+        displayValue: () => t(s.ocrMethod === "shortcut" ? "settings.ocrMethod.shortcut" : "settings.ocrMethod.vision"),
+        items: [
+          { name: t("settings.prompt.name"), desc: t("settings.prompt.desc"),
+            render: (row: Setting) => { this.renderPrompt(row); } },
+          { name: t("settings.ocrMethod.name"), desc: t("settings.ocrMethod.desc"),
+            control: { type: "dropdown", key: "ocrMethod", options: {
+              vision: t("settings.ocrMethod.vision"),
+              shortcut: t("settings.ocrMethod.shortcut"),
+            } } },
+          // K2/D8: Name und Zeitlimit des Kurzbefehls aus dem Kit; `min`/`max`/`defaultValue` sind Sekunden, gespeichert wird in Millisekunden (`units`).
+          shortcutNameDefinition({ key: "ocrShortcutName", defaultName: defaultSettings().ocrShortcutName, desc: t("settings.ocrShortcutName.desc"), lang }),
+          shortcutTimeoutDefinition({ key: "ocrTimeoutMs", defaultSeconds: defaultSettings().ocrTimeoutMs / 1000, minSeconds: OCR_TIMEOUT_MS.min / 1000, maxSeconds: OCR_TIMEOUT_MS.max / 1000, desc: t("settings.ocrTimeoutMs.desc"), lang }),
+          this.taxonomyList(),
+        ],
+      },
+      {
+        kind: "fach", name: t("settings.area.pdf.name"), desc: t("settings.area.pdf.desc"),
+        items: [
+          // min/max sind die UI-Seite derselben Grenze, die setControlValue erzwingt; die
+          // Prüfung dort bleibt die verbindliche.
+          { name: t("settings.pdfMaxPages.name"), desc: t("settings.pdfMaxPages.desc"),
+            control: { type: "number", key: "pdfMaxPages", min: 1, max: 500, defaultValue: 25 } },
+          { name: t("settings.pdfRenderScale.name"), desc: t("settings.pdfRenderScale.desc"),
+            control: { type: "slider", key: "pdfRenderScale", min: 1, max: 4, step: 0.5 } },
+          { name: t("settings.pdfPageSep.name"), desc: t("settings.pdfPageSep.desc"),
+            control: { type: "dropdown", key: "pdfPageSeparator", options: {
+              comment: t("settings.pdfPageSep.comment"),
+              heading: t("settings.pdfPageSep.heading"),
+              rule: t("settings.pdfPageSep.rule"),
+              pagebreak: t("settings.pdfPageSep.pagebreak"),
+              none: t("settings.pdfPageSep.none"),
+            } } },
+          { name: t("settings.pdfUseTextLayer.name"), desc: t("settings.pdfUseTextLayer.desc"),
+            control: { type: "toggle", key: "pdfUseTextLayer" } },
+        ],
+      },
+      {
+        kind: "fach", name: t("settings.fmMap.heading"), desc: t("settings.area.fm.desc"),
+        items: [
+          // Reine Beschreibungszeile ohne eigenen Namen: der Walker setzt den Namen nur, wenn er nicht leer ist.
+          { name: "", desc: t("settings.fmMap.desc"), render: () => { /* nur Text */ } },
+          ...this.fmMappingRows(),
+        ],
+      },
+      {
+        kind: "storage",
+        items: [
+          { name: t("settings.exportFolder.name"), desc: t("settings.exportFolder.desc"),
+            render: (row: Setting) => { this.renderExportFolder(row); } },
+        ],
+      },
+      {
+        kind: "appearance",
+        items: [
+          // Kit-Baustein Statusleisten-Eintrag (UI-STANDARD § 8): Schalter für den Eintrag, solange ein Lauf ohne offenes Fenster läuft oder ein Ergebnis wartet.
+          // Der Kit-Schalter nimmt einen festen Wert; die Zeile baut ihn beim Zeichnen neu, damit eine wiederkehrende Unterseite den aktuellen Stand zeigt.
+          (() => {
+            const toggle = (): ReturnType<typeof statusBarSettingDefinition> => statusBarSettingDefinition({
+              value: statusBarEnabled(this.owner.settings.showStatusBar),
+              onChange: async (v) => {
+                this.owner.settings.showStatusBar = v;
+                this.owner.setStatusBarVisible(v);
+                await this.owner.saveSettings();
+              },
+              strings: { lang },
+            });
+            return { ...toggle(), render: (setting: Setting, group: Parameters<ReturnType<typeof statusBarSettingDefinition>["render"]>[1]) => toggle().render(setting, group) };
+          })(),
+        ],
+      },
+      {
+        kind: "connection",
+        items: [
+          // Quelle, lokale Liste und Abschnitt „Anfrage“ zeichnet die Kit-Verbindung in einem Zug.
+          { name: t("settings.endpoints.name"), desc: t("settings.endpoints.desc"),
+            render: (row: Setting) => { this.renderConnection(row); } },
+          { name: t("settings.capability.name"),
+            render: (row: Setting) => { this.renderCapability(row); } },
+        ],
+      },
+    ];
+  }
+
+  /** K6: die Kategorien als Liste, eine Zeile je Kategorie, Bearbeiten im Fenster. Reine Namensliste: `{ name }` je Eintrag, gespeichert wird weiter `string[]` (Datenform unverändert). */
+  private taxonomyList(): SettingDefinitionItem {
+    return namedListSettingDefinition<{ name: string }>({
+      app: this.app,
+      heading: t("settings.taxonomy.heading"),
+      lang: this.lang(),
+      items: () => this.owner.settings.describeTaxonomy.map((name) => ({ name })),
+      onChange: async (list) => {
+        this.owner.settings.describeTaxonomy = list.map((e) => e.name.trim()).filter((n) => n !== "");
+        await this.owner.saveSettings();
+      },
+      update: () => { refreshSettingsTab(this); },
+      name: (e) => e.name,
+      fields: [{ type: "text", key: "name", label: t("settings.taxonomy.name"), desc: t("settings.taxonomy.desc"), required: true }],
+      createItem: () => ({ name: "" }),
+    });
+  }
+
+  /** K7: eine Zeile je Frontmatter-Feld (Schlüssel-Textfeld mit Standard als Platzhalter). Ein geänderter Schlüssel kann eine vaultweite Migration auslösen: `offerFmMigration` fragt vorher per Fenster
+   *  und speichert selbst; bei „Abbrechen“ bleibt der gespeicherte Stand, und die Zeile zeigt ihn wieder. Gelesen wird über `fmMapFromSettings`, weil ein älteres `data.json` Lücken haben kann. */
+  private fmMappingRows(): SettingDefinitionItem[] {
+    const fields: Array<[keyof FrontmatterMap, string]> = [
       ["sourceImage", "settings.fmMap.sourceImage"],
       ["sourcePdf", "settings.fmMap.sourcePdf"],
       ["sourceNote", "settings.fmMap.sourceNote"],
@@ -210,87 +315,29 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
       ["kindTranscript", "settings.fmMap.kindTranscript"],
       ["kindDescription", "settings.fmMap.kindDescription"],
     ];
-    return [
-      // §8 Hilfe-Zeile: erstes Element, vor jeder Überschrift.
-      helpSettingDefinition({
-        ...githubHelpUrls("image-to-markdown"),
-        texts: {
-          name: t("settings.help.name"), desc: t("settings.help.desc"),
-          openDocs: t("settings.help.openDocs"), reportIssue: t("settings.help.reportIssue"),
-        },
-      }),
-      {
-        type: "group",
-        heading: t("settings.heading"),
-        items: [
-          // Quelle, lokale Liste und Abschnitt „Anfrage“ zeichnet die Kit-Verbindung in einem Zug.
-          { name: t("settings.endpoints.name"), desc: t("settings.endpoints.desc"),
-            render: (s: Setting) => { this.renderConnection(s); } },
-          { name: t("settings.capability.name"),
-            render: (s: Setting) => { this.renderCapability(s); } },
-          { name: t("settings.prompt.name"), desc: t("settings.prompt.desc"),
-            render: (s: Setting) => { this.renderPrompt(s); } },
-          // min/max sind die UI-Seite derselben Grenze, die setControlValue erzwingt; die
-          // Prüfung dort bleibt die verbindliche.
-          { name: t("settings.pdfMaxPages.name"), desc: t("settings.pdfMaxPages.desc"),
-            control: { type: "number", key: "pdfMaxPages", min: 1, max: 500 } },
-          { name: t("settings.pdfRenderScale.name"), desc: t("settings.pdfRenderScale.desc"),
-            control: { type: "slider", key: "pdfRenderScale", min: 1, max: 4, step: 0.5 } },
-          { name: t("settings.pdfPageSep.name"), desc: t("settings.pdfPageSep.desc"),
-            control: { type: "dropdown", key: "pdfPageSeparator", options: {
-              comment: t("settings.pdfPageSep.comment"),
-              heading: t("settings.pdfPageSep.heading"),
-              rule: t("settings.pdfPageSep.rule"),
-              pagebreak: t("settings.pdfPageSep.pagebreak"),
-              none: t("settings.pdfPageSep.none"),
-            } } },
-          { name: t("settings.pdfUseTextLayer.name"), desc: t("settings.pdfUseTextLayer.desc"),
-            control: { type: "toggle", key: "pdfUseTextLayer" } },
-          { name: t("settings.reasoningExpanded.name"), desc: t("settings.reasoningExpanded.desc"),
-            control: { type: "toggle", key: "reasoningExpanded" } },
-          { name: t("settings.exportFolder.name"), desc: t("settings.exportFolder.desc"),
-            render: (s: Setting) => { this.renderExportFolder(s); } },
-          { name: t("settings.ocrMethod.name"), desc: t("settings.ocrMethod.desc"),
-            control: { type: "dropdown", key: "ocrMethod", options: {
-              vision: t("settings.ocrMethod.vision"),
-              shortcut: t("settings.ocrMethod.shortcut"),
-            } } },
-          { name: t("settings.ocrShortcutName.name"), desc: t("settings.ocrShortcutName.desc"),
-            control: { type: "text", key: "ocrShortcutName" } },
-          { name: t("settings.ocrTimeoutMs.name"), desc: t("settings.ocrTimeoutMs.desc"),
-            control: { type: "number", key: "ocrTimeoutMs", min: 1000, max: 300000 } },
-        ],
+    return fieldMappingSettingDefinitions({
+      lang: this.lang(),
+      fields: fields.map(([id, labelKey]) => ({
+        id, label: t(labelKey), defaultKey: DEFAULT_FM_MAP[id],
+        key: () => fmMapFromSettings(this.owner.settings)[id],
+        // Die Werte für „Art“ sind Werte, keine Schlüssel: sie dürfen gleich lauten.
+        ...(id === "kindTranscript" || id === "kindDescription" ? { checkDuplicates: false } : {}),
+      })),
+      onKeyChange: async (id, key) => {
+        const oldMap = fmMapFromSettings(this.owner.settings);
+        await this.owner.offerFmMigration(oldMap, { ...oldMap, [id]: key });
       },
-      {
-        type: "group",
-        heading: t("settings.taxonomy.heading"),
-        items: [
-          { name: t("settings.taxonomy.name"), desc: t("settings.taxonomy.desc"),
-            render: (s: Setting) => { this.renderTaxonomy(s); } },
-        ],
-      },
-      {
-        type: "group",
-        heading: t("settings.fmMap.heading"),
-        items: [
-          // Reine Beschreibungszeile ohne eigenen Namen (wie zuvor `new Setting().setDesc()`):
-          // der Walker setzt den Namen nur, wenn er nicht leer ist.
-          { name: "", desc: t("settings.fmMap.desc"), render: () => { /* nur Text */ } },
-          ...fmFields.map(([field, labelKey]) => ({
-            name: t(labelKey),
-            render: (s: Setting) => { this.renderFmField(s, field); },
-          })),
-        ],
-      },
-    ];
+      // Kein eigenes onError: die Kit-Notice sagt dem Nutzer, dass der Schlüssel nicht übernommen wurde (ein Log allein ließe das Feld still zurückspringen).
+    });
   }
 
   // ── Werte-Brücke für die deklarativen Controls ────────────────────────────
   getControlValue(key: string): unknown {
-    return (this.owner.settings as unknown as Record<string, unknown>)[key];
+    return this.units.toDisplay(key, (this.owner.settings as unknown as Record<string, unknown>)[key]);
   }
 
-  async setControlValue(key: string, value: unknown): Promise<void> {
+  async setControlValue(key: string, rawValue: unknown): Promise<void> {
+    const value = this.units.toStored(key, rawValue);
     const settings = this.owner.settings as unknown as Record<string, unknown>;
     // Zahlenfelder: ungültige oder unsinnige Eingaben werden verworfen statt gespeichert, sonst landet
     // NaN in den Settings und die PDF-Schleife läuft ins Leere.
@@ -301,7 +348,8 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
     } else if (key === "ocrTimeoutMs") {
       const n = Number(value);
       if (!Number.isFinite(n) || n <= 0) return;
-      settings[key] = Math.min(Math.floor(n), 300000);
+      // Dieselben Grenzen wie die Zeile (1 bis 300 s): unter einer Sekunde liefe der Kurzbefehl praktisch immer ins Zeitlimit.
+      settings[key] = Math.max(OCR_TIMEOUT_MS.min, Math.min(Math.floor(n), OCR_TIMEOUT_MS.max));
     } else {
       settings[key] = value;
     }
@@ -377,62 +425,6 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
         .onChange(async (v: string) => { this.owner.settings.visionPrompt = v; await this.owner.saveSettings(); });
       ta.inputEl.rows = 8;
       ta.inputEl.addClass("img2md-prompt-textarea");
-    });
-  }
-
-  /** Beschreibungs-Taxonomie: geordnete Kategorie-Liste, gleiches blur-Muster wie die Endpunkte. */
-  private renderTaxonomy(setting: Setting): void {
-    const host = settingBodyHost(setting);
-    const taxonomy = this.owner.settings.describeTaxonomy;
-    const rows = [...taxonomy, ""];   // leeres Zusatzfeld am Ende
-    rows.forEach((value, i) => {
-      const isAdder = i >= taxonomy.length;
-      const s = new Setting(host);
-      if (i === 0) s.setName(t("settings.taxonomy.name")).setDesc(t("settings.taxonomy.desc"));
-      s.addText(tx => {
-        tx.setPlaceholder(isAdder ? t("settings.taxonomy.addPlaceholder") : "").setValue(value);
-        // Listen-Mutation NUR bei blur — siehe applyEndpointEdit-Kommentar oben.
-        tx.inputEl.addEventListener("blur", () => {
-          const before = this.owner.settings.describeTaxonomy;
-          const updated = applyTaxonomyEdit(before, i, tx.getValue(), isAdder);
-          if (updated.length === before.length && updated.every((e, k) => e === before[k])) return;   // unverändert → kein Re-Render
-          this.owner.settings.describeTaxonomy = updated;
-          void this.owner.saveSettings().then(() => { this.update(); });
-        });
-      });
-      if (!isAdder) {
-        s.addExtraButton(b => b
-          .setIcon("trash-2")
-          .setTooltip(t("settings.taxonomy.remove"))
-          .onClick(() => {
-            this.owner.settings.describeTaxonomy = applyTaxonomyEdit(this.owner.settings.describeTaxonomy, i, "", false);
-            void this.owner.saveSettings().then(() => { this.update(); });
-          }));
-      }
-    });
-  }
-
-  /** Ein Frontmatter-Key-Feld. Hatch, weil ein geänderter Key eine vaultweite Migration
-   *  auslösen kann (offerFmMigration fragt per Modal) — das darf nicht pro Tastendruck feuern. */
-  private renderFmField(setting: Setting, field: keyof FrontmatterMap): void {
-    // Über fmMapFromSettings lesen, nicht direkt this.owner.settings.frontmatterMap: nach dem
-    // Shallow-Merge-Laden (mergeSettings) kann Letzteres bei älterem/unvollständigem data.json
-    // noch Lücken haben, bis der erste Edit sie schließt — sonst zeigt das Feld "undefined".
-    const currentFmMap = fmMapFromSettings(this.owner.settings);
-    setting.addText(tx => {
-      tx.setPlaceholder(DEFAULT_FM_MAP[field]).setValue(currentFmMap[field]);
-      // Mutation NUR bei blur, NICHT in onChange: ein geänderter Key kann Vault-weit migriert
-      // werden müssen (offerFmMigration fragt vorher per Modal nach) — pro Tastendruck wäre
-      // das weder sinnvoll noch performant. Bei "cancel" speichert offerFmMigration nichts;
-      // der Re-Render zeichnet das Feld dann unverändert aus den gespeicherten settings neu.
-      tx.inputEl.addEventListener("blur", () => {
-        const oldMap = fmMapFromSettings(this.owner.settings);
-        const candidate: FrontmatterMap = { ...oldMap, [field]: tx.getValue().trim() || DEFAULT_FM_MAP[field] };
-        if (candidate[field] === oldMap[field]) return;   // unverändert → kein Diff, kein Re-Render
-        void this.owner.offerFmMigration(oldMap, candidate)
-          .then(() => { this.update(); })
-          .catch((e: unknown) => { console.error("[i2m-migration]", e); this.update(); });
-      });
     });
   }
 }

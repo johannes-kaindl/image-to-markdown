@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.131.0, src/obsidian/sidebar-view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/obsidian/sidebar-view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** sidebar-view — die eigene Ansicht in einer Seitenleiste zeigen: finden oder anlegen, dann aufdecken (Welle 38, Divergenz-Lauf).
  *
  *  Vertrag: `openSidebarView(workspace, viewType, opts?) → Promise<WorkspaceLeaf | null>`.
@@ -9,8 +9,12 @@
  *
  *  Grenzen: wählt den Ort nicht nach Gerät. Wer eine Ansicht am Mobilgerät als Tab statt in der Schublade will (die Chat-Ansichten), nimmt `openChatLeaf` (`chat-leaf.ts`), dessen Regel Johannes am 2026-11-02 entschieden hat. Der Rückgabewert ist das Blatt, nicht die Ansicht: die Prüfung `leaf.view instanceof MeineAnsicht` bleibt beim Plugin, das die Klasse kennt.
  *
+ *  **Beim Start öffnen** (Einstellungs-Angleichung Runde 1, D2): `openSidebarOnStartupSettingDefinition({ lang?, texts? })` ist die eine Einstellungszeile dafür, Schlüssel {@link OPEN_SIDEBAR_ON_STARTUP_KEY}, Vorgabe aus.
+ *  Das Öffnen selbst bleibt beim Plugin (nach `onLayoutReady`, bei eingeschaltetem Wert `openSidebarView(…, { active: false })`). Wer den Wert bisher unter anderem Namen führt (`openOnStartup`, `openViewOnStartup`),
+ *  übernimmt ihn beim Laden einmalig mit `adoptRenamedKey` (code-kit `pure/settings`) vor dem Mergen der Vorgaben und speichert, wenn es `true` meldet.
+ *
  *  Herkunft: finance-ledger `src/main.ts:255` (Rückfall auf einen Tab, bestes Exemplar laut Divergenz-Lauf), diachronic `src/main.ts:171`, docs-mirror `src/obsidian/view.ts:177`, lingotuner `src/main.ts:315` und weitere zwölf Stellen mit demselben Ablauf; 3d-codeblocks `src/main.ts:364` (`rightSplit.expand()` statt `revealLeaf`), slide-deck `src/main.ts:218` und svg-studio `src/main.ts:246` (`setViewState` auch am vorhandenen Blatt). */
-import type { Workspace, WorkspaceLeaf } from "obsidian";
+import type { SettingDefinitionControl, Workspace, WorkspaceLeaf } from "obsidian";
 
 export interface OpenSidebarViewOptions {
   /** Standard `"right"`. */
@@ -53,4 +57,25 @@ export async function openSidebarView(workspace: Workspace, viewType: string, op
   }
   if (opts.reveal !== false) await workspace.revealLeaf(leaf);
   return leaf;
+}
+
+/** Der gemeinsame Einstellungsschlüssel „Seitenleiste beim Start öffnen“. */
+export const OPEN_SIDEBAR_ON_STARTUP_KEY = "openSidebarOnStartup";
+
+export interface OpenSidebarOnStartupTexts {
+  name: string;
+  desc: string;
+}
+
+export const OPEN_SIDEBAR_ON_STARTUP_TEXTS_EN: OpenSidebarOnStartupTexts = { name: "Open sidebar on startup", desc: "Show the view in the sidebar when Obsidian starts." };
+export const OPEN_SIDEBAR_ON_STARTUP_TEXTS_DE: OpenSidebarOnStartupTexts = { name: "Seitenleiste beim Start öffnen", desc: "Die Ansicht beim Start von Obsidian in der Seitenleiste öffnen." };
+
+/** Die Einstellungszeile zum Schlüssel {@link OPEN_SIDEBAR_ON_STARTUP_KEY}: ein Schalter, Vorgabe aus. */
+export function openSidebarOnStartupSettingDefinition(opts: { lang?: "en" | "de"; texts?: Partial<OpenSidebarOnStartupTexts> } = {}): SettingDefinitionControl {
+  const base = opts.lang === "de" ? OPEN_SIDEBAR_ON_STARTUP_TEXTS_DE : OPEN_SIDEBAR_ON_STARTUP_TEXTS_EN;
+  return {
+    name: opts.texts?.name ?? base.name,
+    desc: opts.texts?.desc ?? base.desc,
+    control: { type: "toggle", key: OPEN_SIDEBAR_ON_STARTUP_KEY, defaultValue: false },
+  };
 }

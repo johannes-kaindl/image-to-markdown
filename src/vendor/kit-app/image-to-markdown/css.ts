@@ -1,24 +1,38 @@
-// vendored from obsidian-kit@0.131.0, src/apps/image-to-markdown/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/image-to-markdown/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Image to Markdown — das CSS des Plugins (Welle 42): die eigenen Regeln zwischen den Kit-Konstanten der Bausteine, die Seitenleiste und Einstellungs-Tab zeichnen. Das Kit injiziert kein CSS: das Plugin kopiert
 // `IMAGE_TO_MARKDOWN_CSS` mit Kopf in seine `styles.css`; der Verdrahtungstest des Plugins vergleicht beide. Die Reihenfolge entspricht der bisherigen `styles.css` (Kaskade). Nur Theme-Variablen (UI-STANDARD §3).
 import { CHANGE_REVIEW_CSS } from "../../kit-obsidian/change-review";
+import { CHAT_HOST_CSS } from "../../kit-obsidian/chat-host";
 import { COLLAPSIBLE_CSS } from "../../kit-obsidian/collapsible";
+import { COPY_BUTTON_CSS } from "../../kit-obsidian/copy-button";
 import { ENDPOINT_LIST_CSS } from "../../kit-obsidian/endpoint-list";
+import { FIELD_MAPPING_SETTINGS_CSS } from "../../kit-obsidian/field-mapping-settings";
 import { MODEL_BAR_CSS } from "../../kit-obsidian/model-bar";
+import { NAMED_LIST_SETTINGS_CSS } from "../../kit-obsidian/named-list-settings";
+import { PROMPT_PANEL_CSS } from "../../kit-obsidian/prompt-panel";
 import { PROMPT_TEXT_CSS } from "../../kit-obsidian/prompt-text";
 import { REDLINE_CSS } from "../../kit-obsidian/redline";
 import { REQUEST_SECTION_CSS } from "../../kit-obsidian/request-section";
 import { REVIEW_LIST_CSS } from "../../kit-obsidian/review-list";
 import { SEGMENTED_CONTROL_CSS } from "../../kit-obsidian/segmented-control";
+import { SETTINGS_OVERVIEW_CSS } from "../../kit-obsidian/settings-overview";
 import { SNAPSHOT_BROWSER_CSS } from "../../kit-obsidian/snapshot-browser";
 import { STATUS_INDICATOR_CSS } from "../../kit-obsidian/status-indicator";
+import { STREAM_AREA_CSS } from "../../kit-obsidian/stream-area";
 import { THINKING_CONTROL_CSS } from "../../kit-obsidian/thinking-control";
 import { VERSION_LIST_CSS } from "../../kit-obsidian/version-list";
+import { SETTING_BODY_HOST_CSS } from "../../kit-obsidian/setting-body-host";
+import { SETTING_STATUS_CSS } from "../../kit-obsidian/setting-status";
 
 const OWN_0 = `/* Image to Markdown — Sidebar-Styles */
-.img2md-root { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+/* Den Rahmen, die Abstaende zwischen den Stationen und das Rollen traegt PROMPT_PANEL_CSS; die Ansicht rollt als Ganzes (view-content). */
 /* Statuszeile der Ansicht (die Kit-Regeln \`.okit-status*\` stehen weiter unten bei REQUEST_SECTION/STATUS_INDICATOR_CSS; mit \`.img2md-root\` gewinnt diese Regel unabhängig von der Reihenfolge): der Kit-Baustein zeichnet Form (circle-check / circle-x / loader) und Farbe, die Zeile ist zugleich der Knopf zum Neupruefen. */
-.img2md-root .img2md-status { font-size: 11px; cursor: pointer; padding: 2px 0; margin-bottom: var(--size-4-2); flex: 0 0 auto; gap: 4px; }
+.img2md-status-row { display: flex; align-items: center; gap: var(--size-4-2); margin-bottom: var(--size-4-2); flex: 0 0 auto; }
+.img2md-root .img2md-status { font-size: 11px; cursor: pointer; padding: 2px 0; flex: 1 1 auto; min-width: 0; gap: 4px; }
+/* Ist das gewaehlte Modell geladen: Form (circle-check / circle-slash) traegt die Aussage, die Farbe ist der zweite Kanal. */
+.img2md-model-status { display: inline-flex; align-items: center; flex: 0 0 auto; color: var(--text-faint); }
+.img2md-model-status svg { width: var(--icon-s); height: var(--icon-s); }
+.img2md-model-status.is-loaded { color: var(--text-success); }
 /* Modus-Umschalter (Segmented-Control): Zustand über Form (gefüllter Hintergrund) + aria-pressed,
    nicht nur Farbe (WCAG 1.4.1). */
 .img2md-mode-row { display: flex; flex: 0 0 auto; margin-bottom: var(--size-4-2); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); overflow: hidden; }
@@ -35,7 +49,6 @@ const OWN_0 = `/* Image to Markdown — Sidebar-Styles */
 .img2md-pdf-range input { width: 3em; text-align: center; padding: 1px 2px; }
 .img2md-pdf-lbl { color: var(--text-muted); white-space: nowrap; font-size: 11px; }
 .img2md-empty { color: var(--text-muted); font-size: 12px; padding: 4px 0; }
-.img2md-cards { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; flex: 1 1 auto; min-height: 0; padding-right: 4px; }
 .img2md-card { border: 1px solid var(--background-modifier-border); border-radius: 6px; padding: 6px 8px; }
 .img2md-card-head { font-size: 11px; color: var(--text-muted); margin-bottom: 4px; }
 .img2md-text { white-space: pre-wrap; font-size: 13px; }
@@ -50,28 +63,8 @@ const OWN_0 = `/* Image to Markdown — Sidebar-Styles */
 .img2md-truncated-msg { flex: 1 1 auto; min-width: 0; }
 .img2md-truncated-icon { display: inline-flex; align-items: center; flex: 0 0 auto; }
 .img2md-truncated-icon svg { width: 14px; height: 14px; }
-.img2md-written { color: var(--text-accent); font-size: 11px; cursor: pointer; margin-top: 4px; }
-.img2md-reasoning { font-size: 12px; margin: 2px 0; }
-.img2md-reasoning-sum { color: var(--text-muted); cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
-.img2md-reasoning-icon { display: inline-flex; align-items: center; }
-.img2md-reasoning-icon svg { width: 14px; height: 14px; }
-.img2md-reasoning-body { color: var(--text-faint); white-space: pre-wrap; font-style: italic; font-size: 12px; padding: 4px 0 4px 12px; border-left: 2px solid var(--background-modifier-border); }
-.img2md-card-actions { display: flex; gap: 4px; margin-top: 4px; }
-.img2md-copy.clickable-icon { color: var(--text-faint); padding: 2px 4px; height: auto; width: auto; }
-.img2md-copy.clickable-icon:hover { color: var(--text-normal); }
-.img2md-write { font-size: 12px; display: inline-flex; align-items: center; gap: 4px; }
-.img2md-write-icon { display: inline-flex; align-items: center; }
-.img2md-write-icon svg { width: 14px; height: 14px; }
-.img2md-refine-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
-.img2md-refine-input { flex: 1 1 120px; min-width: 0; font-size: 12px; }
-.img2md-refine-submit { font-size: 12px; }
-.img2md-refine-error { flex-basis: 100%; font-size: 12px; color: var(--text-error); }
-.img2md-refine-log { max-height: 50vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
-/* Jede Version (Original + Nachbesserung) eine abgegrenzte Karte im scrollbaren Verlauf. */
-.img2md-refine-round { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--background-modifier-border); border-radius: 6px; background: var(--background-primary); }
-.img2md-refine-round-head { font-size: 12px; font-weight: 600; color: var(--text-muted); }
-.img2md-refine-version { white-space: pre-wrap; font-size: 13px; }
-.img2md-write.is-hidden { display: none; }
+/* „angelegt: Pfad“ unter dem Ergebnis ist ein Knopf (Tastatur), sieht aber wie ein Verweis aus; zwei Klassen mit Element schlagen Obsidians Knopfregeln. */
+.img2md-card button.img2md-written { color: var(--text-accent); font-size: var(--font-ui-smaller); cursor: pointer; margin-top: var(--size-4-1); padding: 0; height: auto; background: transparent; box-shadow: none; white-space: normal; overflow-wrap: anywhere; text-align: start; justify-content: flex-start; max-width: 100%; }
 /* Kategorie/Tags-Zeile (Beschreiben-Karte, editierbar vor dem Speichern). Kategorie ist ein
    Text-Input mit Taxonomie-Datalist (Vorschlag, keine Beschränkung) — Spec §2 "Dropdown der
    Taxonomie + freie Eingabe". */
@@ -81,24 +74,29 @@ const OWN_0 = `/* Image to Markdown — Sidebar-Styles */
 .img2md-exists { color: var(--text-accent); font-size: 11px; margin-left: 4px; }
 .img2md-exists-open { color: var(--text-accent); font-size: 11px; margin-left: 4px; cursor: pointer; text-decoration: underline; }
 .img2md-linked { font-size: var(--font-ui-smaller); color: var(--text-muted); margin-left: 0.4em; }
-.img2md-model-row { display: flex; align-items: flex-start; gap: 0.4em; margin-bottom: var(--size-4-1); }
-.img2md-model-bar-host { flex: 1 1 auto; min-width: 0; }
 .img2md-preset-row { display: flex; align-items: center; gap: 0.4em; margin-bottom: var(--size-4-2); }
 .img2md-preset { font-size: 12px; }
 .img2md-preset-row .img2md-preset { flex: 1; min-width: 0; }
-.img2md-model-status { display: inline-flex; align-items: center; align-self: flex-start; min-height: var(--input-height); color: var(--text-faint); flex: 0 0 auto; }
-.img2md-model-status.is-loaded { color: var(--text-success); }
 /* Modellzeile: Kit-Baustein (MODEL_BAR_CSS, obsidian-kit 0.115.0, wortgleich kopiert — Kit-Vertrag). */`;
 
 const OWN_1 = `/* Denk-Steuerung: Kit-Baustein (THINKING_CONTROL_CSS, obsidian-kit 0.89.0, wortgleich kopiert — Kit-Vertrag). */`;
 
-const OWN_2 = `.img2md-foot { flex: 0 0 auto; margin-top: var(--size-4-2); display: flex; gap: 6px; align-items: center; }
-.img2md-retry-all { font-size: 12px; }
-.img2md-retry-all.is-hidden { display: none; }
-.img2md-clear.is-hidden { display: none; }
-/* „Anwenden" (CTA) rechts, „Ergebnisse verwerfen" bleibt links. */
-.img2md-apply { margin-left: auto; font-size: 12px; }
-.img2md-apply.is-hidden { display: none; }
+const OWN_2 = `/* Bild-Liste: „Auswahl transkribieren“ (neuer Lauf, waehrend ein Ergebnis gewaehlt ist), gescheiterte Karten und der Stand je Karte im Lauf. */
+.img2md-batch, .img2md-retry-all { font-size: var(--font-ui-smaller); }
+.img2md-failed { display: flex; flex-direction: column; gap: var(--size-2-1); align-items: flex-start; }
+.img2md-failed .img2md-error { align-self: stretch; }
+.img2md-queue { display: flex; flex-direction: column; gap: var(--size-2-1); font-size: var(--font-ui-smaller); }
+.img2md-queue-item { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4-1); }
+.img2md-queue-icon { display: inline-flex; align-items: center; flex: 0 0 auto; }
+.img2md-queue-icon svg { width: var(--icon-s); height: var(--icon-s); }
+.img2md-queue-label { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.img2md-queue-state { color: var(--text-muted); flex: 0 0 auto; }
+.img2md-queue-item.is-done .img2md-queue-icon { color: var(--text-success); }
+.img2md-queue-item.is-error .img2md-queue-icon, .img2md-queue-item.is-error .img2md-queue-state { color: var(--text-error); }
+.img2md-queue-item .img2md-error-msg { flex-basis: 100%; color: var(--text-error); overflow-wrap: anywhere; }
+/* Tippflaechen am Telefon mindestens 44 px (gleiches Mass wie die Kit-Mobilregeln). */
+.is-mobile .img2md-failed button.img2md-retry { min-width: calc(var(--size-4-10) + var(--size-4-1)); min-height: calc(var(--size-4-10) + var(--size-4-1)); }
+.is-mobile .img2md-head button.img2md-toggle, .is-mobile .img2md-head button.img2md-batch, .is-mobile .img2md-failed button.img2md-retry-all, .is-mobile .img2md-card button.img2md-written { min-height: calc(var(--size-4-10) + var(--size-4-1)); }
 
 /* Settings-QoL */
 .img2md-prompt-textarea { width: 100%; min-height: 8rem; resize: vertical; }
@@ -157,16 +155,18 @@ const OWN_4 = `
 `;
 
 const OWN_5 = `
-/* Modelltext (Transkript, Verfeinerung): ein vom Wächter gekappter Link (ohne \`href\`) sieht aus wie Text. Die zwei Regeln von
+/* Modelltext (Transkript): ein vom Wächter gekappter Link (ohne \`href\`) sieht aus wie Text. Die zwei Regeln von
    STREAM_AREA_CSS (obsidian-kit 0.72.0, dort unter \`.okit-stream-body\`) mit eigenem Vorfahren; ein Link mit \`href\` bleibt unverändert. */
-.img2md-text a:not([href]), .img2md-refine-version a:not([href]) { color: inherit; text-decoration: none; cursor: inherit; }
-.img2md-text a.external-link:not([href]), .img2md-refine-version a.external-link:not([href]) { background-image: none; padding-right: 0; }
+.img2md-text a:not([href]) { color: inherit; text-decoration: none; cursor: inherit; }
+.img2md-text a.external-link:not([href]) { background-image: none; padding-right: 0; }
 
 /* ── Status-Indikator (STATUS_INDICATOR_CSS aus obsidian-kit@0.76.1, src/obsidian/status-indicator.ts; vom Anfrage-Abschnitt mitgezogen) ── */`;
 
 /** Die eigenen Regeln (ohne die Kit-Konstanten), für den Test. */
 export const IMAGE_TO_MARKDOWN_OWN_CSS = [OWN_0, OWN_1, OWN_2, OWN_3, OWN_4, OWN_5].join("");
 
-export const IMAGE_TO_MARKDOWN_CSS = [OWN_0, MODEL_BAR_CSS, OWN_1, THINKING_CONTROL_CSS, OWN_2, ENDPOINT_LIST_CSS, OWN_3, COLLAPSIBLE_CSS, OWN_4, REQUEST_SECTION_CSS, OWN_5, STATUS_INDICATOR_CSS,
+export const IMAGE_TO_MARKDOWN_CSS = [CHAT_HOST_CSS, PROMPT_PANEL_CSS, COPY_BUTTON_CSS, STREAM_AREA_CSS, OWN_0, MODEL_BAR_CSS, OWN_1, THINKING_CONTROL_CSS, OWN_2, ENDPOINT_LIST_CSS, OWN_3, COLLAPSIBLE_CSS, OWN_4, REQUEST_SECTION_CSS, OWN_5, STATUS_INDICATOR_CSS,
   // „Änderungen prüfen“ (Dialog samt Kommentarfeld) und „Stände dieser Datei“.
-  CHANGE_REVIEW_CSS, REVIEW_LIST_CSS, REDLINE_CSS, PROMPT_TEXT_CSS, SEGMENTED_CONTROL_CSS, SNAPSHOT_BROWSER_CSS, VERSION_LIST_CSS].join("");
+  CHANGE_REVIEW_CSS, REVIEW_LIST_CSS, REDLINE_CSS, PROMPT_TEXT_CSS, SEGMENTED_CONTROL_CSS, SNAPSHOT_BROWSER_CSS, VERSION_LIST_CSS,
+  // Einstellungsseite: Übersicht (Warnzeile), Kategorien-Liste, Feld-Zuordnung (Statusform kommt mit STATUS_INDICATOR_CSS oben).
+  SETTING_BODY_HOST_CSS, SETTINGS_OVERVIEW_CSS, SETTING_STATUS_CSS, NAMED_LIST_SETTINGS_CSS, FIELD_MAPPING_SETTINGS_CSS].join("");

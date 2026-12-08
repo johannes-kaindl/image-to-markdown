@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.131.0, src/apps/image-to-markdown/obsidian/llm-call.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/image-to-markdown/obsidian/llm-call.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Übersetzt das Ergebnis der Kit-Verbindung (`llm.complete`) in die Form, die die View seit jeher
 // bekommt: Ergebnis oder Fehler mit nutzersichtbarem Satz. Der Kit-Client liefert nur `kind` + Servermeldung;
 // den Satz baut das Plugin (UI-STANDARD §10). Reiner Kern ohne obsidian-Import.

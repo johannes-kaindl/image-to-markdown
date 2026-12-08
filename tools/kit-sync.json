@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.131.0"
+      "ref": "0.136.0"
     },
     "code-kit": {
-      "ref": "0.109.0"
+      "ref": "0.115.0"
     }
   },
   "targets": [
@@ -95,7 +95,14 @@
         "sha256",
         "text-anchor",
         "text-window",
-        "word-diff"
+        "word-diff",
+        "fence-body",
+        "panel-host",
+        "panel-session",
+        "run-slot",
+        "text-clip",
+        "editor-span",
+        "fences"
       ]
     },
     {
@@ -182,7 +189,23 @@
         "snapshot-browser",
         "snapshot-strings",
         "version-list",
-        "write-ports"
+        "write-ports",
+        "chat-host",
+        "copy-button",
+        "field-mapping-settings",
+        "insert-at-cursor",
+        "main-markdown-view",
+        "named-list-settings",
+        "panel-accept",
+        "panel-accept-strings",
+        "prompt-panel",
+        "prompt-panel-host",
+        "prompt-panel-strings",
+        "setting-status",
+        "settings-overview",
+        "shortcut-settings",
+        "status-bar-item",
+        "stream-area"
       ],
       "rewrite": [
         [

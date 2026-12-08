@@ -1,4 +1,4 @@
-// vendored from code-kit@0.109.0, src/ts/pure/critic-review.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.115.0, src/ts/pure/critic-review.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Review the CriticMarkup of a note: read the marks and comment threads, decide each change, comment, reply, resolve, show them as cards, and collect what is still open for the next
  *  round of a model.
  *

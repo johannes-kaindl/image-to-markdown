@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.131.0, src/apps/image-to-markdown/obsidian/guarded-write.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/image-to-markdown/obsidian/guarded-write.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Die Schreibwege der App in bestehende Notizen (Design Runde A): vor jedem Überschreiben ein Stand, geschrieben wird nur über genau dem Text, der gesichert ist. Eine einzelne Notiz bekommt einen Stand je Datei
 // (Kit `file-snapshot`), die Frontmatter-Migration über viele Notizen ist ein Lauf (Kit `run-snapshot`), der als Ganzes zurückgeholt wird. Scheitert die Sicherung, wird nicht geschrieben.
 

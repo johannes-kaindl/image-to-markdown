@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.131.0, src/obsidian/review-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/obsidian/review-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Prüfliste: Karten für Änderungen und Kommentare mit Annehmen, Ablehnen, Kommentar, Antworten und Erledigt — der Prüfen-Tab von
  * Diachronic, aber ohne Wissen über CriticMarkup, Notizen oder Editor. Der Baustein bekommt fertige Einträge und meldet Aktionen.
@@ -26,6 +26,7 @@
  * - **Kommentare an der Änderungskarte (Welle 42, K-B):** `comments` (Vorbild svg-studio `src/obsidian/panel/review.ts`, das die Zeile bis dahin selbst zeichnete) steht unter dem Ausschnitt, je Eintrag eine Zeile
  *   `div.okit-review-note` mit `strings.commentLabel` (fehlt sie, nur der Text); leere Einträge fallen weg. Ein Zusatzknopf `more` (etwa „Einzeln (3)“) steht hinter „Kommentar“, meldet an `onMore` (kein neuer Wert in `ReviewAction`)
  *   und ist auf gesperrten Karten gesperrt; mit `pressed` trägt er `aria-pressed`. Ohne beide Felder bleibt das DOM wie vorher. Wer sie nutzt, kopiert `REVIEW_LIST_CSS` neu.
+ * - **Ohne Kommentar** (`commentable: false`, Welle 42): Änderungskarten tragen nur Annehmen und Ablehnen (etwa die Treffer einer Regel, an denen ein Kommentar nichts steuert). Vorgabe `true`, das DOM bestehender Aufrufer bleibt.
  * - **Ohne Sprungziel** (`jumps: false`, Welle 42, K-B): der Rumpf einer Änderungskarte ist dann kein Knopf (keine Rolle, kein Tabstopp, kein `jump`), etwa in einem Dialog ohne Editor.
  * - **Kommentarkarte:** das Zitat der Stelle (oder `strings.orphan`, wenn `anchorText` `null` ist), der Faden, die Knöpfe Antworten und
  *   Erledigt. Ein erledigter Kommentar (`resolved`) trägt `is-resolved` und ist **eingeklappt**: eine Zeile (Autor und erste Zeile des
@@ -191,6 +192,8 @@ export interface ReviewListOptions {
   colorByAuthor?: boolean;
   onAction(action: ReviewAction, id: string): void | Promise<void>;
   onBulk(action: "accept-all" | "reject-all"): void | Promise<void>;
+  /** Vorgabe `true`: jede Änderungskarte hat den Knopf „Kommentar“. `false` (Welle 42, transmute): ohne ihn, wo ein Kommentar nichts steuert (Treffer einer Regel). */
+  commentable?: boolean;
   /** Vorgabe `true`: der Rumpf einer Änderungskarte springt (`jump`). `false`: er ist nur Text. */
   jumps?: boolean;
   /** Der Zusatzknopf einer Änderungskarte (`ReviewChange.more`). Läuft wie eine Aktion (eine zur Zeit, Fehler an `onError`). */
@@ -398,7 +401,7 @@ export function buildReviewList(parent: HTMLElement, opts: ReviewListOptions): H
         acceptBtn.setAttribute("aria-pressed", String(item.decision === "accepted"));
         rejectBtn.setAttribute("aria-pressed", String(item.decision === "rejected"));
       }
-      button(actions, "okit-review-comment", strings.comment, act("comment", item.id));
+      if (opts.commentable !== false) button(actions, "okit-review-comment", strings.comment, act("comment", item.id));
       if (item.more) {
         const moreBtn = button(actions, "okit-review-more-btn", item.more.label, () => opts.onMore?.(item.id), stale);
         if (item.more.pressed !== undefined) moreBtn.setAttribute("aria-pressed", String(item.more.pressed));

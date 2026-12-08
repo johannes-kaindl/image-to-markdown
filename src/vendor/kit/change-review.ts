@@ -1,4 +1,4 @@
-// vendored from code-kit@0.109.0, src/ts/pure/change-review.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.115.0, src/ts/pure/change-review.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Review a proposed text before it is written: split the difference into sections, let each section (or each word change in it) be
  *  accepted, rejected or commented, build the resulting text and the feedback for the next round.
  *
@@ -28,6 +28,7 @@
 import { clipContext } from "./clip-context";
 import type { ProposalScope } from "./critic-proposal";
 import { diffLines, groupHunks, type DiffLine } from "./diff";
+import { capText } from "./text-clip";
 import { detectEol } from "./text-window";
 import { applyWordChanges, diffWords, tokenizeWords, wordDiffSegments, type DiffSegment, type WordChange, type WordToken } from "./word-diff";
 
@@ -319,7 +320,6 @@ function mixedResult(set: ChangeSet, decisions: ChangeDecisions, verdicts: reado
 }
 
 const tail = (text: string, radius: number): string => (text.length > radius ? `…${text.slice(text.length - radius)}` : text);
-const head = (text: string, radius: number): string => (text.length > radius ? `${text.slice(0, radius)}…` : text);
 
 /** An added or removed run of line breaks alone would be invisible. */
 function visible(segments: readonly DiffSegment[]): DiffSegment[] {
@@ -336,7 +336,7 @@ function sectionSegments(s: ChangeSection, radius: number): DiffSegment[] {
   const out: DiffSegment[] = [];
   if (s.contextBefore !== "") out.push({ kind: "same", text: `${tail(s.contextBefore, radius)}\n` });
   out.push(...visible(body));
-  if (s.contextAfter !== "") out.push({ kind: "same", text: `\n${head(s.contextAfter, radius)}` });
+  if (s.contextAfter !== "") out.push({ kind: "same", text: `\n${capText(s.contextAfter, radius)}` });
   return out;
 }
 
@@ -445,7 +445,7 @@ const oneLine = (text: string): string => text.replace(/\r?\n/g, " / ");
 /** The feedback as a text block for the next instruction, one line per entry; `""` without entries. Quotes are cut to `quote` characters (default 200), comments never. */
 export function formatChangeFeedback(feedback: readonly ChangeFeedback[], labels: ChangeFeedbackLabels, opts: { quote?: number } = {}): string {
   if (feedback.length === 0) return "";
-  const quote = (text: string): string => head(oneLine(text), opts.quote ?? DEFAULT_QUOTE);
+  const quote = (text: string): string => capText(oneLine(text), opts.quote ?? DEFAULT_QUOTE);
   const lines = feedback.map((f) => {
     const change = f.before === "" ? labels.insertion(quote(f.after)) : f.after === "" ? labels.deletion(quote(f.before)) : labels.substitution(quote(f.before), quote(f.after));
     return `- ${labels[f.verdict]}: ${change}${f.comment === undefined ? "" : ` (${labels.comment}: ${oneLine(f.comment)})`}`;

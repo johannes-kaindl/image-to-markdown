@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Changed
+- The sidebar now uses the task window shared by this family of plugins: the images and pages of a note are cards that run one after another, with **Stop** and **Stop all**, a common thinking block, a copy button, and the write actions as buttons below the result.
+- The settings page is laid out in areas with subpages. The time limit for the Apple Shortcut is entered in seconds (stored as before), and the frontmatter fields and categories are one row each. Nothing to migrate.
+- Vendored from obsidian-kit 0.136.0 and code-kit 0.115.0.
+
+### Added
+- Command “Toggle thinking”.
+
+### Removed
+- The setting “Expand thinking by default”.
+
+### Fixed
+- Cards remember the note they were scanned from: switching or renaming the note while a run is in progress no longer mixes up where the result is written.
+
 ## [0.39.0] — 2026-12-06
 
 ### Changed

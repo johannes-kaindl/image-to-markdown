@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.131.0, src/pure/block-writer.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/pure/block-writer.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: 3d-codeblocks `src/obsidian/block-writer.ts` (Kit-Kandidat seit 2026-07-25 laut
 // Dach-REGISTRY, gehoben 2026-11-02 ins Kit nach Bibliothek-ab-Eins fuer svg-studio). Inhalt
 // unveraendert uebernommen: kein obsidian-Import, die Obsidian-Seite steht in
@@ -6,6 +6,12 @@
 // auf `getSectionInfo`) ist die Domaenen-Annahme dieses Moduls: Codeblock-Zeilen einer Notiz.
 // Einzige Abweichung: Indexzugriffe tragen `?? ""`, weil das Kit `noUncheckedIndexedAccess` setzt;
 // die Stellen sind durch die davor laufende Zeilenpruefung bereits im Bereich, das Verhalten bleibt.
+//
+// ## Seit Welle 42: der Vergleich und der neue Text kommen aus code-kit `pure/fence-body`
+//
+// `writeBlockBody` ruft `replaceFenceBody`, `replaceLines` ruft `replaceLinesIfUnchanged`; die eigenen Helfer (Zaunzeile, Zeilenenden, BOM) stehen jetzt dort. Neu gegen vorher, nur beim
+// Rumpf: die Zeile an `lineEnd` muss den Block schliessen (oder die leere letzte Zeile eines nie geschlossenen Blocks sein), und keine Zeile des neuen Rumpfs darf ihn schliessen
+// (Opus-Review Welle 42, F1: eine Modellantwort brach aus dem Block aus). Beides wirft `BlockChangedError`.
 //
 // Schreibt den Rumpf eines Codeblocks zurueck in die Notiz — zweigleisig.
 //
@@ -21,7 +27,7 @@
 // ## Seit der Aufnahme von K9 Etappe 2 ueber `editAtomic` (`./note-edit`)
 //
 // `writeBlockBody` und `replaceLines` tragen die Zweigleisigkeit (Editor, sonst `vault.process`) nicht mehr selbst: beide uebergeben `editAtomic` eine `decide`, die den Fingerabdruck
-// pruefen (`bodyMatches`, `linesAt`) und den ganzen neuen Text liefern. Die Signaturen sind unveraendert, beide werfen `BlockChangedError`, wenn die Stelle nicht mehr passt; ein
+// prueft und den ganzen neuen Text liefert. Die Signaturen sind unveraendert, beide werfen `BlockChangedError`, wenn die Stelle nicht mehr passt; ein
 // Wurf von `vault.process` kommt unveraendert beim Aufrufer an (wie vorher). Aufrufer ausserhalb des Kits: `3d-codeblocks` (`block-child.ts`, `shapes-convert.ts`), `json-editor`
 // (`repair-flow.ts`), siehe MIGRATION.
 //
@@ -49,7 +55,8 @@
 // **Wohin `beforeWrite` gehoert:** nicht hierher. `editAtomic` kennt keinen asynchronen Haken (er brauchte ein `await` im einen Zug); den Schnappschuss vor dem Ueberschreiben setzt
 // `acceptIntoBlock` in `panel-accept` davor, mit dem Stand von `locateBlock`.
 
-import { editAtomic, type EditResult } from "./note-edit";
+import { replaceFenceBody, replaceLinesIfUnchanged } from "./fence-body";
+import { editAtomic, type EditDecision, type EditResult } from "./note-edit";
 
 /** Zeilen des Blocks: `lineStart` ist die ```-Zeile, `lineEnd` die schliessende. */
 export interface BlockLocation {
@@ -91,119 +98,12 @@ export class BlockChangedError extends Error {
   }
 }
 
-/** Zeilen zwischen den Fences, oder `null`, wenn die Stelle nicht mehr passt. */
-function bodyAt(content: string, loc: BlockLocation): string | null {
-  const lines = content.split("\n");
-  // Negative oder nicht-ganzzahlige Indizes wuerden Array.slice stillschweigend
-  // vom Ende her interpretieren (bzw. bei anderen Werten abstuerzen) statt die
-  // Stelle abzulehnen — das genaue Gegenteil dessen, was diese Funktion soll.
-  if (
-    !Number.isInteger(loc.lineStart) ||
-    !Number.isInteger(loc.lineEnd) ||
-    loc.lineStart < 0 ||
-    loc.lineEnd >= lines.length ||
-    loc.lineStart >= loc.lineEnd
-  )
-    return null;
-  return lines.slice(loc.lineStart + 1, loc.lineEnd).join("\n");
-}
-
-// Obsidian liefert den gerenderten Blockquelltext immer mit \n, aber eine unter
-// Windows gespeicherte Notiz kann auf der Platte \r\n enthalten. Ohne Normalisierung
-// wuerde der Abgleich bei jedem Schreibversuch auf solchen Notizen fehlschlagen —
-// fail-safe, aber dauerhaft nutzlos. \r\n → \n aendert die Zeilenzahl nicht, die
-// Positionen in `loc` bleiben also gueltig. Normalisiert wird nur fuer den Vergleich;
-// geschrieben wird immer der unveraenderte Text.
-//
-// Ein nach dem \r\n-Abgleich verbleibendes einzelnes \r ist der Rest eines \r\n,
-// dessen \n bereits anderswo als Trenner verbraucht wurde — typisch fuer ein aus
-// einer CRLF-Notiz extrahiertes Fragment mit einzeiligem Rumpf (`expectedBody` kommt
-// von Obsidian genauso zustande wie `bodyAt` unten: split("\n") + slice + join, nur
-// die letzte Zeile verliert dabei ihr \n, das \r bleibt haengen). Es einfach zu
-// entfernen (statt zu \n zu machen) haelt den Vergleich symmetrisch zu `bodyAt`, das
-// fuer denselben Rumpf nie ein trailing \n anhaengt — ein \r→\n wuerde die eine Seite
-// um ein Zeichen laenger machen und den Abgleich dauerhaft verfehlen.
-function normalizeLineEndings(text: string): string {
-  return text.replace(/\r\n/g, "\n").replace(/\r/g, "");
-}
-
-// Backtick- UND Tilde-Fences sind gueltiges CommonMark und werden von Obsidian
-// gerendert (~~~3d faehrt genauso wie ```3d) -- nur Backticks zu akzeptieren wuerde
-// einen gerenderten Block treffen, der sich nie speichern liesse.
-const FENCE_LINE = /^\s*(?:`{3,}|~{3,})(.*)$/;
-
-/** Sprache der eroeffnenden Fence in `line`, oder `null`, wenn dort keine Fence steht.
-    Nur das erste Token des Info-Strings zaehlt (` ```3d extra ` ist immer noch „3d“) --
-    sonst wuerde ein Block mit zusaetzlichen Info-String-Woertern nie mehr gespeichert. */
-function fenceLanguage(line: string | undefined): string | null {
-  if (line === undefined) return null;
-  const match = FENCE_LINE.exec(line);
-  if (!match) return null;
-  return (match[1] ?? "").trim().split(/\s+/)[0] ?? "";
-}
-
-/** Steht an `loc.lineStart` wirklich eine Fence in der erwarteten Sprache? */
-function fenceMatches(content: string, loc: BlockLocation): boolean {
-  if (!Number.isInteger(loc.lineStart) || loc.lineStart < 0) return false;
-  const lang = fenceLanguage(content.split("\n")[loc.lineStart]);
-  return lang !== null && lang.toLowerCase() === loc.fence.trim().toLowerCase();
-}
-
-function bodyMatches(content: string, loc: BlockLocation, expectedBody: string): boolean {
-  const normalized = normalizeLineEndings(content);
-  if (!fenceMatches(normalized, loc)) return false;
-  return bodyAt(normalized, loc) === normalizeLineEndings(expectedBody);
-}
-
-// Schreibt `nextBody` (immer \n) nicht einfach so in eine CRLF-Notiz — sonst blieben
-// die Zeilen des Blocks \n-terminiert, waehrend der Rest der Notiz \r\n behaelt. Das
-// widerspricht dem Prinzip, das `block-edit.ts` fuer die view-Zeile schon durchzieht:
-// Zeilenumbrueche bleiben innerhalb einer Notiz einheitlich.
-//
-// "crlf" | "lf" | null — null heisst: an dieser Stelle kein Signal (leerer Text).
-type LineEndingStyle = "crlf" | "lf";
-
-function lineEndingSignal(text: string): LineEndingStyle | null {
-  if (text.includes("\r\n")) return "crlf";
-  // Der Rumpf wird per `split("\n")` + `slice` + `join("\n")` aus dem Rohtext
-  // gewonnen. Dabei verliert nur die letzte Zeile ihr `\n` (war der Trenner),
-  // das zugehoerige `\r` bleibt aber als Suffix erhalten — genau daran erkennt
-  // man CRLF bei einem einzeiligen Rumpf.
-  if (text.endsWith("\r")) return "crlf";
-  if (text.includes("\n")) return "lf";
-  return null;
-}
-
-/** Stil an der Stelle selbst, sonst Stil der ganzen Notiz, sonst LF. */
-function resolveLineEndingStyle(content: string, loc: BlockLocation): LineEndingStyle {
-  const rawBody = bodyAt(content, loc);
-  return (rawBody !== null ? lineEndingSignal(rawBody) : null) ?? lineEndingSignal(content) ?? "lf";
-}
-
-// Erst auf \n normalisieren, DANN den Zielstil anwenden — sonst wuerde ein bereits
-// CRLF-artiger `nextBody` zu \r\r\n. Bei CRLF bekommt JEDE Zeile (auch die letzte)
-// ein eigenes trailing \r, weil `replaceBody` die Zeilen anschliessend nur mit
-// einem schlichten "\n" zusammenfuegt (siehe unten) — das \r muss also Teil der
-// Zeile selbst sein, nicht des Trenners.
-function applyLineEndingStyle(text: string, style: LineEndingStyle): string {
-  const lf = normalizeLineEndings(text);
-  if (style === "lf") return lf;
-  return lf
-    .split("\n")
-    .map((line) => `${line}\r`)
-    .join("\n");
-}
-
-function replaceBody(content: string, loc: BlockLocation, nextBody: string): string {
-  const lines = content.split("\n");
-  return [
-    ...lines.slice(0, loc.lineStart + 1),
-    ...nextBody.split("\n"),
-    ...lines.slice(loc.lineEnd),
-  ].join("\n");
-}
-
 type Verdict = "ok" | "changed";
+
+/** Der ganze neue Text oder die Ablehnung, wie `editAtomic` sie erwartet. */
+function decided(next: string | null): EditDecision<Verdict> {
+  return next === null ? { outcome: "changed", next: null } : { outcome: "ok", next };
+}
 
 /** Ergebnis von `editAtomic` in die Zusage der Schreiber uebersetzen: Fehler des Schreibens kommen unveraendert an, eine nicht mehr passende Stelle ist `BlockChangedError`. */
 function settle(r: EditResult<Verdict>): void {
@@ -211,6 +111,8 @@ function settle(r: EditResult<Verdict>): void {
   if (r.outcome === "changed") throw new BlockChangedError();
 }
 
+/** Rumpf des Blocks ersetzen. Wirft `BlockChangedError`, wenn code-kit `replaceFenceBody` ablehnt: Zaunsprache oder Rumpf passen nicht mehr, `loc.lineEnd` schliesst den Block
+    nicht, oder eine Zeile von `nextBody` wuerde ihn schliessen. Wer das Letzte ehrlich melden will, fragt vorher code-kit `fences` `closesFence`. */
 export async function writeBlockBody(
   ports: WritePorts,
   loc: BlockLocation,
@@ -221,31 +123,11 @@ export async function writeBlockBody(
     await editAtomic<Verdict>(
       ports,
       loc.path,
-      (content) => {
-        // Fingerabdruck von Fence und Rumpf gegen den Text, ueber den geschrieben wird (Z1): kein Fenster zwischen Pruefen und Schreiben.
-        if (!bodyMatches(content, loc, expectedBody)) return { outcome: "changed", next: null };
-        const styledNextBody = applyLineEndingStyle(nextBody, resolveLineEndingStyle(content, loc));
-        // Auch bei leerem Rumpf (Fences direkt aneinander) richtig: `replaceBody` setzt die Zeilen zwischen die beiden Fences.
-        return { outcome: "ok", next: replaceBody(content, loc, styledNextBody) };
-      },
+      // Geprueft wird gegen den Text, ueber den geschrieben wird (Z1): kein Fenster zwischen Pruefen und Schreiben.
+      (content) => decided(replaceFenceBody(content, loc, expectedBody, nextBody)),
       { persistWaitMs: 0 },
     ),
   );
-}
-
-const BOM = "\uFEFF";
-
-// Nur der VERGLEICH ist gegenueber einem fuehrenden BOM nachsichtig (Zeile 0 der Notiz
-// und `expected`); geschrieben wird das BOM unveraendert zurueck.
-function stripBom(text: string): string {
-  return text.startsWith(BOM) ? text.slice(1) : text;
-}
-
-function linesAt(content: string, from: number, to: number): string | null {
-  const lines = stripBom(normalizeLineEndings(content)).split("\n");
-  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < from || to >= lines.length)
-    return null;
-  return lines.slice(from, to + 1).join("\n");
 }
 
 /** Ganze Zeilen `from..to` (0-basiert, inklusive) ersetzen — fürs Umwandeln Block ↔ Datei,
@@ -253,7 +135,7 @@ function linesAt(content: string, from: number, to: number): string | null {
     Vorsicht wie dort: stimmt der Bereich nicht mehr, wird nichts geschrieben. Eine leere
     Ersetzung ergibt EINE leere Zeile (kein Zeilenverlust). Zeilen ausserhalb des Bereichs
     bleiben byte-identisch; die Ersatzzeilen tragen den dominanten Stil der Notiz
-    (`lineEndingSignal`: irgendwo \r\n → CRLF, sonst LF). */
+    (irgendwo \r\n → CRLF, sonst LF). */
 export async function replaceLines(
   ports: WritePorts,
   path: string,
@@ -262,24 +144,5 @@ export async function replaceLines(
   expected: string,
   replacement: string,
 ): Promise<void> {
-  const want = stripBom(normalizeLineEndings(expected));
-  settle(
-    await editAtomic<Verdict>(
-      ports,
-      path,
-      (current) => {
-        if (linesAt(current, from, to) !== want) return { outcome: "changed", next: null };
-        const style = lineEndingSignal(current) ?? "lf";
-        const lines = current.split("\n");
-        const next = applyLineEndingStyle(replacement, style).split("\n");
-        // Letzte Zeile der Notiz ohne Zeilenende: kein \r anhaengen, ausser sie hatte eines.
-        if (to === lines.length - 1 && !(lines[to] ?? "").endsWith("\r")) {
-          next[next.length - 1] = (next[next.length - 1] ?? "").replace(/\r$/, "");
-        }
-        if (from === 0 && (lines[0] ?? "").startsWith(BOM)) next[0] = BOM + (next[0] ?? "");
-        return { outcome: "ok", next: [...lines.slice(0, from), ...next, ...lines.slice(to + 1)].join("\n") };
-      },
-      { persistWaitMs: 0 },
-    ),
-  );
+  settle(await editAtomic<Verdict>(ports, path, (current) => decided(replaceLinesIfUnchanged(current, from, to, expected, replacement)), { persistWaitMs: 0 }));
 }

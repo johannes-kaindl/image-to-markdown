@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.131.0, src/apps/image-to-markdown/core/prompts.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/image-to-markdown/core/prompts.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { t } from "../../../kit/i18n";
 
 /** Default-Vision-Prompt in der aktuellen Sprache (zur Aufrufzeit, nach setLang). */
@@ -35,4 +35,10 @@ export function builtinPromptText(id: string): string {
 export function resolvePromptText(id: string, customDefault: string): string {
   if (id !== "default" && isPromptPreset(id)) return builtinPromptText(id);
   return customDefault.trim() ? customDefault : defaultVisionPrompt();
+}
+
+/** Hängt den freiwilligen Zusatz aus dem Auftragsfeld an den Prompt; leer ändert nichts. */
+export function withHint(prompt: string, hint: string | undefined): string {
+  const h = hint?.trim();
+  return h ? `${prompt}\n\n${h}` : prompt;
 }

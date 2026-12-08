@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.131.0, src/apps/image-to-markdown/core/request-params.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/image-to-markdown/core/request-params.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Reiner Kern: der Sampling-Modus DIESES Plugins und die Migration des Altfelds `suppressThinking`
 // (geladen wird mit `loadRequestSettings` aus dem Kit). Obsidian-frei. Den Request selbst baut seit dem
 // Verbindungs-Tausch die Kit-Verbindung (`createLlmConnection`, Modus `MODE`, kein `maxTokens`).

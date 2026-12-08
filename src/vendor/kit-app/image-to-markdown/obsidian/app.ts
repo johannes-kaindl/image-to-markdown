@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.131.0, src/apps/image-to-markdown/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/image-to-markdown/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { type App, type Plugin, WorkspaceLeaf, Notice, Editor, Menu, Platform, type TFile } from "obsidian";
 import { migrateVisionModel, defaultSettings, ImageToMarkdownSettings, ImageToMarkdownSettingTab, migrateEndpoints, fmMapFromSettings } from "./settings";
 import { mergeSettings } from "../../../kit/settings";
@@ -16,7 +16,11 @@ import { obsidianHttp } from "./http";
 import { runImgToMd, findImageEmbeds, ImgToMdIO, writeTranscripts, writeDescriptions, type OverwriteChoice, SUPPORTED_EXTS, classifySource, extOf, buildSelfSourceItem, resolveDestDir, basenameNoExt } from "../core/img-to-md";
 import { findExistingTranscript, findExistingDescription, BacklinkLookup } from "../core/backlinks";
 import { resolvePromptText, isPromptPreset, PROMPT_PRESETS, promptPresetLabel, normalizePreset } from "../core/prompts";
-import { ImgToMdView, VIEW_TYPE_IMGMD, ImgToMdViewDeps } from "./view";
+import { ImgToMdView, VIEW_TYPE_IMGMD } from "./view";
+import { ImgDesk, type ImgToMdViewDeps } from "./desk";
+import { registerThinkingCommand } from "../../../kit-obsidian/model-bar";
+import { statusBarEnabled } from "../../../kit-obsidian/status-bar-item";
+import { withHint } from "../core/prompts";
 import { ImgItem } from "../core/img-to-md-state";
 import { buildDescribePrompt } from "../core/describe";
 import { buildRefineMessages } from "../core/refine";
@@ -27,16 +31,14 @@ import { createPdfRenderer, type PdfEngine, type PdfRenderer } from "./pdf-rende
 import { writePdfTranscript, countNonWhitespace, PDF_TEXTLAYER_MIN_CHARS } from "../core/pdf-to-md";
 import { MIGRATION_RUN_ORIGIN, currentNoteText, editNoteText, replaceNoteText, runMigrationWrites } from "./guarded-write";
 import { CHANGE_REVIEW_DEFAULT, changeFeedbackText, createChangeReviewHook, openChangeReview } from "../../../kit-obsidian/change-review";
-import { addSnapshotBrowserCommand, buildSnapshotBrowserButton, type SnapshotBrowserOptions } from "../../../kit-obsidian/snapshot-browser";
+import { addSnapshotBrowserCommand, type SnapshotBrowserOptions } from "../../../kit-obsidian/snapshot-browser";
 import { resolveSnapshotBrowserStrings } from "../../../kit-obsidian/snapshot-strings";
 import type { ChangeReviewHook } from "../../../kit/change-review";
-import { CardCache } from "../core/card-cache";
 import { diffMappings, planMigration, type MigrationPlan } from "../core/fm-migration";
 import { cliState, imageCliActions } from "./cli";
 import { registerCliActions } from "../../../kit-obsidian/cli-actions";
 import { askMigration } from "./migration-modal";
 import type { FrontmatterMap } from "../core/frontmatter-map";
-import { copyToClipboard } from "../../../kit-obsidian/clipboard";
 import { createShortcutsBridge, type ShortcutsBridge } from "../../../kit-obsidian/shortcuts-bridge";
 import type { OcrOptions, OcrProviderApi, OcrProviderError } from "../../../kit/ocr-provider";
 import type { DescribeProviderApi, DescribeProviderError } from "../../../kit/describe-provider";
@@ -44,6 +46,7 @@ import { createDescribeProviderApi, type DescribeRawOut } from "../core/describe
 import { createOcrProviderApi, shortcutResultToOcr } from "../core/ocr-api";
 import { createNote } from "../../../kit-obsidian/create-note";
 import { openNote } from "../../../kit-obsidian/open-note";
+import { openPluginSettings } from "../../../kit-obsidian/plugin-settings";
 import { resolveLinkTarget } from "../../../kit-obsidian/resolve-link";
 import { openSidebarView } from "../../../kit-obsidian/sidebar-view";
 import { vaultDirname } from "../../../kit/vault-path";
@@ -75,7 +78,9 @@ export class ImageToMarkdownApp {
   }
   /** Der offene Settings-Tab hängt hier die Fähigkeits-Anzeige ein: sie folgt dem Modell der Zeile. */
   onSourceResolved?: () => void;
-  private pendingCards = new CardCache();
+  /** Ablauf und Sitzung des Auftrags-Fensters; lebt mit dem Plugin. */
+  desk!: ImgDesk;
+  private viewDeps!: ImgToMdViewDeps;
   /** Anbieter-API v1 (Spec Baustein 4/D, Kit-Vertrag `ocr-provider`) — Konsumenten fragen
    *  `app.plugins.plugins["image-to-markdown"].api`, nie die Brücke direkt. Sofort in onload
    *  gesetzt (Muster lingotuner): sobald das Plugin-Objekt sichtbar ist, soll `api` da sein. */
@@ -103,6 +108,8 @@ export class ImageToMarkdownApp {
     const folded = migrateVisionModel(saved as { visionModel?: unknown } | null, migratedEps.length ? migratedEps : defaultSettings().visionEndpoints);
     this.settings.visionEndpoints = folded.endpoints;
     delete (this.settings as { visionModel?: unknown }).visionModel;
+    // „Expand thinking by default“ ist entfallen (Chat-Kanon E4: im Lauf offen, danach zu): das Feld still entfernen.
+    delete (this.settings as { reasoningExpanded?: unknown }).reasoningExpanded;
     this.settings.choice = sanitizeChoice(this.settings.choice);
     this.settings.promptPreset = normalizePreset(this.settings.promptPreset);
     this.llm = createLlmConnection({
@@ -146,7 +153,19 @@ export class ImageToMarkdownApp {
     this.registerCli();
 
     this.plugin.addSettingTab(new ImageToMarkdownSettingTab(this.app, this.plugin, this));
-    this.plugin.registerView(VIEW_TYPE_IMGMD, (leaf: WorkspaceLeaf) => new ImgToMdView(leaf, this.makeImgViewDeps()));
+    this.viewDeps = this.makeImgViewDeps();
+    const { onRestored: _restored, pluginId: _id, ...snapshots } = this.versionOptions();
+    this.desk = new ImgDesk({
+      plugin: this.plugin,
+      deps: this.viewDeps,
+      open: () => { void this.activateImgMdView(); },
+      statusBar: () => statusBarEnabled(this.settings.showStatusBar),
+      snapshots,
+      openSettings: () => { openPluginSettings(this.app, this.plugin.manifest.id); },
+    });
+    this.plugin.register(() => this.desk.destroy());
+    this.plugin.registerView(VIEW_TYPE_IMGMD, (leaf: WorkspaceLeaf) => new ImgToMdView(leaf, this.viewDeps, this.desk));
+    registerThinkingCommand(this.plugin, () => this.imgViews()[0]?.thinkingTarget(), { strings: { lang: getLang() === "de" ? "de" : "en" } });
     this.plugin.addRibbonIcon("scan-text", "Image → Markdown", () => this.activateImgMdView());
     addSnapshotBrowserCommand(this.plugin, this.versionOptions());
     this.plugin.addCommand({ id: "open-sidebar", name: t("cmd.openSidebar"), callback: () => this.activateImgMdView() });
@@ -282,16 +301,16 @@ export class ImageToMarkdownApp {
 
   /** Zeichnet die Modellzeile samt Denk-Steuerung jeder offenen Sidebar aus dem Zustand neu (ohne Abruf). */
   private refreshThinkingControls(): void {
-    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_IMGMD)) {
-      if (leaf.view instanceof ImgToMdView) leaf.view.refreshThinking();
-    }
+    for (const view of this.imgViews()) view.refreshThinking();
+  }
+
+  private imgViews(): ImgToMdView[] {
+    return this.app.workspace.getLeavesOfType(VIEW_TYPE_IMGMD).flatMap((leaf) => (leaf.view instanceof ImgToMdView ? [leaf.view] : []));
   }
 
   /** Lädt die Modellliste jeder offenen Modellzeile neu (der Endpunkt hat gewechselt). */
   private reloadModelBars(): void {
-    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_IMGMD)) {
-      if (leaf.view instanceof ImgToMdView) leaf.view.reloadModels();
-    }
+    for (const view of this.imgViews()) view.reloadModels();
   }
 
   /** Backend-Auswahl der Anbieter-API (Spec Baustein 4/D): abstrahiert über die WEGE
@@ -438,7 +457,7 @@ export class ImageToMarkdownApp {
         if (run.manifest.origin === MIGRATION_RUN_ORIGIN) return t("versions.migrationRun");
         return run.manifest.origin.startsWith("restore:") ? resolveSnapshotBrowserStrings(strings).beforeRestore : run.manifest.origin;
       },
-      onRestored: () => { this.refreshImgViews(); },
+      onRestored: () => { this.refreshImgViews(); void this.desk.rescan(); },
     };
   }
 
@@ -503,7 +522,7 @@ export class ImageToMarkdownApp {
         }
         return items;
       },
-      transcribeStream: async (sourcePath, item, onContent, onReasoning, signal, page, onContentReset) => {
+      transcribeStream: async (sourcePath, item, onContent, onReasoning, signal, page, onContentReset, hint) => {
         let filePath: string; let ext: string;
         if (item.selfSource) { filePath = sourcePath; ext = item.ext; }
         else {
@@ -535,14 +554,14 @@ export class ImageToMarkdownApp {
             try { layerText = await this.pdf.extractPageText(bytes, page ?? 1); } catch { layerText = ""; }
             if (countNonWhitespace(layerText) >= PDF_TEXTLAYER_MIN_CHARS) {
               const fmt = t("pdf.textLayerPrompt");
-              return this.callLlm([{ role: "user", content: `${fmt}\n\n${layerText}` }], streamHandlers(onContent, onReasoning, signal, onContentReset), true);
+              return this.callLlm([{ role: "user", content: `${withHint(fmt, hint)}\n\n${layerText}` }], streamHandlers(onContent, onReasoning, signal, onContentReset), true);
             }
           }
           dataUrl = await this.pdf.renderPage(bytes, page ?? 1, scale);
         } else {
           dataUrl = binaryToDataUrl(await this.app.vault.adapter.readBinary(filePath), ext);
         }
-        const prompt = resolvePromptText(this.settings.promptPreset, this.settings.visionPrompt);
+        const prompt = withHint(resolvePromptText(this.settings.promptPreset, this.settings.visionPrompt), hint);
         return this.callLlm(this.imageMessages(dataUrl, prompt), streamHandlers(onContent, onReasoning, signal, onContentReset), true);
       },
       writeTranscripts: async (sourcePath, entries) => {
@@ -558,7 +577,7 @@ export class ImageToMarkdownApp {
         const destDir = resolveDestDir(this.settings.exportFolder, selfDir);
         return writePdfTranscript(this.makeImgIO(), sourcePath, { raw, link }, pages, this.settings.pdfPageSeparator, overwritePath, embed, { selfSource: self, destDir, range, knownBody, map: this.fmMap() });
       },
-      describeStream: async (sourcePath, item, onContent, onReasoning, signal, onContentReset) => {
+      describeStream: async (sourcePath, item, onContent, onReasoning, signal, onContentReset, hint) => {
         let filePath: string; let ext: string;
         if (item.selfSource) { filePath = sourcePath; ext = item.ext; }
         else {
@@ -577,7 +596,7 @@ export class ImageToMarkdownApp {
         } else {
           dataUrl = binaryToDataUrl(await this.app.vault.adapter.readBinary(filePath), ext);
         }
-        const prompt = buildDescribePrompt(this.settings.describeTaxonomy, getLang());
+        const prompt = withHint(buildDescribePrompt(this.settings.describeTaxonomy, getLang()), hint);
         const r = await this.callLlm(this.imageMessages(dataUrl, prompt), streamHandlers(onContent, onReasoning, signal, onContentReset), true);
         return { raw: r.content, reasoning: r.reasoning, model: r.model, finishReason: r.finishReason };
       },
@@ -586,7 +605,6 @@ export class ImageToMarkdownApp {
         return this.callLlm(messages, streamHandlers(onContent, onReasoning, signal, onContentReset), true);
       },
       getTaxonomy: () => this.settings.describeTaxonomy,
-      versionsButton: (host) => { buildSnapshotBrowserButton(host, this.app, { ...this.versionOptions(), path: () => this.app.workspace.getActiveFile()?.path ?? null }); },
       writeDescriptions: async (sourcePath, entries) => {
         const self = classifySource(extOf(sourcePath)) !== null;
         const selfDir = self ? this.app.fileManager.getNewFileParent(sourcePath).path : undefined;
@@ -613,19 +631,14 @@ export class ImageToMarkdownApp {
       getPreset: () => this.settings.promptPreset,
       setPreset: (id: string) => { this.settings.promptPreset = isPromptPreset(id) ? id : "default"; void this.saveSettings(); },
       thinkingState: () => this.thinkingState(),
-      getReasoningExpanded: () => this.settings.reasoningExpanded,
       setThinkingLevel: (l: ThinkingLevel) => this.setThinkingLevel(l),
       openPath: this.openPath,
-      copyText: (text: string) => { void copyToClipboard(text, { copiedMessage: t("notice.copied"), failedMessage: t("notice.copyFailed") }); },
-      cardCache: this.pendingCards,
-      activeElement: () => activeDocument.activeElement,
+      usesEndpoint: (item, mode) => !(this.settings.ocrMethod === "shortcut" && mode === "transcribe" && item.kind !== "pdf"),
     };
   }
 
   private refreshImgViews(): void {
-    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_IMGMD)) {
-      if (leaf.view instanceof ImgToMdView) void leaf.view.refresh();
-    }
+    for (const view of this.imgViews()) void view.refresh();
   }
 
   async activateImgMdView() {
@@ -641,4 +654,7 @@ export class ImageToMarkdownApp {
   }
 
   async saveSettings() { await this.plugin.saveData(this.settings); }
+
+  /** Der Schalter „Statusleiste“ der Einstellungen. */
+  setStatusBarVisible(on: boolean): void { this.desk.panelHost.setStatusBarVisible(on); }
 }

@@ -1,9 +1,5 @@
-// vendored from obsidian-kit@0.131.0, src/apps/image-to-markdown/core/img-to-md-state.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { t } from "../../../kit/i18n";
-import { isTruncated } from "../../../kit/sampling-profiles";
-import type { ParsedDescription } from "./describe";
-import { EMPTY_ROUNDS, pushRound, selectRound, refineBase, type Rounds } from "../../../kit/rounds";
-
+// vendored from obsidian-kit@0.136.0, src/apps/image-to-markdown/core/img-to-md-state.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+/** Eine Quelle der aktiven Notiz (Bild oder PDF). */
 export interface ImgItem {
   raw: string;
   link: string;
@@ -18,12 +14,9 @@ export interface ImgItem {
   selfSource?: boolean;   // true = die aktive Datei selbst ist die Quelle (embed dann immer false)
 }
 
-/** Eine Version der Karte. rounds[0] ist das Original (feedback "", basedOn null), rounds[k] die k-te
- *  Nachbesserung; basedOn ist der Index der Version, auf der sie aufbaut (der aktive Stand beim Absenden). */
-export interface RefineRound { feedback: string; text: string; reasoning: string; basedOn: number | null; }
-
 export type CardStatus = "streaming" | "done" | "error" | "written";
 
+/** Eine Karte (Bild oder PDF-Seite) in der Sicht der Schreib-Aufteilung `partitionDoneCards`; die Sitzung selbst steht in `./session`. */
 export interface ImgCard {
   item: ImgItem;
   index: number;
@@ -41,17 +34,11 @@ export interface ImgCard {
   mode?: "transcript" | "description";
   category?: string | null;
   tags?: string[];
-  /** In-Session-Nachbesserungs-Chat (#7 v2). base = Original-Transkription, rounds = je Runde
-   *  Feedback + Ergebnis + Reasoning; active = kanonische Version (0 = Original, k = k-te Runde),
-   *  gespiegelt in card.text. Reitet auf dem CardCache. */
-  refine?: Rounds<RefineRound>;
 }
 
-/** Reine View-Buchhaltung für die IMG→MD-Sidebar: Bild-Auswahl + Ergebnis-Karten.
- *  Kein DOM, kein I/O — die View rendert daraus, das Wiring liefert die Daten. */
+/** Die Bild-Auswahl der Seitenleiste. Karten und Ergebnisse hält die Sitzung (`./session`). */
 export class ImgToMdState {
   items: ImgItem[] = [];
-  cards: ImgCard[] = [];
   private selected = new Set<string>();   // nach link
 
   setItems(items: ImgItem[]): void {
@@ -80,113 +67,6 @@ export class ImgToMdState {
   }
 
   selectedItems(): ImgItem[] { return this.supported().filter(i => this.selected.has(i.link)); }
-
-  startCards(): ImgCard[] {
-    const sel = this.selectedItems();
-    const units: { item: ImgItem; page?: number }[] = [];
-    for (const item of sel) {
-      if (item.kind === "pdf" && item.range) {
-        for (let p = item.range.from; p <= item.range.to; p++) units.push({ item, page: p });
-      } else {
-        units.push({ item });
-      }
-    }
-    this.cards = units.map((u, k) => ({
-      item: u.item, page: u.page, index: k + 1, total: units.length,
-      text: "", reasoning: "", model: "", status: "streaming",
-    }));
-    return this.cards;
-  }
-
-  appendContent(i: number, t: string): void { const c = this.cards[i]; if (c) c.text += t; }
-  appendReasoning(i: number, t: string): void { const c = this.cards[i]; if (c) c.reasoning += t; }
-  /** Der bisher gezeigte Text erwies sich als Denken (Gemma 4 ohne Öffner, Kit `onContentReset`): verwerfen. */
-  resetContent(i: number): void { const c = this.cards[i]; if (c) c.text = ""; }
-
-  setDone(i: number, finishReason?: string): void {
-    const c = this.cards[i]; if (!c) return;
-    const truncated = isTruncated(finishReason);
-    if (truncated) c.truncated = true;
-    if (c.text.trim()) c.status = "done";
-    // Leer UND abgeschnitten ist der haeufige Reasoning-Fall: das Denken hat das Antwortbudget
-    // aufgebraucht. "Leeres Transkript" liest sich dann wie "nichts erkannt" und schickt die
-    // Fehlersuche ans Bild statt ans Limit.
-    else { c.status = "error"; c.error = t(truncated ? "core.truncatedEmpty" : "core.emptyTranscript"); }
-  }
-
-  setDescribed(i: number, parsed: ParsedDescription, model: string, finishReason?: string): void {
-    const c = this.cards[i]; if (!c) return;
-    const truncated = isTruncated(finishReason);
-    if (truncated) c.truncated = true;
-    c.text = parsed.prose;
-    c.category = parsed.category;
-    c.tags = parsed.tags;
-    c.mode = "description";
-    c.model = model;
-    if (parsed.prose.trim()) c.status = "done";
-    else { c.status = "error"; c.error = t(truncated ? "core.truncatedEmpty" : "core.emptyTranscript"); }
-  }
-
-  setError(i: number, msg: string): void { const c = this.cards[i]; if (c) { c.status = "error"; c.error = msg; } }
-  markWritten(i: number, path: string): void { const c = this.cards[i]; if (c) { c.status = "written"; c.writtenPath = path; } }
-  /** Setzt eine Karte für einen Retry zurück: leert Inhalt/Modell/Fehler, Status → streaming. */
-  resetCard(i: number): void {
-    const c = this.cards[i]; if (!c) return;
-    c.text = ""; c.reasoning = ""; c.model = ""; c.status = "streaming"; c.error = undefined; c.truncated = undefined; c.writtenPath = undefined;
-  }
-  /** Committet eine erfolgreiche Nachbesserung als neue Runde: legt beim ersten Mal das Original
-   *  (die vorige card.text — während des Streamens nicht mutiert) als rounds[0] ab, hängt die Runde
-   *  an (basedOn = der aktive Stand) und wählt sie. Status → done (written-Karte re-schreibbar,
-   *  writtenPath bleibt). */
-  commitRefineRound(i: number, feedback: string, text: string, reasoning: string): void {
-    const c = this.cards[i]; if (!c) return;
-    const prev = c.refine ?? pushRound(EMPTY_ROUNDS as Rounds<RefineRound>, { feedback: "", text: c.text, reasoning: "", basedOn: null });
-    c.refine = pushRound(prev, { feedback, text, reasoning, basedOn: refineBase(prev) });
-    c.text = text;
-    c.status = "done";
-  }
-
-  /** Wählt die kanonische Version (0 = Original, k = k-te Runde) und spiegelt card.text. Ein
-   *  ungültiger Index wird abgelehnt (Kit-Verhalten), nicht geklemmt. Status bleibt done. */
-  selectRefineVersion(i: number, index: number): void {
-    const c = this.cards[i]; const r = c?.refine; if (!c || !r) return;
-    const next = selectRound(r, index);
-    if (next === r) return;   // ungültig oder schon aktiv → kein Status-/Text-Flip
-    c.refine = next;
-    c.text = next.rounds[next.active]?.text ?? c.text;
-    c.status = "done";
-  }
-
-  /** Karten-Indizes mit Fehlerstatus (für „Fehlgeschlagene erneut"). */
-  failedCardIndices(): number[] { return this.cards.map((c, i) => ({ c, i })).filter(x => x.c.status === "error").map(x => x.i); }
-  doneCardIndices(): number[] { return this.cards.map((c, i) => ({ c, i })).filter(x => x.c.status === "done").map(x => x.i); }
-  clearCards(): void { this.cards = []; }
-}
-
-/** Was ein Nachbessern an das Modell schickt: das Original und die Kette vom aktiven Stand zurück
- *  (über basedOn). Eine Runde, die beim Zurückspringen übersprungen wurde, gehört nicht dazu. */
-export function refineRequest(card: ImgCard): { base: string; steps: { feedback: string; text: string }[] } {
-  const r = card.refine;
-  if (!r) return { base: card.text, steps: [] };
-  const steps: { feedback: string; text: string }[] = [];
-  for (let k: number | null = r.active; k !== null && k > 0; k = r.rounds[k]?.basedOn ?? null) {
-    const round = r.rounds[k];
-    if (!round) break;
-    steps.unshift({ feedback: round.feedback, text: round.text });
-  }
-  return { base: r.rounds[0]?.text ?? card.text, steps };
-}
-
-/** Das tatsächlich verwendete Modell aus den Ergebnis-Karten: erstes nicht-leeres card.model.
- *  "" wenn keine Karte ein Modell meldet. Alle Karten eines Laufs stammen vom selben Backend. */
-export function actualModel(cards: ImgCard[]): string {
-  return cards.find(c => c.model)?.model ?? "";
-}
-
-/** Ob eine Karte nachbesserbar ist (#7): Transkript-Karte (nicht Beschreiben) mit fertigem
- *  bzw. geschriebenem Ergebnis. Streaming/Fehler-Karten sind es nicht. */
-export function canRefine(card: ImgCard): boolean {
-  return card.mode !== "description" && (card.status === "done" || card.status === "written");
 }
 
 export interface PdfGroup {
