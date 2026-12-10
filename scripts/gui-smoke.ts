@@ -235,6 +235,13 @@ async function zeigeNotiz(cdp: Cdp, pfad: string): Promise<void> {
   // auf „nichts gemessen", in den Folgelaeufen am selben Prozess nie). Die Mutation
   // (Oeffnen) wird deshalb bis zu dreimal wiederholt, jeweils mit eigener Wartephase;
   // die Meldung nennt am Ende, WAS stattdessen aktiv war.
+  // Hat die Seitenleiste noch Ergebnisse eines früheren Punktes, hält das Auftrags-Fenster sein Ziel fest („Target kept“) und folgt der neuen Notiz nicht: erst verwerfen.
+  await cdp.evaluate(`
+    const desk = app.workspace.getLeavesOfType(${JSON.stringify(VIEW_TYPE)})[0]?.view?.desk;
+    if (desk && !desk.panelHost.busy()) desk.panelHost.discard();
+    return true;
+  `);
+
   const VERSUCHE = 3;
   let aktiv: string | null = null;
   for (let versuch = 1; versuch <= VERSUCHE && !aktiv; versuch++) {
@@ -265,19 +272,19 @@ async function zeigeNotiz(cdp: Cdp, pfad: string): Promise<void> {
   // B3 am 2026-08-30 "1 Zeile" fuer eine Notiz ohne Bilder: gemessen wurde die
   // Transkript-Notiz des vorherigen Punktes.
   //
-  // `cardsSourcePath` ist der einzige Zustand der View, der sagt "ich habe DIESE Datei
+  // `desk.sourcePath()` ist der Zustand, der sagt "ich habe DIESE Datei
   // verarbeitet" — deshalb wird er gefragt und nicht das DOM. Auf den erwarteten INHALT
   // zu warten waere der andere Fehler: ein Punkt, der auf sein eigenes Soll wartet, kann
   // nicht mehr rot werden.
   const verarbeitet = await pollUntil<string>(cdp, `
     const blatt = app.workspace.getLeavesOfType(${JSON.stringify(VIEW_TYPE)})[0];
-    const gesehen = blatt?.view?.cardsSourcePath ?? null;
+    const gesehen = blatt?.view?.desk?.sourcePath?.() ?? null;
     return gesehen === ${JSON.stringify(pfad)} ? gesehen : null;
   `, 15_000, 250);
   if (!verarbeitet) {
     const gesehen = await cdp.evaluate<string>(`
       const blatt = app.workspace.getLeavesOfType(${JSON.stringify(VIEW_TYPE)})[0];
-      return String(blatt?.view?.cardsSourcePath ?? "(keine View)");
+      return String(blatt?.view?.desk?.sourcePath?.() ?? "(keine View)");
     `);
     throw new Error(`Sidebar verarbeitete "${pfad}" nicht — sie steht auf "${gesehen}"`);
   }
@@ -291,23 +298,41 @@ function ausUrteil(u: PflichtTeilurteil): Ergebnis {
 }
 
 const PDF_VON = `${SIDEBAR} .img2md-pdf-from`;
-const KARTEN = `${SIDEBAR} .img2md-cards`;
-const FUSS_KNOEPFE = [`${SIDEBAR} .img2md-clear`, `${SIDEBAR} .img2md-apply`];
+const KARTEN = `${SIDEBAR} .okit-prompt-panel-rounds`;
+const ROLLBEREICH = `${SIDEBAR} .view-content`;
+const FUSS_KNOEPFE = [`${SIDEBAR} .okit-prompt-panel-accept`, `${SIDEBAR} .okit-prompt-panel-discard`];
+
+/** Renderer-Vorspann: die Seitenleiste ist das Auftrags-Fenster des Kits, Bild-Auswahl (`desk.list`) und Sitzung (`desk.session()`) liegen am Desk der View. `lauf()` startet die Auswahl und wartet auf das Ende der Warteschlange. */
+const DESK = `
+  const view = app.workspace.getLeavesOfType(${JSON.stringify(VIEW_TYPE)})[0].view;
+  const desk = view.desk;
+  const ruhe = async () => { await new Promise((r) => setTimeout(r, 50)); for (let i = 0; i < 600 && desk.panelHost.busy(); i++) await new Promise((r) => setTimeout(r, 100)); await new Promise((r) => setTimeout(r, 150)); };
+  const lauf = async () => { if (!desk.startBatch()) throw new Error("Lauf nicht gestartet (nichts gewählt oder besetzt)"); await ruhe(); };
+  const leeren = () => { desk.panelHost.discard(); };
+  const waehleEins = () => {
+    const bild = desk.list.items.find((i) => i.supported);
+    if (!bild) throw new Error("kein unterstuetztes Bild in der Liste");
+    for (const i of desk.list.items) if (i.supported && desk.list.isSelected(i.link) !== (i === bild)) desk.list.toggle(i.link);
+    return bild;
+  };
+  const runden = () => desk.session().rounds.rounds;
+`;
 
 /** Stellt den Zustand her, den die Fussknoepfe brauchen: fertige Karten (Stub statt Modell, Rezept von R1). Gibt zurueck, wie viele
  *  Karten fertig sind; die Stubs sind beim Rueckkehren wieder ausgebaut. */
 async function stelleFertigeKartenHer(cdp: Cdp): Promise<number> {
   await zeigeNotiz(cdp, NOTIZ.bilder);
   return await cdp.evaluate<number>(`
-    const view = app.workspace.getLeavesOfType(${JSON.stringify(VIEW_TYPE)})[0].view;
+    ${DESK}
     const deps = view.deps;
     const orig = deps.transcribeStream;
     const model = deps.getModel();
     deps.transcribeStream = async (_pfad, _item, onContent) => { onContent("T0"); return { content: "T0", reasoning: "", model }; };
     try {
-      for (const i of view.state.items) if (i.supported && !view.state.isSelected(i.link)) view.state.toggle(i.link);
-      await view.run();
-      return view.state.cards.filter((c) => c.status === "done").length;
+      leeren();
+      for (const i of desk.list.items) if (i.supported && !desk.list.isSelected(i.link)) desk.list.toggle(i.link);
+      await lauf();
+      return runden().length;
     } finally {
       deps.transcribeStream = orig;
     }
@@ -499,7 +524,7 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
     titel: "Empty-State bei einer Notiz ohne Bilder",
     async run(cdp) {
       await zeigeNotiz(cdp, NOTIZ.leer);
-      // `zeigeNotiz` wartet nur auf `cardsSourcePath === pfad` (der Marker "ich habe DIESE
+      // `zeigeNotiz` wartet nur auf `desk.sourcePath() === pfad` (der Marker "ich habe DIESE
       // Datei angenommen"), nicht auf den fertigen Render. Zwischen dem Setzen des Markers
       // und dem tatsaechlichen DOM-Update (Empty-State einblenden, alte Zeilen abraeumen)
       // liegt eine eigene, unbewachte Luecke — ein einzelner `evaluate` direkt danach traf
@@ -603,6 +628,7 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
       }
 
       try {
+        await oeffneUnterseite(sicht, SEITE_VERBINDUNG);
         const roh = await sicht.evaluate<string>(`
           const wurzel = document.querySelector(".modal.mod-settings") ?? document.body;
           const zeile = wurzel.querySelector(".okit-ep-row");
@@ -691,9 +717,14 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
             }
             return JSON.stringify({ n: tab.__w27Aufbauten });
           `);
+          // Der Hatch läuft erst, wenn die Unterseite gezeigt wird.
+          const sicht = await attachTo("settings", verbindung.port, verbindung.vault);
+          if (!sicht) return { ok: false, detail: `Oeffnen ${i}: kein Einstellungen-Fenster am Port` };
+          try { await oeffneUnterseite(sicht, SEITE_VERBINDUNG); } finally { sicht.close?.(); }
+          const nachSeite = await cdp.evaluate<number>(`return app.setting.activeTab?.__w27Aufbauten ?? 0;`);
           const d = JSON.parse(roh) as { n?: number; fehler?: string };
           if (d.fehler) return { ok: false, detail: `Oeffnen ${i}: ${d.fehler}` };
-          zaehler.push(d.n ?? 0);
+          zaehler.push(nachSeite);
           await schliesseEinstellungen(cdp);
         }
       } finally {
@@ -880,7 +911,7 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
     key: "N1",
     titel: "Anfrage: Abschnitt „Anfrage“/„Request“ in den Einstellungen klappt auf und wieder zu",
     async run(cdp) {
-      const sicht = await oeffneEinstellungen(cdp);
+      const sicht = await oeffneEinstellungen(cdp, SEITE_VERBINDUNG);
       if (!sicht) throw new Error("kein Einstellungen-Fenster am Port");
       try {
         // Der Auf/Zu-Zustand lebt im Prozess (Kit-Fallback ohne `collapsedStorage`) und ueberlebt
@@ -908,7 +939,7 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
     titel: "Anfrage: Wert ueberschreiben, dann zuruecksetzen — der Abschnitt bleibt dabei aufgeklappt (zwei Edits hintereinander)",
     async run(cdp) {
       const vorher = await cdp.evaluate<string>(`return JSON.stringify(app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].settings.request);`);
-      const sicht = await oeffneEinstellungen(cdp);
+      const sicht = await oeffneEinstellungen(cdp, SEITE_VERBINDUNG);
       if (!sicht) throw new Error("kein Einstellungen-Fenster am Port");
       try {
         const r = await sicht.evaluate<string>(`
@@ -1164,7 +1195,7 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
     async run(cdp) {
       await zeigeNotiz(cdp, NOTIZ.bilder);
       const roh = await cdp.evaluate<string>(`
-        const view = app.workspace.getLeavesOfType(${JSON.stringify(VIEW_TYPE)})[0].view;
+        ${DESK}
         const deps = view.deps;
         const orig = deps.transcribeStream;
         const model = deps.getModel();   // das aktive Modell zurueckmelden: sonst gleicht die View die Einstellungen an
@@ -1180,11 +1211,10 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
           onContent("T"); return { content: "T", reasoning: "", model };
         };
         try {
-          const bild = view.state.items.find((i) => i.supported);
-          if (!bild) throw new Error("kein unterstuetztes Bild in der Liste");
-          if (!view.state.isSelected(bild.link)) view.state.toggle(bild.link);
+          leeren();
+          waehleEins();
           const davor = zeile();
-          await view.run();
+          await lauf();
           return JSON.stringify({ davor, waehrend, danach: zeile() });
         } finally {
           deps.transcribeStream = orig;
@@ -1201,17 +1231,16 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
     async run(cdp) {
       await zeigeNotiz(cdp, NOTIZ.bilder);
       const roh = await cdp.evaluate<string>(`
-        const view = app.workspace.getLeavesOfType(${JSON.stringify(VIEW_TYPE)})[0].view;
+        ${DESK}
         const deps = view.deps;
         const orig = deps.transcribeStream;
         const model = deps.getModel();
         const text = "Vorher [gekappt](javascript:alert(1)) und [Ziel](https://example.org/x) danach.";
         deps.transcribeStream = async (_pfad, _item, onContent) => { onContent(text); return { content: text, reasoning: "", model }; };
         try {
-          const bild = view.state.items.find((i) => i.supported);
-          if (!bild) throw new Error("kein unterstuetztes Bild in der Liste");
-          if (!view.state.isSelected(bild.link)) view.state.toggle(bild.link);
-          await view.run();
+          leeren();
+          waehleEins();
+          await lauf();
           await new Promise((r) => setTimeout(r, 1200));
           const w = document.querySelector(${JSON.stringify(SIDEBAR)});
           const zone = w.querySelector(".img2md-text");
@@ -1240,16 +1269,14 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
       const vor = await verbindungVorher(cdp);
       const lauf = (wahl: string): Promise<string> => cdp.evaluate<string>(`
         const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
-        const view = app.workspace.getLeavesOfType(${JSON.stringify(VIEW_TYPE)})[0].view;
+        ${DESK}
         await p.llm.setModel(${JSON.stringify(wahl)});
         view.refreshThinking();
-        view.state.clearCards(); view.resetCards();
-        const bild = view.state.items.find((i) => i.supported);
-        if (!bild) return JSON.stringify({ fehler: "kein unterstuetztes Bild in der Liste" });
-        if (!view.state.isSelected(bild.link)) view.state.toggle(bild.link);
-        await view.run();
+        leeren();
+        waehleEins();
+        await lauf();
         const sel = document.querySelector(${JSON.stringify(SIDEBAR + " .okit-model-bar select")});
-        return JSON.stringify({ danach: p.llm.modelInUse(), karte: view.state.cards[0] ? view.state.cards[0].model : null, dropdown: sel ? sel.value : null });
+        return JSON.stringify({ danach: p.llm.modelInUse(), karte: runden()[0] ? runden()[0].model : null, dropdown: sel ? sel.value : null });
       `);
       try {
         await zeigeNotiz(cdp, NOTIZ.bilder);
@@ -1420,17 +1447,23 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
     key: "V5",
     titel: "Einstellungen: der Anfrage-Abschnitt bietet die „Stufenwahl im Chat“ nicht mehr an (Falle 13) — in einem Host, ohne den Tab zu leeren",
     async run(cdp) {
-      const sicht = await oeffneEinstellungen(cdp);
-      if (!sicht) throw new Error("kein Einstellungen-Fenster am Port");
-      try {
-        const r = await sicht.evaluate<string>(`
-          const wurzel = document.querySelector(".modal.mod-settings") ?? document.body;
-          const namen = [...wurzel.querySelectorAll(".setting-item-name")].map((n) => n.textContent.trim());
-          return JSON.stringify({ stufenwahl: namen.some((n) => /Stufenwahl|Level picker/i.test(n)), hilfeErste: /^(Help|Hilfe)$/.test(namen[0] ?? ""), prompt: namen.some((n) => /Prompt/i.test(n)), anzahl: namen.length });
-        `);
-        const d = JSON.parse(r) as { stufenwahl: boolean; hilfeErste: boolean; prompt: boolean; anzahl: number };
-        return { ok: !d.stufenwahl && d.hilfeErste && d.prompt, detail: `Stufenwahl-Zeile (soll fehlen): ${d.stufenwahl} · Hilfe-Zeile zuerst: ${d.hilfeErste} · Prompt-Zeile (nach dem Host) noch da: ${d.prompt} · ${d.anzahl} Zeilen` };
-      } finally { await schliesseEinstellungenMitSicht(cdp, sicht); }
+      const lies = async (seite?: string): Promise<string[]> => {
+        const sicht = await oeffneEinstellungen(cdp, seite);
+        if (!sicht) throw new Error("kein Einstellungen-Fenster am Port");
+        try {
+          return JSON.parse(await sicht.evaluate<string>(`
+            const wurzel = document.querySelector(".modal.mod-settings") ?? document.body;
+            return JSON.stringify([...wurzel.querySelectorAll(".vertical-tab-content .setting-item-name, .setting-page .setting-item-name, .setting-item-name")].filter((n) => n.offsetParent !== null).map((n) => n.textContent.trim()));
+          `)) as string[];
+        } finally { await schliesseEinstellungenMitSicht(cdp, sicht); }
+      };
+      const start = await lies();
+      const verbindungsSeite = await lies(SEITE_VERBINDUNG);
+      const erkennung = await lies(SEITE_ERKENNUNG);
+      const stufenwahl = [...verbindungsSeite, ...erkennung].some((n) => /Stufenwahl|Level picker/i.test(n));
+      const hilfeErste = start.some((n) => /^(Help|Hilfe)$/.test(n));
+      const prompt = erkennung.some((n) => /Prompt/i.test(n));
+      return { ok: !stufenwahl && hilfeErste && prompt, detail: `Stufenwahl-Zeile (soll fehlen): ${stufenwahl} · Hilfe-Zeile auf der Übersicht: ${hilfeErste} · Prompt-Zeile auf „Erkennung“: ${prompt} · Zeilen Verbindung ${verbindungsSeite.length}` };
     },
   },
   {
@@ -1533,17 +1566,16 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
           p.settings.ocrMethod = "vision";
           p.settings.visionEndpoints = [{ url: ${JSON.stringify(stub.url)}, model: "google/gemma-4-e4b" }]; p.settings.choice = {};
           p.llm.invalidate();
-          const view = app.workspace.getLeavesOfType(${JSON.stringify(VIEW_TYPE)})[0].view;
-          const bild = view.state.items.find((i) => i.supported);
-          if (!bild) throw new Error("kein unterstuetztes Bild in der Liste");
-          if (!view.state.isSelected(bild.link)) view.state.toggle(bild.link);
-          window.__i2mLauf = view.run();
+          ${DESK}
+          leeren();
+          waehleEins();
+          window.__i2mLauf = lauf();
           return true;
         `);
         const m = await pollUntil<{ text: string; denk: string }>(cdp, `
           const t = document.querySelector(${JSON.stringify(SIDEBAR + " .img2md-card .img2md-text")});
           const text = t ? (t.textContent || "").trim() : "";
-          const d = document.querySelector(${JSON.stringify(SIDEBAR + " .img2md-reasoning-body")});
+          const d = document.querySelector(${JSON.stringify(SIDEBAR + " .okit-stream-reasoning")});
           return text.includes("Sauber") ? { text, denk: d ? (d.textContent || "") : "" } : null;`, 20_000, 100);
         if (m === null) return { ok: false, detail: "die Antwort nach dem Kanal-Ende erschien nicht auf der Karte (20 s)" };
         await haltePanelBild(cdp, "gemma-denkblock", SIDEBAR + " .img2md-card");
@@ -1553,7 +1585,7 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
       } finally {
         await cdp.evaluate(`
           const view = app.workspace.getLeavesOfType(${JSON.stringify(VIEW_TYPE)})[0]?.view;
-          if (view && view.running) view.controller?.abort();
+          if (view?.desk?.panelHost.busy()) view.desk.panelHost.abortAll();
           try { await window.__i2mLauf; } catch { /* abgebrochen */ }
           delete window.__i2mLauf;
           return true;
@@ -1582,7 +1614,7 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
         // Die Mutation, die den Defekt ausloest: derselbe Neuaufbau wie nach dem Schreiben oder bei einem Moduswechsel.
         await cdp.evaluate(`
           const view = app.workspace.getLeavesOfType(${JSON.stringify(VIEW_TYPE)})[0].view;
-          await view.rescan();
+          await view.desk.rescan();
           return true;
         `);
         return ausUrteil(await messeFokusFenster(cdp, { selector: PDF_VON, text: "2" }));
@@ -1620,32 +1652,43 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
   },
   {
     key: "P2",
-    titel: "Erreichbarkeit: „Ergebnisse verwerfen\" und „Anwenden\" bleiben erreichbar, wenn die Kartenliste ueberlaeuft",
+    titel: "Erreichbarkeit: Uebernehmen und Verwerfen bleiben durch Rollen erreichbar, wenn die Runden ueberlaufen",
     async run(cdp) {
       const fertig = await stelleFertigeKartenHer(cdp);
       if (fertig < 1) throw new Error(`keine fertige Karte (${fertig}) — die Fussknoepfe bleiben versteckt (is-hidden), die Messung waere leer`);
+      const fenster = await cdp.evaluate<string>(`return [...document.querySelectorAll(".modal-container")].map((m) => m.textContent.trim().slice(0, 160)).join(" | ");`);
+      if (fenster) throw new Error(`ein Dialog liegt über der Seitenleiste: ${fenster}`);
       // .img2md-run / -toggle / -mode-btn liegen UEBER den Karten und koennen von ihnen nie verdeckt werden; .img2md-retry-all bleibt ohne
       // fehlgeschlagene Karte versteckt: beide ausgenommen. Verdeckbar sind nur die Fussknoepfe.
       return ausUrteil(await messeErreichbarkeit(cdp, {
         selektoren: FUSS_KNOEPFE,
         fuelle: { in: KARTEN },
+        ueberlauf: ROLLBEREICH,
         erforderlich: FUSS_KNOEPFE,
       }));
     },
   },
   {
     key: "P2b",
-    titel: "Gegenprobe zu P2: waechst die Kartenliste statt zu rollen, muss mindestens ein Fussknopf unerreichbar werden",
+    titel: "Gegenprobe zu P2: nimmt man der Ansicht den Rollbalken, muss mindestens ein Fussknopf unerreichbar werden",
     async run(cdp) {
       const fertig = await stelleFertigeKartenHer(cdp);
       if (fertig < 1) throw new Error(`keine fertige Karte (${fertig}) — die Fussknoepfe bleiben versteckt (is-hidden)`);
-      return ausUrteil(await gegenprobeErreichbarkeit(cdp, {
-        selektoren: FUSS_KNOEPFE,
-        fuelle: { in: KARTEN },
-        erforderlich: FUSS_KNOEPFE,
-        scrollen: false,
-        art: "wachsen",
-      }));
+      // Der Fuss des Auftrags-Fensters klebt (sticky) am unteren Rand: erst das Kleben loesen, sonst bleibt er auch ohne Rollbalken erreichbar.
+      const ende = JSON.stringify(`${SIDEBAR} .okit-prompt-panel-end`);
+      const geloest = await cdp.evaluate<boolean>(`const el = document.querySelector(${ende}); if (!el) return false; el.style.position = "static"; return true;`);
+      if (!geloest) throw new Error("kein Fuss .okit-prompt-panel-end im DOM — nichts zu loesen");
+      try {
+        return ausUrteil(await gegenprobeErreichbarkeit(cdp, {
+          selektoren: FUSS_KNOEPFE,
+          fuelle: { in: KARTEN },
+          ueberlauf: ROLLBEREICH,
+          erforderlich: FUSS_KNOEPFE,
+          scrollen: false,
+        }));
+      } finally {
+        await cdp.evaluate(`const el = document.querySelector(${ende}); if (el) el.style.position = ""; return true;`).catch(() => undefined);
+      }
     },
   },
   // ── G: Streaming gegen einen ECHTEN Endpunkt (Welle 11, Chat-Client-Tausch) ──────────────────
@@ -1665,7 +1708,7 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
       // blockierte den Punkt.
       await zeigeNotiz(cdp, NOTIZ.bilder);
       const roh = await cdp.evaluate<string>(`
-        const view = app.workspace.getLeavesOfType(${JSON.stringify(VIEW_TYPE)})[0].view;
+        ${DESK}
         const deps = view.deps;
         const orig = { refine: deps.refine, transcribeStream: deps.transcribeStream };
         const gesendet = [];
@@ -1679,18 +1722,17 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
         };
         try {
           // Field notes hat schon ein Transkript: das PNG ist nicht vorgewaehlt, also waehlen.
-          const bild = view.state.items.find((i) => i.supported);
-          if (!bild) throw new Error("kein unterstuetztes Bild in der Liste");
-          if (!view.state.isSelected(bild.link)) view.state.toggle(bild.link);
-          await view.run();
-          const karte = () => view.state.cards[0];
-          if (!karte() || karte().status !== "done") throw new Error("Karte nicht fertig: " + (karte() ? karte().status : "keine Karte"));
-          await view.refineCard(0, "f1");
-          await view.refineCard(0, "f2");
-          view.state.selectRefineVersion(0, 1);
-          await view.refineCard(0, "f3");
-          const r = karte().refine;
-          return JSON.stringify({ gesendet, runden: r.rounds.length, aktiv: r.active, text: karte().text, basis: r.rounds.map((x) => x.basedOn) });
+          leeren();
+          waehleEins();
+          await lauf();
+          if (runden().length !== 1) throw new Error("Lauf ohne Ergebnis: " + runden().length + " Runden");
+          const nachbessern = async (wunsch) => { if (!desk.panelHost.start(wunsch)) throw new Error("Nachbessern nicht gestartet: " + wunsch); await ruhe(); };
+          await nachbessern("f1");
+          await nachbessern("f2");
+          desk.panelHost.setSession({ ...desk.session(), rounds: { ...desk.session().rounds, active: 1 } });
+          await nachbessern("f3");
+          const r = desk.session().rounds;
+          return JSON.stringify({ gesendet, runden: r.rounds.length, aktiv: r.active, text: r.rounds[r.active].text, basis: r.rounds.map((x) => x.basedOn) });
         } finally {
           deps.refine = orig.refine;
           deps.transcribeStream = orig.transcribeStream;
@@ -1808,7 +1850,7 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
 // eines installierten Managers ueberschreiben.
 /** Oeffnet die Einstellungen des Plugins und dockt ans eigene Fenster an (ab Obsidian 1.13 ein
  *  eigenes CDP-Target). `null`, wenn kein Fenster erscheint. */
-async function oeffneEinstellungen(cdp: Cdp): Promise<Cdp | null> {
+async function oeffneEinstellungen(cdp: Cdp, seite?: string): Promise<Cdp | null> {
   await cdp.evaluate(`
     app.setting.open();
     app.setting.openTabById(${JSON.stringify(PLUGIN_ID)});
@@ -1817,8 +1859,24 @@ async function oeffneEinstellungen(cdp: Cdp): Promise<Cdp | null> {
   `);
   const sicht = await attachTo("settings", verbindung.port, verbindung.vault).catch(() => null);
   if (!sicht) await schliesseEinstellungen(cdp);
+  if (sicht && seite !== undefined) await oeffneUnterseite(sicht, seite);
   return sicht;
 }
+/** Die Einstellungsseite ist eine Übersicht mit Unterseiten (Kit `settings-overview`): eine Zeile liegt erst im DOM, wenn ihre Unterseite offen ist. Wirft, wenn es die Seite nicht gibt. */
+async function oeffneUnterseite(sicht: Cdp, seite: string): Promise<void> {
+  const da = await sicht.evaluate<boolean>(`
+    const w = document.querySelector(".modal.mod-settings") ?? document.body;
+    const re = new RegExp(${JSON.stringify(`^(${seite})$`)});
+    const zeile = [...w.querySelectorAll(".setting-item")].find((e) => re.test(e.querySelector(".setting-item-name")?.textContent?.trim() ?? ""));
+    if (!zeile) return false;
+    zeile.click();
+    await new Promise((r) => setTimeout(r, 800));
+    return true;
+  `);
+  if (!da) throw new Error(`Unterseite „${seite}“ steht nicht in der Übersicht der Einstellungen`);
+}
+const SEITE_VERBINDUNG = "Connection|Verbindung";
+const SEITE_ERKENNUNG = "Recognition|Erkennung";
 async function schliesseEinstellungenMitSicht(cdp: Cdp, sicht: Cdp): Promise<void> {
   sicht.close?.();
   await schliesseEinstellungen(cdp);
@@ -2037,6 +2095,7 @@ async function messeEinstellungen(cdp: Cdp): Promise<{ baustein: boolean; zeilen
   const sicht = await attachTo("settings", verbindung.port, verbindung.vault).catch(() => null);
   if (!sicht) { await schliesseEinstellungen(cdp); return null; }
   try {
+    await oeffneUnterseite(sicht, SEITE_VERBINDUNG);
     return await sicht.evaluate(`
       const wurzel = document.querySelector(".modal.mod-settings") ?? document.body;
       const modell = [...wurzel.querySelectorAll(".setting-item, .img2md-setting-managed")]
