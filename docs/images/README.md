@@ -2,11 +2,11 @@
 
 This folder holds the screenshots referenced by [`README.md`](https://git.jkaindl.de/jkaindl/image-to-markdown/src/branch/main/README.md), [`README.de.md`](https://git.jkaindl.de/jkaindl/image-to-markdown/src/branch/main/README.de.md) and the [manual](https://git.jkaindl.de/jkaindl/image-to-markdown/src/branch/main/docs/manual/). This document is the contract for them: filenames, what each must show, and how to reproduce it.
 
-## Status (2026-12-08)
+## Status (2026-12-10)
 
-All 15 assets show the sidebar and settings of obsidian-kit 0.136.0 on Obsidian 1.15.1. Fourteen are written by `scripts/shots.ts`; `tutorial-lmstudio.png` is the one hand-captured asset (it shows LM Studio, not Obsidian).
+`hero.png`, `tutorial-sidebar.png` and `review-changes.png` show the obsidian-kit branch of 2026-12-10, the other assets obsidian-kit 0.136.0, all on Obsidian 1.15.1. Fifteen of 16 are written by `scripts/shots.ts`; `tutorial-lmstudio.png` is the one hand-captured asset (it shows LM Studio, not Obsidian).
 
-**No model is involved.** Every model answer in these images comes from a local stub server (`tools/obsidian-cdp/llm-stub.ts`, maintainer-local) on `http://localhost:1235`, with texts written into the recipe to match the fixture material. The images show the user interface, not the transcription quality of any model; the model name `qwen/qwen3.6-27b` is only the label the stub reports (it determines which thinking levels the dropdown offers).
+**No model is involved.** Every model answer in these images comes from a local stub server (`tools/obsidian-cdp/llm-stub.ts`, maintainer-local) on `http://localhost:1235` (shown as `:1234` in the images, the default of README and manual; the recipe replaces the text on screen, not the stored setting), with texts written into the recipe to match the fixture material. The images show the user interface, not the transcription quality of any model; the model name `qwen/qwen3.6-27b` is only the label the stub reports (it determines which thinking levels the dropdown offers).
 
 ## Conventions
 
@@ -31,7 +31,8 @@ All 15 assets show the sidebar and settings of obsidian-kit 0.136.0 on Obsidian 
 | `settings.png` | both READMEs (Configuration) | The settings overview: **"Help"**, then the pages **"Recognition"**, **"PDF"**, **"Frontmatter mapping"**, **"Storage"**, **"Appearance"**, **"Connection"**. |
 | `frontmatter-mapping.png` | both READMEs (Configuration) | The **"Frontmatter mapping"** page with its intro text, all key fields and the two kind values. |
 | `tutorial-lmstudio.png` | `docs/manual/tutorial.md` | LM Studio with a vision-capable model loaded and the server listening. |
-| `tutorial-sidebar.png` | `docs/manual/tutorial.md` | The sidebar before the first run: status line, **"Edit: Tutorial.md"**, model row, prompt preset, mode switch, **"Deselect all"**, two ticked images, a disabled `.heic`, instruction field, **"Transcribe"**. |
+| `tutorial-sidebar.png` | `docs/manual/tutorial.md` | The sidebar before the first run: status line, the note name **"Tutorial.md"**, model row, prompt preset, mode switch, **"Deselect all"**, two ticked images, a disabled `.heic`, instruction field, **"Transcribe"**. |
+| `review-changes.png` | both READMEs (Features) | The **"Review changes"** dialog before an existing transcript is overwritten: two change cards, one **accepted**, one **rejected**, footer **"Cancel"**, **"Don't write, revise"**, **"Apply 1 of 2"**. |
 | `context-menu.png` | `docs/manual/how-to.md` | The editor context menu over an embed in source mode with **"Image → Markdown"** highlighted. |
 | `thinking-block.png` | `docs/manual/how-to.md` | The preview card with its **"Thoughts"** block expanded above the transcription. |
 

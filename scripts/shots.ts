@@ -74,6 +74,8 @@ const DENKEN_REZEPT = "A recipe card: a title, a short subtitle, three steps as 
 const DENKEN_NEU = "The steps are in order already, so turning the bullets into a numbered list is enough. Nothing else changes.";
 const DENKEN_BILD = "This is a diagram rather than a page of text, so I describe what it shows and pick the category Diagram.";
 
+/** Das vorhandene Transkript aus dem Fixture mit zwei getrennten Aenderungen: der Prüf-Dialog zeigt dafür zwei Karten. */
+const FELDNOTIZ_NEU = "# Ridge survey — 14 August\n\nWind held from the north-west all morning. Cloud base sat well below the saddle, so the upper traverse stayed out of sight until noon.\n\n- Snow line: 1 840 m, receding\n- Stream crossing at marker 7: passable, ankle deep\n- Hut roof: two sheets lifted, needs a second look\n\n| Segment | Distance | Time |\n| --- | --- | --- |\n| Trailhead to marker 7 | 4.2 km | 1 h 05 |\n| Marker 7 to saddle | 2.8 km | 1 h 50 |\n| Saddle to hut | 1.1 km | 0 h 25 |";
 const antwort = (text: string, reasoning: string): Antwort => ({ text, reasoning, laenge: CHUNK, model: MODELL });
 /** Eine Antwort, die nach `anteil` des Textes stehen bleibt: der Lauf "mitten im Strom". */
 function haengt(text: string, reasoning: string, anteil: number): Antwort {
@@ -174,9 +176,21 @@ async function schreibe(cdp: Cdp, name: string, rect: Rect, opts: { thumb?: bool
   if (await cdp.evaluate<boolean>(`return !!document.querySelector(".modal-container:not(.mod-dim-none) .modal:not(.mod-settings)");`)) {
     throw new Error(`${name} — ein Dialog liegt ueber der Oberflaeche`);
   }
+  await zeigeStandardPort(cdp);
   const png = await capture(cdp, rect, 2);
   const hinweis = await writeShot(cdp, name, png, { outDir, captureWidth: CAPTURE_WIDTH, thumbWidth: THUMB_WIDTH, ...opts });
   console.log(`  ${hinweis} (${Math.round(rect.width)} x ${Math.round(rect.height)} CSS-px)`);
+}
+
+/** Der Stub hört auf :1235, README und Handbuch nennen :1234: nur in der Darstellung ersetzen, der gespeicherte Wert bleibt. */
+async function zeigeStandardPort(cdp: Cdp): Promise<void> {
+  await cdp.evaluate(`
+    const von = ${q(`localhost:${STUB_PORT}`)}, zu = "localhost:1234";
+    const lauf = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = lauf.nextNode(); n; n = lauf.nextNode()) if (n.nodeValue.includes(von)) n.nodeValue = n.nodeValue.split(von).join(zu);
+    for (const i of document.querySelectorAll("input")) if (i.value.includes(von)) i.value = i.value.split(von).join(zu);
+    return true;
+  `);
 }
 
 /** Streifen der Seitenleiste in voller Breite: von der Oberkante von `von` bis zur Unterkante von `bis`. */
@@ -331,6 +345,28 @@ async function contextMenu(cdp: Cdp): Promise<void> {
   await schliesseMenue(cdp);
 }
 
+/** Der Prüf-Dialog vor dem Überschreiben eines vorhandenen Transkripts: zwei Änderungen, die zweite abgelehnt. */
+async function reviewChanges(cdp: Cdp): Promise<void> {
+  await frisch(cdp);
+  await leiste(cdp, "Field notes.md", 560, 2);
+  await klick(cdp, `${SIDEBAR} .img2md-check[aria-label='field-notes.png']`);
+  stub.antworten([antwort(FELDNOTIZ_NEU, DENKEN_REZEPT)]);
+  await senden(cdp);
+  await fertig(cdp, "Ridge survey");
+  await klick(cdp, `${SIDEBAR} .okit-prompt-panel-accept`);
+  const modal = ".modal.okit-change-review-modal";
+  await requireUntil(cdp, `document.querySelectorAll(${q(`${modal} .okit-review-reject`)}).length >= 2`, "Prüf-Dialog ohne zwei Änderungen", 15_000, 250);
+  await cdp.evaluate(`document.querySelectorAll(${q(`${modal} .okit-review-reject`)})[1].click(); await new Promise((r) => setTimeout(r, 500)); document.activeElement?.blur(); return true;`);
+  await clearNotices(cdp);
+  await sleep(600);
+  const box = await boxOf(cdp, modal);
+  if (!box) throw new Error("review-changes.png — kein Dialog");
+  await zeigeStandardPort(cdp);
+  const png = await capture(cdp, box, 2);
+  console.log(`  ${await writeShot(cdp, "review-changes.png", png, { outDir, captureWidth: CAPTURE_WIDTH, thumbWidth: THUMB_WIDTH })} (${Math.round(box.width)} x ${Math.round(box.height)} CSS-px)`);
+  await cdp.evaluate(`document.querySelector(${q(modal)})?.parentElement?.querySelector(".modal-close-button")?.click(); await new Promise((r) => setTimeout(r, 400)); return true;`);
+}
+
 /** Einstellungen: die Uebersicht (`settings.png`) und die Unterseite „Frontmatter mapping“. */
 async function einstellungen(cdp: Cdp, port: number, vault: string, nur: Set<string>): Promise<void> {
   await frisch(cdp);
@@ -386,6 +422,7 @@ const MOTIVE: Record<string, (cdp: Cdp) => Promise<void>> = {
   "refine.png": refine,
   "describe-mode.png": describeMode,
   "context-menu.png": contextMenu,
+  "review-changes.png": reviewChanges,
 };
 const EINSTELLUNGS_MOTIVE = ["settings.png", "frontmatter-mapping.png"];
 

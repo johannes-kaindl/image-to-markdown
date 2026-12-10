@@ -47,6 +47,10 @@
 
 <a href="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/refine.png"><img src="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/thumbs/refine.png" width="380" alt="The sidebar after one refine round: the preview of round 2 with numbered steps, the “Rounds” list with both rounds and the feedback, and the write buttons"></a> <sub>Click the preview for the full-resolution screenshot.</sub>
 
+**Review before overwriting** — an existing transcript is only changed after you have seen each change:
+
+<img src="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/review-changes.png" width="560" alt="The “Review changes” dialog with two proposed changes, the first accepted and the second rejected, and the button “Apply 1 of 2”">
+
 **Idempotent** — an already-transcribed source is marked instead of silently duplicated:
 
 <img src="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/exists-open.png" width="500" alt="Sidebar row reading “✓ transcript exists” with an “open” link and an unticked checkbox">

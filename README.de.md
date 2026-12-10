@@ -47,6 +47,10 @@
 
 <a href="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/refine.png"><img src="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/thumbs/refine.png" width="380" alt="Die Sidebar nach einer Nachbesser-Runde: Vorschau der Runde 2 mit nummerierten Schritten, die Liste „Rounds“ mit beiden Runden samt Feedback und die Schreib-Knöpfe"></a> <sub>Vorschau anklicken für den Screenshot in voller Auflösung.</sub>
 
+**Prüfen vor dem Überschreiben** — ein vorhandenes Transkript ändert sich erst, nachdem du jede Änderung gesehen hast:
+
+<img src="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/review-changes.png" width="560" alt="Der Dialog „Review changes“ mit zwei vorgeschlagenen Änderungen, die erste angenommen, die zweite abgelehnt, und dem Knopf „Apply 1 of 2“">
+
 **Idempotent** — eine bereits transkribierte Quelle wird markiert statt still verdoppelt:
 
 <img src="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/exists-open.png" width="500" alt="Sidebar-Zeile mit „✓ transcript exists“, einem „open“-Link und nicht gesetztem Häkchen">
