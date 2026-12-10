@@ -21,7 +21,7 @@ describe("Verdrahtung", () => {
     const commands = vi.spyOn(mock, "addCommand");
     await plugin.onload();
     expect(tabs).toHaveBeenCalledTimes(1);
-    expect(commands.mock.calls.map((c) => c[0].id)).toEqual(["toggle-thinking", "file-versions", "open-sidebar", "transcribe-active-note"]);
+    expect(commands.mock.calls.map((c) => c[0].id)).toEqual(["toggle-thinking", "file-versions", "open-sidebar", "transcribe-active-note", "transcribe-image-under-cursor"]);
     expect(Object.keys(mock.cliHandlers)).toEqual(["status", "check-connection", "extract-text", "describe-image", "fm-migration-preview"].map((n) => `${MANIFEST.id}:${n}`));
     const seam = plugin as unknown as Pick<ImageToMarkdownApp, "api" | "settings" | "llm">;
     expect(seam.api.version).toBe(1);
