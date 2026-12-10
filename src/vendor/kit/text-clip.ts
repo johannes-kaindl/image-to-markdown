@@ -1,4 +1,4 @@
-// vendored from code-kit@0.115.0, src/ts/pure/text-clip.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.119.0, src/ts/pure/text-clip.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Cut a text to a budget and say so with a marker. Pure: no I/O.
  *
  *  Origin: transmute `core/llm/prompt.ts` `sampleForPrompt` (obsidian-kit `src/apps/transmute`, Welle 42; the reviewer of the

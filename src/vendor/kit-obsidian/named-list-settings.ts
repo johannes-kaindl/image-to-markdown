@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.137.0, src/obsidian/named-list-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.143.0, src/obsidian/named-list-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** named-list-settings — Listen-Editor für benannte Vorlagen in den Einstellungen (Einstellungs-Angleichung Runde 1, K6, 2026-12-05).
  *
  *  Herkunft (sechs Eigenbauten, gelesen am 2026-12-06): `lingotuner` (Regler-Vorlagen `{ name, dials }`, nur Löschen), `local-image-generator` (Stile `{ id, label, suffix }`), `obsidian-transmute` (Suchen-Ersetzen-Vorlagen

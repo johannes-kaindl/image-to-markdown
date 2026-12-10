@@ -1,4 +1,4 @@
-// vendored from code-kit@0.115.0, src/ts/pure/embeddings-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.119.0, src/ts/pure/embeddings-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus vault-rag/src/embedder.ts (nur embed()), 2026-10-11 (Änderungen: Transport injiziert statt requestUrl, Frist und Abbruch neu, Embedder-Interface; Anfrage, Batchgröße 32 und die beiden Fehlertexte unverändert)
 /** Client for `POST <endpoint>/v1/embeddings` (OpenAI-compatible: Ollama, LM Studio, llama.cpp), over an injected transport.
  *
@@ -23,11 +23,19 @@
 
 import { normalizeEndpoint } from "./endpoint";
 import { authHeaders } from "./endpoint_config";
+import { withEmbedPrefix, type EmbedPrefixes, type EmbedRole } from "./embed-prefix";
 import type { TimeoutTimers } from "./timeout";
+
+/** Options of one `embed` call. `role` says which side of the match the texts are on (default `"document"`, the index side); an embedder built with
+ *  `prefixes` puts the prefix of that role in front of each text, one without ignores it. */
+export interface EmbedCallOptions {
+  signal?: AbortSignal;
+  role?: EmbedRole;
+}
 
 /** What the index code needs from an embedding source. `LiveIndexer` and `RetrievalFacade` know only this. */
 export interface Embedder {
-  embed(texts: string[], opts?: { signal?: AbortSignal }): Promise<Float32Array[]>;
+  embed(texts: string[], opts?: EmbedCallOptions): Promise<Float32Array[]>;
 }
 
 export interface EmbedRequest {
@@ -68,12 +76,15 @@ export interface EmbeddingClientOptions {
   /** Limit per request in ms. Needs `timers`. */
   requestTimeoutMs?: number;
   timers?: TimeoutTimers;
+  /** The text put in front of each text by role (see `embed-prefix`: `embedPrefixesFor(model)` gives the table's for a known family). Absent: nothing is
+   *  added, the request is the one of before Welle 45. A `document` prefix changes every vector the index side makes: re-index before turning it on. */
+  prefixes?: EmbedPrefixes;
 }
 
 const DEFAULT_BATCH = 32;
 
 export function createEmbeddingClient(opts: EmbeddingClientOptions): Embedder {
-  const { model, apiKey, transport, requestTimeoutMs, timers } = opts;
+  const { model, apiKey, transport, requestTimeoutMs, timers, prefixes } = opts;
   const batchSize = Math.max(1, Math.floor(opts.batchSize ?? DEFAULT_BATCH));
   if (requestTimeoutMs !== undefined && !timers) {
     throw new Error("createEmbeddingClient: requestTimeoutMs braucht timers (die Schicht ruft kein setTimeout selbst).");
@@ -113,7 +124,8 @@ export function createEmbeddingClient(opts: EmbeddingClientOptions): Embedder {
   }
 
   return {
-    async embed(texts: string[], callOpts: { signal?: AbortSignal } = {}): Promise<Float32Array[]> {
+    async embed(allTexts: string[], callOpts: EmbedCallOptions = {}): Promise<Float32Array[]> {
+      const texts = withEmbedPrefix(allTexts, callOpts.role, prefixes);
       const results: Float32Array[] = [];
       for (let i = 0; i < texts.length; i += batchSize) {
         if (callOpts.signal?.aborted) throw new EmbeddingError("aborted", "Embedding abgebrochen");

@@ -1,4 +1,4 @@
-// vendored from code-kit@0.115.0, src/ts/pure/run-manifest.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.119.0, src/ts/pure/run-manifest.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Origin: new in code-kit (Welle 39, kw39c; divergence run 2026-11-25, task "Schnappschuss je Lauf mit Manifest und Rückholen"). Three plugins wrote the
 // same run snapshot, each with its own manifest on the users' disks:
 // - obsidian-transmute `src/core/vault/snapshot.ts` (`SnapshotManifest`, `restoreDecision`) and `src/obsidian/snapshot-io.ts:21` (`writeSnapshot`), the best copy:
@@ -271,6 +271,8 @@ export function planRunRestore(
 
     if (!e.existed) {
       if (cur === null) return step("done");
+      // the run created it and deleted it again (`afterAbsent`): what stands there now is not the run's, so nothing of it is ours to delete
+      if (e.afterAbsent === true) return step("changed");
       return step(byHash(e, cur), [{ op: "delete", path: e.path }]);
     }
     if (e.saved === null) return step("missing");

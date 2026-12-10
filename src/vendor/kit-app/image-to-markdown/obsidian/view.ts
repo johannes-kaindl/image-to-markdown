@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.137.0, src/apps/image-to-markdown/obsidian/view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.143.0, src/apps/image-to-markdown/obsidian/view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Die Seitenleiste im Auftrags-Fenster des Kits (`buildPromptPanel`). Der Rahmen trägt Ziel, Modellzeile, Auftragsfeld, „Abbrechen“ und „Alle abbrechen“, Gedankenblock, Kopieren, Runden, Übernehmen,
 // Verwerfen, „Stände“ und Schließen; hier steht nur das Eigene: Verbindungsstatus, Preset, Modus, Bild-Auswahl, gescheiterte Karten, Vorschau je Karte und Kategorie/Tags. Ablauf und Sitzung: `./desk`.
 import { Component, ItemView, setIcon, type WorkspaceLeaf } from "obsidian";
@@ -261,6 +261,8 @@ export class ImgToMdView extends ItemView {
         item.range = { from: f, to: tt }; from.value = String(f); to.value = String(tt);
       };
       from.addEventListener("change", clamp); to.addEventListener("change", clamp);
+      // Beschreiben schickt nur ein Bild je Quelle (`describeStream`): bei mehreren Seiten wird das gesagt.
+      if (this.deps.getMode() === "describe" && max > 1) row.createSpan({ cls: "img2md-pdf-lbl", text: t("view.pdfDescribeFirstPage") });
     } else {
       row.createSpan({ cls: "img2md-name", text: item.supported ? basename(item.link) : t("view.unsupportedSuffix", basename(item.link)) });
     }

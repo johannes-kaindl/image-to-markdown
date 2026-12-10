@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.137.0, src/apps/image-to-markdown/core/describe.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.143.0, src/apps/image-to-markdown/core/describe.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { Lang } from "../../../kit/i18n";
 import { splitList } from "../../../kit/split-list";
 
@@ -15,12 +15,12 @@ export function buildDescribePrompt(taxonomy: string[], lang: Lang, length: Desc
   const proseLang = lang === "de" ? "auf Deutsch" : "in English";
   return [
     "Describe the image so it can be found later by semantic search.",
-    `Respond in EXACTLY this format:`,
-    ...(taxonomy.length > 0 ? [`CATEGORY: <choose exactly one of: ${list}>`] : []),
-    `TAGS: <2-6 comma-separated free-form topic keywords>`,
+    `Respond in EXACTLY this format, replacing each instruction with your answer:`,
+    ...(taxonomy.length > 0 ? [`CATEGORY: exactly one of these words: ${list}`] : []),
+    `TAGS: 2-6 comma-separated free-form topic keywords`,
     `---`,
-    `<a ${PROSE_ADJ[length]} prose description ${proseLang}: what it shows, key elements, any visible text>`,
-    "Output only that. No extra commentary.",
+    `Here a ${PROSE_ADJ[length]} prose description ${proseLang}: what it shows, key elements, any visible text.`,
+    "Output only that, without brackets around your answers. No extra commentary.",
   ].join("\n");
 }
 
@@ -33,15 +33,24 @@ function splitHead(raw: string): { head: string[]; prose: string } {
   return { head: lines.slice(0, i), prose: lines.slice(i).join("\n") };
 }
 
+/** Entfernt EIN Klammerpaar um die ganze Antwort (`<Ein Hund.>`): kleine Modelle übernehmen Vorlagen-Klammern, und
+ *  Obsidian liest `<…>` in der Leseansicht als HTML. Beginnt der Inhalt wie ein HTML-Tag mit Gegenstück, bleibt er. */
+function unwrapAngles(value: string): string {
+  const s = value.trim();
+  if (!s.startsWith("<") || !s.endsWith(">")) return s;
+  const inner = s.slice(1, -1);
+  return /<\/?[a-z!]/i.test(inner) || /^\/?[a-z][a-z0-9]*>/i.test(inner) ? s : inner.trim();
+}
+
 export function parseDescription(raw: string, taxonomy: string[]): ParsedDescription {
   const { head, prose } = splitHead(raw);
   let candidate: string | null = null;
   let tags: string[] = [];
   for (const line of head) {
     const cat = /^\s*CATEGORY\s*:(.*)$/i.exec(line);
-    if (cat) { candidate = (cat[1] ?? "").trim() || null; continue; }
+    if (cat) { candidate = unwrapAngles(cat[1] ?? "") || null; continue; }
     const tg = /^\s*TAGS\s*:(.*)$/i.exec(line);
-    if (tg) tags = splitList(tg[1] ?? "");
+    if (tg) tags = splitList(unwrapAngles(tg[1] ?? "")).map(unwrapAngles);
   }
   let category: string | null = null;
   if (candidate) {
@@ -49,5 +58,5 @@ export function parseDescription(raw: string, taxonomy: string[]): ParsedDescrip
     if (hit) category = hit;
     else tags = [candidate, ...tags];
   }
-  return { category, tags, prose: prose.trim() };
+  return { category, tags, prose: unwrapAngles(prose) };
 }

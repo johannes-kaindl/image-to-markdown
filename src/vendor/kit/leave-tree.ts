@@ -1,4 +1,4 @@
-// vendored from code-kit@0.115.0, src/ts/web/leave-tree.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.119.0, src/ts/web/leave-tree.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Takes an element out of a DOM tree — at once where that is safe, a moment later where the element holds a frame
  *  the host is still asking about. Written here for `web/remote-resources` and `web/link-guard` (code-kit, 2026-11-15);
  *  both passes drop elements through {@link defuseAndDrop} and so through {@link leaveTree}, and one element is handled once whichever pass
@@ -68,11 +68,83 @@
  *  with or without a parent), and after a throw the tree is to be discarded. There is no option here: `link-guard` and `remote-resources` remove an over-limit element before it waits, only a caller of `leaveTree` and a
  *  frame skeleton below a removed element meet it.
  *
+ *  (7) **A frame in a shadow root leaves at once** (Welle 44, Chromium 159): `querySelector` does not enter a shadow root, so a host element whose shadow root
+ *  (made by `setHTMLUnsafe` / declarative shadow DOM only) holds an `iframe` is not "holding a frame": `leaveTree` answers `"removed"` where the same frame in light
+ *  DOM answers `"deferred"`. The passes do not enter shadow roots either (`link-guard` limit 2), so the input must not be parsed with `setHTMLUnsafe`. (8) **Many
+ *  `<object>` in a live document are quadratic, in the engine and not here** (Welle 44, Chromium 159): setting `hidden` or `data` on, or removing, a live `<object>`
+ *  costs time proportional to the number of `<object>` elements in the document (3 000: 1.6 s, 6 000: 10.4 s with nothing but `setAttribute("hidden", "")` in a loop;
+ *  `embed` and `iframe` 0 to 6 ms; `data-x` 7 ms), so `<p><object></object></p>` × 4 000 (93 KB) takes 4 to 5 s through either pass and × 8 000 30 s, before and after
+ *  this module's change; the same trees parsed inert take 0.2 to 0.6 s. Removing them at once costs the same. Parse inert (`remote-resources`, contract).
+ *
+ *  ── Reading a node that a field can cover (Welle 44) ────────────────────────────────────
+ *  A `<form>` carries [LegacyOverrideBuiltIns]: a field named like a property of the form (`<input name="localName">`, `parentNode`, `nodeType`,
+ *  `children`, `getAttribute`, `querySelectorAll`, `removeAttributeNode` …) REPLACES that property on the form, and `document` does the same for
+ *  an `<img>`, `<form>`, `<embed>` or `<object>` with that `name` (`createTextNode`, `defaultView`; only in a live document, not in a `template` or an
+ *  inert one). Measured in Chromium 159 (chrome-headless-shell 1255, `npm run check:link-guard-chromium`, the cases `clobber-…`): a pass that read
+ *  `el.localName` off such a form threw in the middle of the tree, and the `javascript:` link and the remote image behind it were never looked at.
+ *  Every read of a node in `link-guard`, `remote-resources` and here therefore goes through {@link domGet} / {@link domCall} (and the shortcuts
+ *  below them): the property is looked up on the PROTOTYPE of the node, with the node as receiver, and a field cannot stand in front of it. The
+ *  prototype is the node's own (`Object.getPrototypeOf`), so a node of another realm (an iframe, a pop-out window) is read by its own realm's
+ *  accessors and nothing depends on a global `Node`; `ownerDocument.defaultView` is read the same way, because `document.defaultView` is coverable
+ *  too. `window.setTimeout` is not read this way: a window keeps its own properties against a named element (measured, `clobber-window-setTimeout`).
+ *  A node that is not a platform object (a plain object in a test) has no such property on its prototype and is read directly.
+ *
  *  ── Vendoring ───────────────────────────────────────────────────────────────────────────
  *  Imports `../pure/safe-markdown` (since Welle 40: the attribute tables and the shared limit); a flat vendor folder rewrites the path. */
 import { DEFAULT_MAX_ATTRIBUTES, LOADING_ATTRS, SRCSET_ATTRS } from "./safe-markdown";
 
 export type DeferRemoval = (remove: () => void) => void;
+
+// ── reading a node that a field can cover (module header) ──────────────────────────────────────────────────────────────
+type Fn = (...args: unknown[]) => unknown;
+
+/** The property `name` of `node`. A name that no field covers is read as it stands (`node[name]`: fast, and what an emulation such as happy-dom
+ *  expects). A field or a named image shows as an own DATA property of the node, whose value is not a function: [[GetOwnProperty]] of such an object
+ *  reports its named properties (measured in Chromium 159: `<form><input name="localName">` owns `localName` as a data property with the input as value,
+ *  and `document` owns `createTextNode` next to `<img name="createTextNode">`, also `<object name=…>` is `typeof` "object"). Such a name is looked up on the
+ *  prototype chain of the node instead, with the node as receiver, where no field can stand in front of it. Own accessors and own functions stay as they
+ *  are: HTML cannot make them, an emulation does (happy-dom binds the methods of its form proxy as own properties, vitest's environment defines
+ *  `document.defaultView` as an own accessor). A node whose prototype does not know the name (a fake node of a test) is read directly. */
+export function domGet<T = unknown>(node: object, name: string): T {
+  const own = (node as Record<string, unknown>)[name];
+  if (!Object.prototype.hasOwnProperty.call(node, name)) return own as T;
+  const d = Object.getOwnPropertyDescriptor(node, name);
+  if (d === undefined || !("value" in d) || typeof d.value === "function") return own as T;
+  const proto = Object.getPrototypeOf(node) as object | null;
+  if (proto === null) return own as T;
+  const v = Reflect.get(proto, name, node) as unknown;
+  return (v === undefined && !Reflect.has(proto, name) ? own : v) as T;
+}
+
+/** Calls the method `name` of `node` the same way ({@link domGet}). */
+export function domCall<T = unknown>(node: object, name: string, ...args: unknown[]): T {
+  return Reflect.apply(domGet<Fn>(node, name), node, args) as T;
+}
+
+/** Does the prototype chain of `node` know `name`? (`name in node` would be true for a field of that name as well.) */
+export function domHas(node: object, name: string): boolean {
+  const proto = Object.getPrototypeOf(node) as object | null;
+  return proto !== null ? Reflect.has(proto, name) : false;
+}
+
+/** `nodeType` of a node. */
+export const nodeTypeOf = (n: object): number => domGet<number>(n, "nodeType");
+/** `localName` of an element, lower case. */
+export const tagOf = (el: Element): string => domGet<string>(el, "localName").toLowerCase();
+/** `parentNode`. */
+export const parentOf = (n: Node): ParentNode | null => domGet<ParentNode | null>(n, "parentNode");
+/** The attributes of an element as a snapshot (removing while walking the live map skips the next one). */
+export const attrsOf = (el: Element): Attr[] => Array.from(domGet<ArrayLike<Attr>>(el, "attributes"));
+/** The element children of a parent (element, fragment, document), as a snapshot. */
+export const kidsOf = (parent: ParentNode): Element[] => Array.from(domGet<ArrayLike<Element>>(parent, "children"));
+/** `getAttribute`. */
+export const attrOf = (el: Element, name: string): string | null => domCall<string | null>(el, "getAttribute", name);
+/** `hasAttribute`. */
+export const hasAttr = (el: Element, name: string): boolean => domCall<boolean>(el, "hasAttribute", name);
+/** All elements below `root` that match `selector`, as a snapshot. */
+export const queryAll = (root: ParentNode, selector: string): Element[] => Array.from(domCall<ArrayLike<Element>>(root, "querySelectorAll", selector));
+/** `removeAttributeNode`. */
+export const dropAttr = (el: Element, a: Attr): void => { domCall(el, "removeAttributeNode", a); };
 
 /** How long a frame that leaves the live document waits before the default removal, in milliseconds. See the module header
  *  ("How long") for the measurement behind the number. */
@@ -139,7 +211,7 @@ export const MAX_NAMED_REMOVALS = 512;
 
 /** `true` when `el` carries more than `max` attributes. Asks `length` only: reading them is quadratic in Chromium. */
 export function tooManyAttributes(el: Element, max: number = DEFAULT_MAX_ATTRIBUTES): boolean {
-  return el.attributes.length > max;
+  return domGet<{ length: number }>(el, "attributes").length > max;
 }
 
 /** Takes off up to {@link MAX_NAMED_REMOVALS} acting names, see {@link disarmByName} for what acts and in which order. `false`: acting names
@@ -147,13 +219,13 @@ export function tooManyAttributes(el: Element, max: number = DEFAULT_MAX_ATTRIBU
  *  has to see to it that `el` leaves: that is why this function stays inside the module. With `waiting`, an element that is remembered and
  *  has a parent loses only the names of the first two groups in the spelling a browser acts on. */
 function takeActing(el: Element, acts: (local: string) => boolean, waiting: boolean): boolean {
-  if (el.hasAttributeNS(XLINK_NS, "href")) el.removeAttributeNS(XLINK_NS, "href");
-  const again = waiting && el.parentNode !== null && filledTheBound.has(el);
+  if (domCall<boolean>(el, "hasAttributeNS", XLINK_NS, "href")) domCall(el, "removeAttributeNS", XLINK_NS, "href");
+  const again = waiting && parentOf(el) !== null && filledTheBound.has(el);
   const plain: string[] = [], handlers: string[] = [], others: string[] = [];
-  for (const name of el.getAttributeNames()) {
+  for (const name of domCall<string[]>(el, "getAttributeNames")) {
     const lower = name.toLowerCase();
     const local = lower === "xlink:href" ? "href" : lower;
-    if (acts(local)) (!local.startsWith("on") ? plain : local in el || UNEXPOSED_HANDLERS.has(local) ? handlers : others).push(name);
+    if (acts(local)) (!local.startsWith("on") ? plain : domHas(el, local) || UNEXPOSED_HANDLERS.has(local) ? handlers : others).push(name);
   }
   // the spelling a browser acts on first: an XML parser or the DOM API can put more case variants of a name on an element than the bound
   const real = (name: string): boolean => name === name.toLowerCase() || name === "attributeName";
@@ -161,27 +233,27 @@ function takeActing(el: Element, acts: (local: string) => boolean, waiting: bool
   const later = plain.filter((n) => !real(n)).concat(handlers.filter((n) => !real(n)), others);
   const due = again ? first : first.concat(later);
   for (const name of due.slice(0, MAX_NAMED_REMOVALS)) {
-    el.removeAttributeNS(null, name);   // by exact name: `removeAttribute` lower-cases it on an HTML element
-    el.removeAttribute(name);           // and by qualified name, for a prefixed one
+    domCall(el, "removeAttributeNS", null, name);   // by exact name: `removeAttribute` lower-cases it on an HTML element
+    domCall(el, "removeAttribute", name);           // and by qualified name, for a prefixed one
   }
   if (due.length <= MAX_NAMED_REMOVALS && !(again && later.length > 0)) return true;
   filledTheBound.add(el);
-  if (el.hasAttribute("style")) el.removeAttribute("style");          // both only where something changes: an observer must come to rest
-  if (!el.hasAttribute(KEPT_ATTR)) el.setAttribute(KEPT_ATTR, "");
+  if (hasAttr(el, "style")) domCall(el, "removeAttribute", "style");          // both only where something changes: an observer must come to rest
+  if (!hasAttr(el, KEPT_ATTR)) domCall(el, "setAttribute", KEPT_ATTR, "");
   return false;
 }
 
 /** The end for an element that keeps acting names and is not going to be taken out: emptied, and the call throws. */
 function giveUp(el: Element): never {
-  el.replaceChildren();
-  throw new Error(`leave-tree: more than ${String(MAX_NAMED_REMOVALS)} acting attributes on one <${el.localName}>, it cannot be made safe in bounded time`);
+  domCall(el, "replaceChildren");
+  throw new Error(`leave-tree: more than ${String(MAX_NAMED_REMOVALS)} acting attributes on one <${tagOf(el)}>, it cannot be made safe in bounded time`);
 }
 
 /** {@link takeActing} for an element that is on its way out: `false` for one that has a parent (the caller takes it out), a throw for a root
  *  without a parent, which nothing can take out. */
 function disarmLeaving(el: Element, acts: (local: string) => boolean, waiting: boolean): boolean {
   if (takeActing(el, acts, waiting)) return true;
-  if (el.parentNode === null) giveUp(el);
+  if (parentOf(el) === null) giveUp(el);
   return false;
 }
 
@@ -202,9 +274,9 @@ export function disarmByName(el: Element, acts: (local: string) => boolean = act
  *  `max` attributes is not read: {@link disarmByName} takes off what acts (`acts`), the rest stays, and it throws as that one does. */
 export function stripAttributes(el: Element, keepHidden: boolean, max: number = DEFAULT_MAX_ATTRIBUTES, acts: (local: string) => boolean = actsByName): void {
   if (tooManyAttributes(el, max)) { disarmByName(el, acts); return; }
-  for (const a of Array.from(el.attributes)) {
+  for (const a of attrsOf(el)) {
     if (keepHidden && a.name.toLowerCase() === KEPT_ATTR) continue;
-    el.removeAttributeNode(a);
+    dropAttr(el, a);
   }
 }
 
@@ -216,30 +288,30 @@ export function stripAttributes(el: Element, keepHidden: boolean, max: number = 
  *  the bound did not reach (`on…` names the browser takes for no event, other spellings). A throw (such an element that the host has taken out of its parent) leaves `el` hidden and empty. */
 function bare(el: Element): void {
   const over = tooManyAttributes(el);   // asked before `hidden` is added, which would push an element at the limit over it
-  if (!el.hasAttribute(KEPT_ATTR)) el.setAttribute(KEPT_ATTR, "");   // before the strip, which takes time and may throw
+  if (!hasAttr(el, KEPT_ATTR)) domCall(el, "setAttribute", KEPT_ATTR, "");   // before the strip, which takes time and may throw
   try {
     if (over) disarmLeaving(el, actsByName, true);
     else stripAttributes(el, true, Infinity);
     cutBelow(el);
   } catch (e) {
-    el.replaceChildren();   // a half cut skeleton may still hold a `<style>` that applies to the page
+    domCall(el, "replaceChildren");   // a half cut skeleton may still hold a `<style>` that applies to the page
     throw e;
   }
 }
 
 function cutBelow(el: Element): void {
   const keep = new Set<Element>([el]);
-  for (const owner of Array.from(el.querySelectorAll(FRAME_OWNER_SELECTOR))) {
-    for (let n: Element | null = owner; n !== null && !keep.has(n); n = n.parentElement) keep.add(n);
+  for (const owner of queryAll(el, FRAME_OWNER_SELECTOR)) {
+    for (let n: Element | null = owner; n !== null && !keep.has(n); n = domGet<Element | null>(n, "parentElement")) keep.add(n);
   }
   const stack: Element[] = [el];
   for (let cur = stack.pop(); cur; cur = stack.pop()) {
-    for (const child of Array.from(cur.childNodes)) {
-      if (child.nodeType === 1 && keep.has(child as Element)) {
+    for (const child of Array.from(domGet<ArrayLike<Node>>(cur, "childNodes"))) {
+      if (nodeTypeOf(child) === 1 && keep.has(child as Element)) {
         if (tooManyAttributes(child as Element)) disarmLeaving(child as Element, actsByName, true);
         else stripAttributes(child as Element, false, Infinity);
         stack.push(child as Element);
-      } else cur.removeChild(child);
+      } else domCall(cur, "removeChild", child);
     }
   }
 }
@@ -262,19 +334,20 @@ export function stillLeaving(el: Element): boolean {
  *  module header; the element is a bare, hidden skeleton from now on and `defer` got the removal), `"rootless"` when it has no
  *  parent and nothing was done. `defer` replaces the default `setTimeout(remove, FRAME_REMOVAL_DELAY_MS)` of the element's window. */
 export function leaveTree(el: Element, defer?: DeferRemoval): "removed" | "deferred" | "rootless" {
-  const parent = el.parentNode;
+  const parent = parentOf(el);
   if (!parent) return "rootless";
-  const view = el.ownerDocument.defaultView;
-  const holdsFrame = FRAME_OWNER_TAGS.has(el.localName.toLowerCase()) || el.querySelector(FRAME_OWNER_SELECTOR) !== null;
-  if (view === null || !el.isConnected || !holdsFrame) {
-    parent.removeChild(el);
+  // `ownerDocument` and `defaultView` are read like the rest (a field of a form covers the first, an `<img name="defaultView">` the second)
+  const view = domGet<Window | null>(domGet<Document>(el, "ownerDocument"), "defaultView");
+  const holdsFrame = FRAME_OWNER_TAGS.has(tagOf(el)) || domCall(el, "querySelector", FRAME_OWNER_SELECTOR) !== null;
+  if (view === null || !domGet<boolean>(el, "isConnected") || !holdsFrame) {
+    domCall(parent, "removeChild", el);
     return "removed";
   }
   bare(el);
   leaving.add(el);
   const remove = (): void => {
-    const now = el.parentNode;   // the tree may be gone or rebuilt by then: remove from wherever the element is
-    if (now) now.removeChild(el);
+    const now = parentOf(el);   // the tree may be gone or rebuilt by then: remove from wherever the element is
+    if (now) domCall(now, "removeChild", el);
   };
   if (defer) defer(remove);
   else view.setTimeout(remove, FRAME_REMOVAL_DELAY_MS);
@@ -304,16 +377,16 @@ export function defuseAndDrop(el: Element, opts: DefuseAndDropOptions): void {
     return true;
   };
   // the subtree first: when `el` is a root that cannot be made bare, the throw finds what is below defused
-  for (const d of Array.from(el.querySelectorAll("*"))) defuse(d);
+  for (const d of queryAll(el, "*")) defuse(d);
   const isBare = defuse(el);
-  const parent = el.parentNode;
+  const parent = parentOf(el);
   if (parent !== null && opts.replacement !== undefined) {
-    parent.replaceChild(opts.replacement, el);
-    if (!isBare) el.replaceChildren();
+    domCall(parent, "replaceChild", opts.replacement, el);
+    if (!isBare) domCall(el, "replaceChildren");
     return;
   }
   const left = leaveTree(el, opts.deferRemoval);
   if (left === "rootless") stripAttributes(el, false, opts.maxAttributes);
   // a root `<style>` keeps its rules otherwise; an element that kept names leaves empty (a waiting one was cut by `leaveTree`)
-  if (left === "rootless" || (left === "removed" && !isBare)) el.replaceChildren();
+  if (left === "rootless" || (left === "removed" && !isBare)) domCall(el, "replaceChildren");
 }

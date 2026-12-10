@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.137.0, src/obsidian/snapshot-browser.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.143.0, src/obsidian/snapshot-browser.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // „Stände dieser Datei“ (Welle 42, K-A, Design Runde A, F2 und F3): jedes schreibende Plugin zeigt die Stände, die es selbst gesichert hat, und holt sie ohne Dateimanager zurück.
 //
 // - **Liste:** die Stände je Datei (`listFileSnapshots`) als `version-list` im Modus `action` mit den Gruppen Heute / Tage / Wochen / Monate, darunter die Läufe aus `listRuns`, die den Pfad berühren (`runTouches`).
@@ -14,7 +14,8 @@ import { formatBytes } from "../kit/format-bytes";
 import { errorMessage } from "../kit/error-message";
 import { type GfsCalendar, type GfsPolicy, localCalendar } from "../kit/rotation";
 import { diffWords, wordDiffSegments, type DiffSegment } from "../kit/word-diff";
-import { type FileStand, listFileSnapshots, readCurrentText, readFileSnapshot, restoreFileSnapshot, type RestoreFileResult } from "./file-snapshot";
+import { bytesEqual } from "../kit/bytes-equal";
+import { type FileStand, listFileSnapshots, readCurrentBytes, readCurrentText, readFileSnapshot, readFileSnapshotBytes, restoreFileSnapshot, type RestoreFileResult } from "./file-snapshot";
 import { renderRedline } from "./redline";
 import { restoreRunInteractive, type RunRestoreInteractiveOptions } from "./run-restore-modal";
 import { type RunInfo, type RunLegacy, type RunSnapshotIo, listRuns, readRunPreImage, runTouches } from "./run-snapshot";
@@ -44,6 +45,8 @@ export interface SnapshotBrowserOptions {
   onRestored?: (runId?: string) => void;
   /** Nur ansehen: kein Knopf zum Zurückholen, nichts wird geschrieben oder gelöscht. Für die Stände eines FREMDEN Plugins (`listSnapshotsAcross`): ein Zurückholen sicherte sonst in dessen Ordner und dünnte dort aus. */
   readOnly?: boolean;
+  /** Die Stände sind Binärdateien (Bank-CSV in Latin-1, Bilder): kein Textvergleich, nur die Größen, Zurückholen über die Bytes (`restoreFileSnapshot({ binary: true })`). Läufe bleiben, wie sie sind. */
+  binary?: boolean;
   /** Beim Öffnen gleich dieser Stand (`FileStand.id`) oder Lauf (`RunInfo.id`); „Zurück“ führt zur Liste. Eine Kennung, die nicht (mehr) gelistet ist, zeigt die Liste. */
   open?: { stand: string } | { run: string };
 }
@@ -222,7 +225,25 @@ class SnapshotBrowserModal extends Modal {
     });
   }
 
+  /** Eine Binärdatei: gleich oder verschieden, mit den Größen; kein Vergleich, kein Text. */
+  private async showBinaryStand(stand: FileStand): Promise<void> {
+    const { body, alive } = this.begin(true);
+    body.createDiv({ text: this.when(stand.time), cls: "okit-snap-heading" });
+    const { pluginId, path } = this.o;
+    let shown: ArrayBuffer | null = null;
+    await this.load(body, alive, async () => ({ old: await readFileSnapshotBytes(this.app, { pluginId, path, id: stand.id }), today: await readCurrentBytes(this.app, path) }), ({ old, today }) => {
+      if (!old.ok) { this.note(body, this.s.failed(old.message)); return; }
+      if (!today.ok) { this.note(body, this.s.failed(today.message)); return; }
+      shown = today.data;
+      if (today.data === null) this.note(body, this.s.missingToday);
+      else if (bytesEqual(new Uint8Array(old.data), new Uint8Array(today.data))) { this.note(body, this.s.same); return; }
+      else this.note(body, this.s.binaryDiffers(formatBytes(old.data.byteLength), formatBytes(today.data.byteLength)));
+      this.action(body, this.s.restoreStand, () => this.restoreStand(stand, { expectedBytes: shown }));
+    });
+  }
+
   private async showStand(stand: FileStand): Promise<void> {
+    if (this.o.binary === true) { await this.showBinaryStand(stand); return; }
     const { body, alive } = this.begin(true);
     body.createDiv({ text: this.when(stand.time), cls: "okit-snap-heading" });
     const { pluginId, path } = this.o;
@@ -234,13 +255,14 @@ class SnapshotBrowserModal extends Modal {
       if (today.text === old.text) { this.note(body, this.s.same); return; }
       if (today.text === null) this.note(body, this.s.missingToday);
       this.compare(body, old.text, today.text, this.s.legend);
-      this.action(body, this.s.restoreStand, () => this.restoreStand(stand));
+      // Zurückgeholt wird nur über dem Stand, den dieser Dialog gezeigt hat (`expected`): hat sich die Datei seither geändert, meldet das Zurückholen „stale“ und schreibt nichts.
+      this.action(body, this.s.restoreStand, () => this.restoreStand(stand, { expected: today.text }));
     });
   }
 
-  private async restoreStand(stand: FileStand): Promise<void> {
+  private async restoreStand(stand: FileStand, shown: { expected: string | null } | { expectedBytes: ArrayBuffer | null }): Promise<void> {
     const { pluginId, path, policy, calendar, allowPath } = this.o;
-    const result: RestoreFileResult = await restoreFileSnapshot(this.app, { pluginId, path, id: stand.id, policy, calendar, allowPath, now: this.o.now?.() });
+    const result: RestoreFileResult = await restoreFileSnapshot(this.app, { pluginId, path, id: stand.id, policy, calendar, allowPath, now: this.o.now?.(), binary: this.o.binary, ...shown });
     if (!result.ok) {
       new Notice(result.reason === "stale" ? this.s.stale : result.reason === "not-text" ? this.s.notText : this.s.failed(result.message));
       return;

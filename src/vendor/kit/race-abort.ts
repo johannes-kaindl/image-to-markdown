@@ -1,4 +1,4 @@
-// vendored from code-kit@0.115.0, src/ts/pure/race-abort.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.119.0, src/ts/pure/race-abort.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Wait for a piece of work, but return early with an `AbortError` when a signal aborts.
  *
  *  New in code-kit (Welle 38, divergence run 2026-11-25), shaped by three plugins with their own copy: audio-interface

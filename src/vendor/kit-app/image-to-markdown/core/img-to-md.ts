@@ -1,7 +1,8 @@
-// vendored from obsidian-kit@0.137.0, src/apps/image-to-markdown/core/img-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { locateFrontmatter, splitFrontmatter } from "../../../kit/frontmatter";
+// vendored from obsidian-kit@0.143.0, src/apps/image-to-markdown/core/img-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { locateFrontmatter, quoteScalar, serializeFrontmatter, splitFrontmatter } from "../../../kit/frontmatter";
 import { baseName, splitFileName } from "../../../kit/rel-path";
 import { vaultDirname } from "../../../kit/vault-path";
+import { parseLinkTarget } from "../../../kit/link-target";
 import { t } from "../../../kit/i18n";
 import { isTruncated } from "../../../kit/sampling-profiles";
 import type { ImgItem } from "./img-to-md-state";
@@ -10,8 +11,9 @@ import { DEFAULT_FM_MAP, type FrontmatterMap } from "./frontmatter-map";
 import { errorMessage } from "../../../kit/error-message";
 import { escapeRegExp } from "../../../kit/regexp-escape";
 
-export const IMAGE_EXTS = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "heif"];
-export const SUPPORTED_EXTS = ["png", "jpg", "jpeg", "webp", "gif"];
+export const IMAGE_EXTS = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "heif", "svg"];
+/** Was an das Modell gehen kann; SVG nur gerastert (App `imageDataUrl`, Kit `rasterizeSvg`). */
+export const SUPPORTED_EXTS = ["png", "jpg", "jpeg", "webp", "gif", "svg"];
 export const PDF_EXT = "pdf";
 
 export interface ImageEmbed { raw: string; link: string; ext: string; kind: "image" | "pdf"; page?: number; embed: boolean }
@@ -40,9 +42,9 @@ export function classifySource(ext: string): "image" | "pdf" | null {
   return null;
 }
 
-/** #page=N aus dem rohen Linkziel (vor dem #-Strip) lesen. */
-function pageOf(rawTarget: string): number | undefined {
-  const m = /#page=(\d+)/i.exec(rawTarget);
+/** #page=N aus dem Unterpfad eines Linkziels lesen. */
+function pageOf(subpath: string): number | undefined {
+  const m = /#page=(\d+)/i.exec(subpath);
   return m ? Number(m[1]) : undefined;
 }
 
@@ -52,30 +54,34 @@ export function stripFrontmatter(content: string): string {
   return splitFrontmatter(content).body;
 }
 
+/** Das Markdown-Ziel für `parseLinkTarget`: ein Ziel mit unkodierten Leerzeichen und ohne Titel gilt als Ganzes (`<…>`),
+ *  sonst schnitte CommonMark es am ersten Leerzeichen ab. */
+function wholeDestination(target: string): string {
+  return !target.startsWith("<") && /\s/.test(target) && !/\s["'(]/.test(target) ? `<${target}>` : target;
+}
+
 /** Findet Bild-/PDF-Embeds UND reine Links: ![[x]] / [[x]] (Wikilink) und ![alt](p) / [t](p)
- *  (Markdown, externe http(s) aus). `embed` = true bei führendem `!`. Frontmatter wird ignoriert. */
+ *  (Markdown, externe URLs aus). `embed` = true bei führendem `!`. Frontmatter wird ignoriert.
+ *  Das Linkziel zerlegt `parseLinkTarget` (Kit); ein Markdown-Ziel kommt dekodiert (`a%20b.png` → `a b.png`),
+ *  `raw` bleibt wie geschrieben (daran hängt das Ersetzen in der Quelle). */
 export function findImageEmbeds(content: string): ImageEmbed[] {
   const body = stripFrontmatter(content);
   const out: ImageEmbed[] = [];
+  const add = (raw: string, link: string, subpath: string, embed: boolean): void => {
+    const ext = extOf(link);
+    if (IMAGE_EXTS.includes(ext)) out.push({ raw, link, ext, kind: "image", embed });
+    else if (ext === PDF_EXT) out.push({ raw, link, ext, kind: "pdf", page: pageOf(subpath), embed });
+  };
   let m: RegExpExecArray | null;
   const wiki = /(!?)\[\[([^\]]+?)\]\]/g;
   while ((m = wiki.exec(body)) !== null) {
-    const embed = m[1] === "!";
-    const inner = m[2] ?? "";
-    const link = ((inner.split("#")[0] ?? "").split("|")[0] ?? "").trim();
-    const ext = extOf(link);
-    if (IMAGE_EXTS.includes(ext)) out.push({ raw: m[0], link, ext, kind: "image", embed });
-    else if (ext === PDF_EXT) out.push({ raw: m[0], link, ext, kind: "pdf", page: pageOf(inner), embed });
+    const target = parseLinkTarget(m[0]);
+    if (target) add(m[0], target.path, target.subpath, m[1] === "!");
   }
   const md = /(!?)\[[^\]]*\]\(([^)]+?)\)/g;
   while ((m = md.exec(body)) !== null) {
-    const embed = m[1] === "!";
-    const target = (m[2] ?? "").trim();
-    if (/^https?:\/\//i.test(target)) continue;
-    const link = (target.split("#")[0] ?? "").trim();
-    const ext = extOf(link);
-    if (IMAGE_EXTS.includes(ext)) out.push({ raw: m[0], link, ext, kind: "image", embed });
-    else if (ext === PDF_EXT) out.push({ raw: m[0], link, ext, kind: "pdf", page: pageOf(target), embed });
+    const target = parseLinkTarget(`[](${wholeDestination((m[2] ?? "").trim())})`);
+    if (target?.kind === "vault") add(m[0], target.candidates[0] ?? "", target.subpath, m[1] === "!");
   }
   return out;
 }
@@ -115,8 +121,10 @@ export function buildDescriptionNote(
   const lines = ["---", `${sourceKey}: "[[${esc(o.imageLink)}]]"`];
   if (o.sourceName !== undefined) lines.push(`${map.sourceNote}: "[[${esc(o.sourceName)}]]"`);
   lines.push(`${map.kindKey}: ${map.kindDescription}`);
-  if (o.category !== null) lines.push(`${map.category}: ${o.category}`);
-  if (o.tags.length > 0) lines.push(`${map.tags}: [${o.tags.join(", ")}]`);
+  // Kategorie und Tags kommen vom Modell: gequotet nach der Regel des Kits, sonst bricht `a]` oder `x: y` das ganze Frontmatter
+  // (die Notiz gälte dann nicht mehr als vorhandene Beschreibung → Dubletten).
+  if (o.category !== null) lines.push(`${map.category}: ${quoteScalar(o.category)}`);
+  if (o.tags.length > 0) lines.push(serializeFrontmatter({ [map.tags]: o.tags }, [map.tags]).split("\n")[1] ?? "");
   // Bild-Embed oben im Body (wie die Transkript-Notiz) → die Beschreibungs-Notiz zeigt das Bild
   // („Karteikarte"). Die Prosa bleibt im Body, weil vault-rag nur den Body indexiert (der Chunker
   // strippt das Frontmatter) — eine Beschreibung nur im Frontmatter wäre nicht auffindbar.
@@ -283,6 +291,12 @@ export async function updateSource(io: ImgToMdIO, sourcePath: string, edit: (cur
   try { await io.editNote(sourcePath, edit); } catch (err) { io.notify(t("core.sourceNotUpdated", sourcePath, errorMessage(err))); }
 }
 
+/** Legt eine Notiz an; scheitert das, wird es gemeldet und der Stapel läuft weiter (`null`): die schon angelegten Notizen
+ *  müssen ihre Einbettung in der Quelle trotzdem bekommen. */
+async function createOrReport(io: ImgToMdIO, path: string, content: string): Promise<string | null> {
+  try { return await io.createNote(path, content); } catch (err) { io.notify(t("core.writeFailed", path, errorMessage(err))); return null; }
+}
+
 /** Schreibt mehrere Transkripte gebündelt: im Nicht-selfSource-Pfad pro Eintrag Notiz anlegen, danach die Embeds
  *  in EINEM Schritt auf dem heutigen Stand der Quelle ersetzen. Leere Transkripte werden übersprungen.
  *  Override: ist `overwritePath` gesetzt, wird stattdessen die bestehende Notiz über `overwriteTranscript`
@@ -313,7 +327,8 @@ export async function writeTranscripts(
       continue;
     }
     const imagePath = self ? sourcePath : (io.resolveImage(e.link, sourcePath)?.path ?? e.link);
-    const newPath = await io.createNote(transcriptNotePath(sourcePath, imagePath, "image", destDir), buildTranscriptNote({ imageLink: e.link, sourceName, date: io.date(), model: e.model, transcript, truncated: e.truncated }, map));
+    const newPath = await createOrReport(io, transcriptNotePath(sourcePath, imagePath, "image", destDir), buildTranscriptNote({ imageLink: e.link, sourceName, date: io.date(), model: e.model, transcript, truncated: e.truncated }, map));
+    if (newPath === null) { results.push({ path: null, body: null }); continue; }
     if (!self && e.embed !== false) embeds.push({ raw: e.raw, name: basenameNoExt(newPath) });
     results.push({ path: newPath, body: transcript });
   }
@@ -340,7 +355,7 @@ export async function writeDescriptions(
     const prose = e.prose.trim();
     if (!prose) { results.push({ path: null }); continue; }
     const imagePath = self ? sourcePath : (io.resolveImage(e.link, sourcePath)?.path ?? e.link);
-    const newPath = await io.createNote(descriptionNotePath(sourcePath, imagePath, destDir), buildDescriptionNote({ imageLink: e.link, sourceName, date: io.date(), model: e.model, category: e.category, tags: e.tags, prose }, map));
+    const newPath = await createOrReport(io, descriptionNotePath(sourcePath, imagePath, destDir), buildDescriptionNote({ imageLink: e.link, sourceName, date: io.date(), model: e.model, category: e.category, tags: e.tags, prose }, map));
     results.push({ path: newPath });
   }
   return { results };
@@ -379,7 +394,9 @@ export async function runImgToMd(io: ImgToMdIO, sourcePath: string, opts?: { onl
     entries.push({ raw: e.raw, link: e.link, content: res.content, model: res.model, embed: e.embed });
   }
   const { results } = await writeTranscripts(io, sourcePath, entries, { map: opts?.map });
-  const base = t(results.length === 1 ? "core.transcribed.one" : "core.transcribed.other", results.length);
+  const written = results.filter(r => r.path !== null).length;
+  skipped += results.length - written;
+  const base = t(written === 1 ? "core.transcribed.one" : "core.transcribed.other", written);
   io.notify(`${base}${skipped ? t("core.skippedSuffix", skipped) : ""}.`);
-  return { transcribed: results.length, skipped };
+  return { transcribed: written, skipped };
 }

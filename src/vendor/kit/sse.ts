@@ -1,12 +1,13 @@
-// vendored from code-kit@0.115.0, src/ts/pure/sse.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.119.0, src/ts/pure/sse.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { isRecord } from "./is-record";
 
 /** Ein `tool_calls`-Delta aus einem SSE-Chunk; `id`/`name` stehen nur im ersten Chunk eines Aufrufs. */
 export interface ToolCallDelta { index: number; id?: string; name?: string; argsDelta?: string }
 
 /** Token counts a server reports for one answer. Every field is optional: a field the server did not send stays absent, never `0`. `cachedTokens` is the
- *  part of the prompt the server served from its cache (OpenAI `usage.prompt_tokens_details.cached_tokens`, llama.cpp `timings.cache_n`). */
-export interface SseUsage { promptTokens?: number; completionTokens?: number; totalTokens?: number; cachedTokens?: number }
+ *  part of the prompt the server served from its cache (OpenAI `usage.prompt_tokens_details.cached_tokens`, llama.cpp `timings.cache_n`). `reasoningTokens` is the
+ *  part of `completionTokens` the model spent thinking (OpenAI `usage.completion_tokens_details.reasoning_tokens`; Welle 45); the completion count includes it. */
+export interface SseUsage { promptTokens?: number; completionTokens?: number; totalTokens?: number; cachedTokens?: number; reasoningTokens?: number }
 
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
 
@@ -21,6 +22,7 @@ function readUsage(j: { usage?: unknown; timings?: unknown }): SseUsage | undefi
     set("completionTokens", num(u.completion_tokens));
     set("totalTokens", num(u.total_tokens));
     if (isRecord(u.prompt_tokens_details)) set("cachedTokens", num(u.prompt_tokens_details.cached_tokens));
+    if (isRecord(u.completion_tokens_details)) set("reasoningTokens", num(u.completion_tokens_details.reasoning_tokens));
   }
   if (out.cachedTokens === undefined && isRecord(j.timings)) {
     const n = num(j.timings.cache_n);
@@ -48,7 +50,7 @@ function readUsage(j: { usage?: unknown; timings?: unknown }): SseUsage | undefi
  *  `message`-Fallback: ein volles Message-Objekt ist keine Delta-Folge. Leeres Array, wenn keins da ist.
  *
  *  `usage` = die Token-Zählung des Servers (OpenAI-Form: `usage.prompt_tokens`/`completion_tokens`/`total_tokens`, gecachte Prompt-Token aus
- *  `usage.prompt_tokens_details.cached_tokens` oder llama.cpps `timings.cache_n`). Der Schluss-Chunk trägt sie bei leerem `choices`; `usage: null` der
+ *  `usage.prompt_tokens_details.cached_tokens` oder llama.cpps `timings.cache_n`, Denk-Token aus `usage.completion_tokens_details.reasoning_tokens`). Der Schluss-Chunk trägt sie bei leerem `choices`; `usage: null` der
  *  Zwischen-Chunks zählt nicht. Je Feld gilt der letzte Wert im Buffer; ohne Zählung im Buffer bleibt `usage` `undefined` (nie `{}`, nie `0`).
  *  Der Server schickt sie nur, wenn der Aufrufer `stream_options: { include_usage: true }` sendet (llama.cpp und LM Studio je nach Version auch ohne).
  *
@@ -101,4 +103,36 @@ export function parseSSE(buffer: string): { content: string[]; reasoning: string
     } catch { /* unvollständig — sollte bei kompletten Zeilen nicht passieren */ }
   }
   return { content, reasoning, toolCalls, model, finishReason, usage, rest, done };
+}
+
+/** The text variant of {@link parseSSE} for the legacy `/v1/completions` endpoint: the text of a chunk is `choices[0].text`, not `delta.content`. Same line
+ *  rules (a trailing incomplete line is `rest`, `data: [DONE]` sets `done`, a line that is no JSON is skipped), same `finishReason` (the first non-empty one) and
+ *  the same `usage` (per field the last value in the buffer, absent when the buffer carries none). No reasoning, no tool calls and no `message` fallback:
+ *  the completions endpoint has none of them. Pure, no state.
+ *  Origin (Welle 45, k1): ghostline `core/completion-sse.ts` in obsidian-kit (marked there as a code-kit candidate from the second consumer on); `usage` is new.
+ *  @example
+ *  parseCompletionSSE('data: {"choices":[{"text":"Hi"}]}\n')
+ *  // → { text: ["Hi"], finishReason: undefined, usage: undefined, rest: "", done: false } */
+export function parseCompletionSSE(buffer: string): { text: string[]; finishReason?: string; usage?: SseUsage; rest: string; done: boolean } {
+  const text: string[] = [];
+  let finishReason: string | undefined;
+  let usage: SseUsage | undefined;
+  let done = false;
+  const lines = buffer.split(/\r\n|\n|\r/);
+  const rest = lines.pop() ?? "";
+  for (const line of lines) {
+    const t = line.trim();
+    if (!t.startsWith("data:")) continue;
+    const data = t.slice(5).trim();
+    if (data === "[DONE]") { done = true; continue; }
+    try {
+      const j = JSON.parse(data) as { usage?: unknown; timings?: unknown; choices?: { text?: unknown; finish_reason?: unknown }[] };
+      const u = isRecord(j) ? readUsage(j) : undefined;
+      if (u) usage = { ...usage, ...u };
+      const c0 = j.choices?.[0];
+      if (typeof c0?.text === "string") text.push(c0.text);
+      if (finishReason === undefined && typeof c0?.finish_reason === "string" && c0.finish_reason) finishReason = c0.finish_reason;
+    } catch { /* incomplete line: not expected for complete lines */ }
+  }
+  return { text, finishReason, usage, rest, done };
 }

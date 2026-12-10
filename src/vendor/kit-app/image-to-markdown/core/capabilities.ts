@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.137.0, src/apps/image-to-markdown/core/capabilities.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.143.0, src/apps/image-to-markdown/core/capabilities.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // i2m-Adapter über das vendored Kit-Modul: projiziert die Vision-Achse heraus und übersetzt
 // den plugin-eigenen HttpFetch in den vom Kit erwarteten CapabilityFetch.
 // Reiner Kern: keine obsidian-/DOM-Imports (in Node testbar, PROF-OBS-03/04).
@@ -45,9 +45,18 @@ export function resolveVision(meta: Confidence | null, model: string): Confidenc
   return resolveCapabilities(base, model).vision;
 }
 
+/** Stand der Anzeige: `unknown`, wenn der Server nichts sagt und der Name nichts verrät. Das ist kein „nein“; erst der aktive Test (oder eine Angabe des Servers) belegt eines. */
+export type VisionProbe = Confidence | "unknown";
+
+export function resolveVisionProbe(meta: Confidence | null, model: string): VisionProbe {
+  const c = resolveVision(meta, model);
+  return meta === null && c === "no" ? "unknown" : c;
+}
+
 /** UI-Display: Lucide-Icon-Name + Kurz-Text + State-Klasse. Bleibt plugin-lokal — hängt an
  *  i2ms t()-Katalog und an Lucide-Icon-Namen, ist also UI-Entscheidung, nicht Modell-Wissen. */
-export function visionDisplay(c: Confidence): { icon: string; text: string; state: "ok" | "likely" | "error" } {
+export function visionDisplay(c: VisionProbe): { icon: string; text: string; state: "ok" | "likely" | "error" } {
+  if (c === "unknown") return { icon: "help-circle", text: t("cap.unknown"), state: "likely" };
   if (c === "confirmed") return { icon: "eye", text: t("cap.confirmed"), state: "ok" };
   if (c === "likely") return { icon: "help-circle", text: t("cap.likely"), state: "likely" };
   return { icon: "alert-triangle", text: t("cap.none"), state: "error" };

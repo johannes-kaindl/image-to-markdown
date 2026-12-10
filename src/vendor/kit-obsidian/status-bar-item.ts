@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.137.0, src/obsidian/status-bar-item.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.143.0, src/obsidian/status-bar-item.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Setting } from "obsidian";
 import type { SettingDefinitionRender } from "obsidian";
 
@@ -132,8 +132,8 @@ export interface StatusBarSettingStringsOverride extends Partial<StatusBarSettin
 }
 
 export interface StatusBarSettingOptions {
-  /** Aktueller Zustand des Schalters; im Plugin `statusBarEnabled(settings.showStatusBar)`. */
-  value: boolean;
+  /** Aktueller Zustand des Schalters; im Plugin `statusBarEnabled(settings.showStatusBar)`. Als Funktion wird er bei jedem Zeichnen der Zeile frisch gelesen (eine wiederkehrende Unterseite zeigt sonst den Stand von der Definition). */
+  value: boolean | (() => boolean);
   /** Der Schalter wurde umgelegt. Der Aufrufer ruft `item.setVisible(value)` und speichert. */
   onChange: (value: boolean) => void | Promise<void>;
   strings?: StatusBarSettingStringsOverride;
@@ -158,7 +158,7 @@ export function resolveStatusBarSettingStrings(override?: StatusBarSettingString
 }
 
 function applyToggle(setting: Setting, s: StatusBarSettingStrings, opts: StatusBarSettingOptions): Setting {
-  return setting.setName(s.name).setDesc(s.desc).addToggle((t) => t.setValue(opts.value).onChange((v) => { void opts.onChange(v); }));
+  return setting.setName(s.name).setDesc(s.desc).addToggle((t) => t.setValue(typeof opts.value === "function" ? opts.value() : opts.value).onChange((v) => { void opts.onChange(v); }));
 }
 
 /** Für Orte ohne deklarative Definitionen (Modal, Panel, alter Floor): die Zeile mit dem Schalter. */

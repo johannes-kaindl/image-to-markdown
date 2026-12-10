@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.137.0, src/apps/image-to-markdown/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.143.0, src/apps/image-to-markdown/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Image to Markdown — das CSS des Plugins (Welle 42): die eigenen Regeln zwischen den Kit-Konstanten der Bausteine, die Seitenleiste und Einstellungs-Tab zeichnen. Das Kit injiziert kein CSS: das Plugin kopiert
 // `IMAGE_TO_MARKDOWN_CSS` mit Kopf in seine `styles.css`; der Verdrahtungstest des Plugins vergleicht beide. Die Reihenfolge entspricht der bisherigen `styles.css` (Kaskade). Nur Theme-Variablen (UI-STANDARD §3).
 import { CHANGE_REVIEW_CSS } from "../../kit-obsidian/change-review";
@@ -23,6 +23,7 @@ import { THINKING_CONTROL_CSS } from "../../kit-obsidian/thinking-control";
 import { VERSION_LIST_CSS } from "../../kit-obsidian/version-list";
 import { SETTING_BODY_HOST_CSS } from "../../kit-obsidian/setting-body-host";
 import { SETTING_STATUS_CSS } from "../../kit-obsidian/setting-status";
+import { SYSTEM_PROMPT_SETTING_CSS } from "../../kit-obsidian/system-prompt-setting";
 
 const OWN_0 = `/* Image to Markdown — Sidebar-Styles */
 /* Den Rahmen, die Abstaende zwischen den Stationen und das Rollen traegt PROMPT_PANEL_CSS; die Ansicht rollt als Ganzes (view-content). */
@@ -101,7 +102,6 @@ const OWN_2 = `/* Bild-Liste: „Auswahl transkribieren“ (neuer Lauf, waehrend
 .is-mobile .img2md-head button.img2md-toggle, .is-mobile .img2md-head button.img2md-batch, .is-mobile .img2md-failed button.img2md-retry-all, .is-mobile .img2md-card button.img2md-written { min-height: calc(var(--size-4-10) + var(--size-4-1)); }
 
 /* Settings-QoL */
-.img2md-prompt-textarea { width: 100%; min-height: 8rem; resize: vertical; }
 /* Endpunkt-Zeilen-Editor — sichtbare Haelfte des Kit-Bausteins.
    uebernommen aus obsidian-kit#0.43.0, src/obsidian/endpoint-list.ts (ENDPOINT_LIST_CSS), 2026-09-26
    Das ist der Kit-VERTRAG, kein Notbehelf: der Modulkopf sagt „Consumer haengen sie in ihre
@@ -171,4 +171,4 @@ export const IMAGE_TO_MARKDOWN_CSS = [CHAT_HOST_CSS, PROMPT_PANEL_CSS, COPY_BUTT
   // „Änderungen prüfen“ (Dialog samt Kommentarfeld) und „Stände dieser Datei“.
   CHANGE_REVIEW_CSS, REVIEW_LIST_CSS, REDLINE_CSS, PROMPT_TEXT_CSS, SEGMENTED_CONTROL_CSS, SNAPSHOT_BROWSER_CSS, VERSION_LIST_CSS,
   // Einstellungsseite: Übersicht (Warnzeile), Kategorien-Liste, Feld-Zuordnung (Statusform kommt mit STATUS_INDICATOR_CSS oben).
-  SETTING_BODY_HOST_CSS, SETTINGS_OVERVIEW_CSS, SETTING_STATUS_CSS, NAMED_LIST_SETTINGS_CSS, FIELD_MAPPING_SETTINGS_CSS].join("");
+  SETTING_BODY_HOST_CSS, SETTINGS_OVERVIEW_CSS, SETTING_STATUS_CSS, NAMED_LIST_SETTINGS_CSS, FIELD_MAPPING_SETTINGS_CSS, SYSTEM_PROMPT_SETTING_CSS].join("");

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.137.0, src/obsidian/chat-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.143.0, src/obsidian/chat-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Ein Chat-Aufruf gegen `/v1/chat/completions` (OpenAI-kompatibel) — Streaming, Tool-Calls,
  *  Abbruch, Idle-Timeout, Fehlerbody, Fallback ohne Stream. Kein `obsidian`-Import: der Transport
  *  wird injiziert (`chat-transport.ts` liefert XHR und `requestUrl`), die Uhr ebenso. Damit ist
@@ -31,6 +31,16 @@
  *  Fallback selbst ist `network`, es gibt keine zweite Runde. Schon gestreamter Text sperrt den
  *  Fallback (er lieferte dieselben Token noch einmal).
  *
+ *  ── Token-Zählung ────────────────────────────────────────────────────────────────────────────
+ *  `usage` im Ergebnis sind die Zahlen der Server-Antwort in der Form von code-kit `SseUsage` (`promptTokens`,
+ *  `completionTokens`, `totalTokens`, `cachedTokens`, `reasoningTokens`), gelesen von `parseSSE` — aus dem Strom (auch
+ *  aus dem Schluss-Chunk mit leerem `choices`) wie aus der vollen Completion. Hat der Server nichts gezählt, fehlt das
+ *  Feld; nie `0`. Im Strom schickt ein OpenAI-kompatibler Server die Zahlen in der Regel erst auf Anfrage:
+ *  `includeUsage` (Default aus, weil mancher Server ein unbekanntes `stream_options` mit 400 beantwortet) sendet
+ *  `stream_options: { include_usage: true }`, nur im Strom — ohne Stream stehen die Zahlen ohnehin in der Antwort.
+ *  **Nicht über Anthropic:** der Übersetzer in code-kit (`anthropic-wire`) reicht die `usage` der Messages-API nicht
+ *  weiter, mit `createAnthropicChatTransport` fehlt das Feld immer.
+ *
  *  ── Schwärzung (Default an, seit 0.51.0) ─────────────────────────────────────────────────────
  *  Geheimnisse im Verlauf (PEM-Blöcke, Bearer, Präfix-Tokens, AKIA) gehen nie im Klartext an den
  *  Server. `complete()` legt EINE `RedactionSession` an (code-kit `redact`) und schwärzt damit eine
@@ -58,7 +68,7 @@
  *  dürfen keine Platzhalter treffen (siehe `redact`). (5) Ein Bearer-Treffer ersetzt den ganzen
  *  Ausdruck samt dem Wort „Bearer“. `redactions` zählt verschiedene Werte, nicht Vorkommen.
  *  `redact: false` schaltet alles ab. */
-import { parseSSE, type ToolCallDelta } from "../kit/sse";
+import { parseSSE, type SseUsage, type ToolCallDelta } from "../kit/sse";
 import { familyFromName, isTruncated } from "../kit/sampling-profiles";
 import { ThinkSplitter, type ThinkSplitResult } from "../kit/think-splitter";
 import { normalizeEndpoint } from "../kit/endpoint";
@@ -106,6 +116,9 @@ export interface ChatRequest {
   tools?: readonly unknown[];
   /** Default `true`. `false` fragt eine volle Completion ab (`stream:false`). */
   stream?: boolean;
+  /** Bittet den Server im Strom um die Token-Zahlen (`stream_options: { include_usage: true }`), für `usage` im Ergebnis.
+   *  Überschreibt `createChatClient({ includeUsage })`; Default aus (Kopfkommentar „Token-Zählung“). */
+  includeUsage?: boolean;
   signal?: AbortSignal;
   onToken?: (text: string) => void;
   onReasoning?: (text: string) => void;
@@ -155,6 +168,8 @@ export type ChatResult =
     truncated: boolean;
     /** `false`, wenn die Antwort als volle Completion kam (ohne Stream oder über den Fallback). */
     streamed: boolean;
+    /** Die Token-Zahlen der Server-Antwort; fehlt, wenn der Server keine geschickt hat (Kopfkommentar „Token-Zählung“). */
+    usage?: SseUsage;
     timing: ChatTiming;
     /** Verschiedene Werte, die vor dem Senden geschwärzt wurden (`createChatClient` setzt es immer, 0 ohne Schwärzung). */
     redactions?: number;
@@ -170,6 +185,8 @@ export type ChatResult =
     status?: number;
     /** Roher Fehlerkörper, gekürzt auf 2048 Zeichen. */
     body?: string;
+    /** Wie im Erfolgszweig, soweit bis zum Fehler angekommen (`truncated`: was das Denken verbraucht hat). */
+    usage?: SseUsage;
     timing: ChatTiming;
     /** Wie im Erfolgszweig. */
     redactions?: number;
@@ -192,6 +209,8 @@ export interface ChatClientOptions {
   /** Frist für eine Anfrage ohne Stream — dort gibt es kein Lebenszeichen, also ist sie die
    *  ganze Wartezeit. Default 900 s. */
   nonStreamTimeoutMs?: number;
+  /** Vorgabe für `ChatRequest.includeUsage`. Default aus. */
+  includeUsage?: boolean;
   /** Schwärzung vor dem Senden (Kopfkommentar). Default an mit `DEFAULT_REDACT_RULES` (Geheimnisse);
    *  `{ rules }` ersetzt den Regelsatz (E-Mail ist Opt-in: `[...SECRET_REDACT_RULES, EMAIL_REDACT_RULE]`);
    *  `false` schaltet sie ab. */
@@ -353,7 +372,7 @@ class ToolCallAssembler {
 
 /** Volle Completion (`choices[0].message`) — ohne Stream, oder wenn ein Server `stream:true`
  *  ignoriert. `null`, wenn der Körper keine Completion ist. */
-function readCompletion(body: string): { content: string; reasoning: string; toolCalls: ToolCall[]; finishReason?: string; model?: string } | null {
+function readCompletion(body: string): { content: string; reasoning: string; toolCalls: ToolCall[]; finishReason?: string; model?: string; usage?: SseUsage } | null {
   let j: unknown;
   try { j = JSON.parse(body); } catch { return null; }
   if (!isRecord(j) || !Array.isArray(j.choices)) return null;
@@ -374,7 +393,10 @@ function readCompletion(body: string): { content: string; reasoning: string; too
       });
     });
   }
+  // Die Zahlen liest `parseSSE`, damit Strom und volle Completion dieselbe Zuordnung haben (code-kit exportiert den Leser nicht einzeln).
+  const usage = parseSSE(`data: ${JSON.stringify({ usage: j.usage, timings: j.timings })}\n`).usage;
   return {
+    ...(usage ? { usage } : {}),
     content: typeof m.content === "string" ? m.content : "",
     reasoning,
     toolCalls,
@@ -398,11 +420,12 @@ export function createChatClient(opts: ChatClientOptions): ChatClient {
 
     let content = "";
     let reasoning = "";
+    let usage: SseUsage | undefined;
     const back = (t: string): string => (session ? session.restore(t) : t);
     const backContent = (t: string): string => (session && req.restoreContent === "json" ? restoreInJson(session, t) : back(t));
     const redactions = session?.count ?? 0;
     const fail = (kind: ChatErrorKind, detail: string, extra: { status?: number; body?: string } = {}): ChatResult =>
-      ({ ok: false, kind, detail, partial: backContent(content), reasoning: back(reasoning), ...extra, timing: timing(), redactions });
+      ({ ok: false, kind, detail, partial: backContent(content), reasoning: back(reasoning), ...extra, ...(usage ? { usage } : {}), timing: timing(), redactions });
 
     if (req.signal?.aborted) return fail("aborted", "aborted before start");
 
@@ -412,6 +435,9 @@ export function createChatClient(opts: ChatClientOptions): ChatClient {
     body.messages = req.messages;
     body.stream = stream;
     if (req.tools && req.tools.length > 0) body.tools = req.tools;
+    if (stream && (req.includeUsage ?? opts.includeUsage) === true) {
+      body.stream_options = { ...(isRecord(body.stream_options) ? body.stream_options : {}), include_usage: true };
+    }
     const url = `${normalizeEndpoint(req.endpoint.url)}/v1/chat/completions`;
     const headers = authHeaders(req.endpoint.apiKey);
 
@@ -476,6 +502,7 @@ export function createChatClient(opts: ChatClientOptions): ChatClient {
       if (!sawSse && /^\s*data:/m.test(complete)) sawSse = true;
       if (model === undefined && p.model) model = p.model;
       if (finishReason === undefined && p.finishReason) finishReason = p.finishReason;
+      if (p.usage) usage = { ...usage, ...p.usage };
       for (const r of p.reasoning) emitReasoning(r);
       for (const c of p.content) emit(splitter().push(c));
       for (const d of p.toolCalls) {
@@ -544,6 +571,7 @@ export function createChatClient(opts: ChatClientOptions): ChatClient {
         return fail(OVERFLOW_RE.test(raw) ? "overflow" : "http", detail, { status, body: raw.slice(0, ERROR_BODY_CAP) });
       }
       streamed = false;
+      usage = done.usage;
       model = done.model; // vor dem Splitter: der Denkkanal richtet sich nach dem Modell, das der Server nennt
       emit(splitter().push(done.content));
       emitReasoning(done.reasoning);
@@ -567,6 +595,7 @@ export function createChatClient(opts: ChatClientOptions): ChatClient {
       ...(model !== undefined ? { model } : {}),
       truncated: isTruncated(finishReason),
       streamed,
+      ...(usage ? { usage } : {}),
       timing: timing(),
       redactions,
     };

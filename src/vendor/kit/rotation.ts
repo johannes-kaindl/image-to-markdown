@@ -1,4 +1,4 @@
-// vendored from code-kit@0.115.0, src/ts/pure/rotation.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.119.0, src/ts/pure/rotation.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Which of a set of timestamp-named directories have to go, so that the newest `keep`
  *  survive. Used for rotating backups, snapshots and any other write-once, keep-N store.
  *
@@ -298,4 +298,58 @@ export function timeFromStampedName(name: string): number | null {
   const time = Date.UTC(y, mo - 1, d, h, mi, s, ms);
   // Round trip: the same stamp must come back, otherwise the fields were out of range and rolled over.
   return Number.isNaN(time) || new Date(time).toISOString().replace(/[:.]/g, "-") !== m[0].slice(m[1]?.length ?? 0) ? null : time;
+}
+
+/* ── Day files: age and total size ───────────────────────────────────────────────────────
+ *
+ *  A store that writes one file per day (`2026-12-09.jsonl`: traces, logs) keeps them by two limits: older than `keepDays` goes, and when the rest is still over
+ *  `maxBytes` the oldest go first. Sister function of {@link selectRotatedOut}: names in, names out, the caller deletes. Unlike it, the names carry a calendar day
+ *  and a size, and today's file is never in the result: it is the one being written, and clearing it under the size limit would empty the running store.
+ *  Origin (Welle 45, k1): `planRotation` and `isTraceFile` of obsidian-kit `apps/llm-lab/core/rotation.ts`, there fixed to `.jsonl`. */
+
+/** The two limits of {@link planRotation}. */
+export interface DayFileLimits {
+  /** A day file older than this many days (whole days between its day and `today`) is removed. A file of exactly `keepDays` days is kept. */
+  keepDays: number;
+  /** The files that survive the age limit may hold this many bytes together; the oldest are removed until they do. */
+  maxBytes: number;
+}
+
+/** A file as the rotation sees it: its name and its size. Anything else on the object (a path, a time) is carried along unread. */
+export interface DayFile {
+  name: string;
+  bytes: number;
+}
+
+const DAY_STEM = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Is `name` a day file, exactly `YYYY-MM-DD<extension>` (default `.jsonl`)? Only such names are looked at by {@link planRotation}; a date that does not exist
+ *  (`2026-13-45`) still has this shape. */
+export function isDayFile(name: string, extension = ".jsonl"): boolean {
+  return name.length === 10 + extension.length && name.endsWith(extension) && DAY_STEM.test(name.slice(0, 10));
+}
+
+const MS_PER_DAY = 86_400_000;
+
+/** The names of the day files to delete, oldest first. `today` is a `YYYY-MM-DD` day the caller names (no `Date`, so the rule is testable without time travel).
+ *  A file whose day is not a real calendar day is never removed by age (its age is not a number) but counts for size and can go by it, oldest name first.
+ *  Files that are not day files are ignored; duplicates of a name are one decision. Today's file is never removed, even when it alone exceeds `maxBytes`. */
+export function planRotation(files: readonly DayFile[], limits: DayFileLimits, today: string, extension = ".jsonl"): string[] {
+  const dated = files
+    .filter((f) => isDayFile(f.name, extension))
+    .map((f) => ({ name: f.name, bytes: f.bytes, day: f.name.slice(0, 10) }))
+    .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
+  const doomed = new Set<string>();
+  const todayMs = Date.parse(today);
+  for (const f of dated) {
+    if (f.day !== today && Math.round((todayMs - Date.parse(f.day)) / MS_PER_DAY) > limits.keepDays) doomed.add(f.name);
+  }
+  let total = dated.filter((f) => !doomed.has(f.name)).reduce((sum, f) => sum + f.bytes, 0);
+  for (const f of dated) {
+    if (total <= limits.maxBytes) break;
+    if (doomed.has(f.name) || f.day === today) continue;
+    doomed.add(f.name);
+    total -= f.bytes;
+  }
+  return dated.filter((f) => doomed.has(f.name)).map((f) => f.name);
 }

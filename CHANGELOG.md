@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Added
+
+- Command "Transcribe image under cursor".
+- SVG files can be transcribed and described (not via the Apple Shortcut).
+- New notes can be handed over to a Vault Crews crew (setting under Storage).
+
+### Changed
+
+- The vision prompt field uses the full width; leave it empty to use the shipped prompt, which then follows updates.
+- The sidebar says that Describe reads only the first page of a PDF range.
+
+### Fixed
+
+- Markdown images with encoded paths (`a%20b.png`) are found.
+- Category and tags from the model no longer break a description note's properties.
+- Descriptions no longer come back wrapped in angle brackets.
+- If saving the field mapping fails, the previous mapping stays active and you are told.
+- If one note of a batch cannot be created, the others are still embedded in the source note.
+- The task panel header shows just the note name.
+- Shortcut name and timeout only appear when recognition uses the Shortcut.
+- Without capability data from the server, vision support reads "not known yet" instead of a red "No vision".
+
 ## [0.40.1] — 2026-12-08
 
 ### Fixed

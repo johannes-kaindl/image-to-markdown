@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.137.0, src/obsidian/run-restore-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.143.0, src/obsidian/run-restore-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Dialog „Lauf zurückholen“ (Welle 42, K-A, Design Runde A, F2). Herkunft: settings-assistant `src/obsidian/restore-modal.ts` (hier im Kit unter `src/apps/settings-assistant/`, bestes Exemplar laut Spec),
 // gehoben mit dem Ablauf aus `apply-service.ts`/`snapshots.ts` (Sicherungslauf davor, `force` nur für angehakte geänderte Dateien, beim ersten Fehler anhalten).
 //
@@ -12,13 +12,13 @@
 //   selbst und nutzt nur den Dialog.
 // - **Der bestätigte Plan bindet das Schreiben.** Manifest und Vorabstände werden einmal gelesen (`readCheckedRun`); Plan, Dialog und Schreiben benutzen genau diesen Stand (`checked`), ein Tausch bei offenem
 //   Dialog (Sync, geteilter Vault) wirkt nicht. Geschrieben wird nur über genau dem Stand, den der Sicherungslauf gesehen hat (eine Änderung dazwischen bleibt stehen und steht in `failed`).
-// - **Nur Text** (Ausnahme `bareBinaryMoves`: ein reines Verschieben nimmt eine Binärdatei mit, der Sicherungslauf hält dann nur den Zug fest). Liegt an einem Ort eines Eintrags eine Datei, deren Bytes kein UTF-8 sind, heißt die Zeile `not-text` und hat keinen Haken: sie wird weder gesichert noch überschrieben noch gelöscht.
+// - **Nur Text** (Ausnahmen: eine vom Lauf angelegte Binärdatei mit unverändertem Byte-Hash wird als Zeile angeboten und gelöscht, der Sicherungslauf sichert sie nicht; `bareBinaryMoves`: ein reines Verschieben nimmt eine Binärdatei mit, der Sicherungslauf hält dann nur den Zug fest). Liegt an einem Ort eines Eintrags eine Datei, deren Bytes kein UTF-8 sind, heißt die Zeile `not-text` und hat keinen Haken: sie wird weder gesichert noch überschrieben noch gelöscht.
 
 import { ButtonComponent, Modal, Notice, Setting, type App } from "obsidian";
 import { errorMessage } from "../kit/error-message";
 import type { RunRestoreStep } from "../kit/run-manifest";
 import { readCurrentText } from "./file-snapshot";
-import { type CheckedRun, type RestoreRunResult, type RunSnapshotIo, type RunSnapshotOptions, readCheckedRun, restorePathRule, restoreRun, startRunSnapshot, vaultRunIo } from "./run-snapshot";
+import { type CheckedRun, type RestoreRunResult, type RunSnapshotIo, type RunSnapshotOptions, isOwnBinaryDelete, readCheckedRun, restorePathRule, restoreRun, startRunSnapshot, vaultRunIo } from "./run-snapshot";
 import { type RunRestoreRowState, type RunRestoreStrings, type RunRestoreStringsOverride, resolveRunRestoreStrings } from "./snapshot-strings";
 
 export interface RunRestoreRow {
@@ -110,7 +110,9 @@ async function planRows(
     if (step === undefined) { rows.push({ path: e.path, decision: "blocked", checked: false }); continue; }
     const row = toRow(step, strings);
     if (row === null) continue;
-    rows.push(selectable(row) && !(run.bareBinaryMoves === true && onlyMoves(step)) && (await anyBinary(app, touched(step))) ? { path: row.path, decision: "not-text", checked: false } : row);
+    // Eine vom Lauf angelegte Binärdatei, deren Bytes unverändert sind, bleibt eine gewöhnliche Zeile (Byte-Hash als Nachweis, nichts zu sichern).
+    const ownBinary = isOwnBinaryDelete(e, step);
+    rows.push(selectable(row) && !ownBinary && !(run.bareBinaryMoves === true && onlyMoves(step)) && (await anyBinary(app, touched(step))) ? { path: row.path, decision: "not-text", checked: false } : row);
   }
   return { rows, steps };
 }
@@ -140,6 +142,8 @@ function touched(step: RunRestoreStep): string[] {
 
 function toRow(step: RunRestoreStep, strings: RunRestoreStrings): RunRestoreRow | null {
   if (step.decision === "done") return null;
+  // Ein Schritt ohne Aktion (kein gesicherter Stand) ließe sich nicht zurückholen: ein Haken bewirkte nichts, die Zeile bekommt keinen.
+  if (step.actions.length === 0 && SELECTABLE.includes(step.decision)) return { path: step.path, decision: "missing", checked: false };
   const row: RunRestoreRow = { path: step.path, decision: step.decision, checked: step.decision === "restore" };
   const move = step.actions.find((a) => a.op === "move");
   if (move?.op === "move") row.note = strings.movesBack(move.to);
@@ -157,6 +161,8 @@ export interface RunRestoreInteractiveOptions extends RunSnapshotOptions {
   confirm?: (rows: RunRestoreRow[]) => Promise<Set<string> | null>;
   /** Zeitpunkt des Sicherungslaufs. */
   now?: Date;
+  /** `false`: keine eigene Meldung „n Datei(en) zurückgeholt“ nach dem Zurückholen (der Träger meldet das Ergebnis selbst, sonst stünden zwei Meldungen nacheinander). Vorgabe: Meldung. */
+  notify?: boolean;
 }
 
 export type RunRestoreOutcome =
@@ -173,7 +179,7 @@ export async function restoreRunInteractive(app: App, o: RunRestoreInteractiveOp
     new Notice(strings.failed(message));
     return { status: "failed", message };
   };
-  const { strings: _strings, allowPath, confirm, now, id, ...run } = o;
+  const { strings: _strings, allowPath, confirm, now, id, notify, ...run } = o;
   const allow = restorePathRule(app, { pluginId: run.pluginId, id, allowPath });
   try {
     // Der hier gelesene Stand ist der geprüfte: Plan, Dialog und Schreiben benutzen genau ihn (`checked`).
@@ -185,10 +191,12 @@ export async function restoreRunInteractive(app: App, o: RunRestoreInteractiveOp
     if (picked.length === 0) return { status: "cancelled" };
     const only = picked.map((r) => r.path);
     const pathsOf = (entry: string): string[] => { const step = steps.get(entry); return step ? touched(step) : []; };
+    // Eine angelegte Binärdatei wird nicht gesichert (der Sicherungslauf könnte es nicht): sie geht in den Papierkorb, ihre Bytes hat `restoreRun` gerade am Hash geprüft.
+    const ownBinary = new Set(only.filter((entry) => { const step = steps.get(entry); return step !== undefined && isOwnBinaryDelete(checked.manifest.entries.find((x) => x.path === entry), step); }));
     const io = run.io ?? vaultRunIo(app);
     const safety = await startRunSnapshot(app, { ...run, io, origin: `restore:${id}`, now, thin: false, holdBareMoves: run.bareBinaryMoves === true });
     const bare = run.bareBinaryMoves === true ? await binaryMoves(app, steps, only) : new Map<string, { from: string; to: string }>();
-    await safety.capture([...new Set(only.filter((e) => !bare.has(e)).flatMap(pathsOf))]);
+    await safety.capture([...new Set(only.filter((e) => !bare.has(e) && !ownBinary.has(e)).flatMap(pathsOf))]);
     for (const move of bare.values()) await safety.captureMove(move.from, move.to);
     const bytesAt = new Set([...bare.values()].map((m) => m.to));
     // Welche Pfade das Zurückholen wirklich anzufassen versucht hat: nur deren Stand gilt im Sicherungslauf als sein Ergebnis. Eine fremde Änderung an den übrigen bleibt als „geändert“ erkennbar.
@@ -211,7 +219,7 @@ export async function restoreRunInteractive(app: App, o: RunRestoreInteractiveOp
       // Der Sicherungslauf bekommt, was das Zurückholen hinterlassen hat; scheitert das, bleibt er ungeprüft und lässt sich mit Anhaken zurückholen.
       await safety.finish(left).catch(() => undefined);
     }
-    new Notice(strings.restored(result.restored.length, picked.length - result.restored.length));
+    if (notify !== false) new Notice(strings.restored(result.restored.length, picked.length - result.restored.length));
     return { status: "restored", restored: result.restored, refused: result.refused, failed: result.failed, skipped: result.skipped, safetyId: safety.id };
   } catch (error) {
     return fail(error);

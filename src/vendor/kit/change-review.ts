@@ -1,4 +1,4 @@
-// vendored from code-kit@0.115.0, src/ts/pure/change-review.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.119.0, src/ts/pure/change-review.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Review a proposed text before it is written: split the difference into sections, let each section (or each word change in it) be
  *  accepted, rejected or commented, build the resulting text and the feedback for the next round.
  *

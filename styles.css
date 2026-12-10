@@ -1,4 +1,4 @@
-/* Image to Markdown — styles. Kopie der Kit-Konstante IMAGE_TO_MARKDOWN_CSS (obsidian-kit 0.137.0, src/apps/image-to-markdown/css.ts); nicht hier ändern, sondern im Kit, dann `npm run styles`. */
+/* Image to Markdown — styles. Kopie der Kit-Konstante IMAGE_TO_MARKDOWN_CSS (obsidian-kit 0.143.0, src/apps/image-to-markdown/css.ts); nicht hier ändern, sondern im Kit, dann `npm run styles`. */
 
 /* Host-Abstand im Hauptbereich auf dem Handy (0.76.0, Befund der Realprobe am iPhone: 215 px leere Fläche zwischen Senden und Tastatur). Die schwebende Navigationsleiste liegt über dem unteren Rand und braucht Platz
    (--navbar-height plus die echte Safe-Area); bei offener Tastatur verkleinert Obsidian den App-Container selbst und die Leiste ist weg, dann braucht der Host nichts. Zwei Fallen: Obsidian setzt bei offener Tastatur
@@ -254,6 +254,8 @@
 .okit-stream--host-scroll .okit-stream-body { flex: 0 0 auto; min-height: auto; overflow-y: visible; }
 .okit-stream-block > :first-child { margin-top: 0; }
 .okit-stream-block > :last-child { margin-bottom: 0; }
+/* Abstand zwischen zwei Absatzblöcken (Aufgabe aus kuro-gamification, Welle 26: ohne ihn klebten die Absätze einer Antwort aneinander, weil jedem Block der erste und letzte Rand genommen wird). */
+.okit-stream-block + .okit-stream-block { margin-top: var(--size-4-3); }
 /* Ein gekappter Link (der Wächter hat das href entfernt, Klasse und Pfeil-Icon blieben) sieht nicht mehr nach Link aus: Textfarbe, kein Unterstrich, kein Zeiger, kein Icon. Beide Selektoren
    tragen :not([href]), ein Link mit href ändert sich nicht (gemessen in Welle 28, Pilot link-schutz P13: berechnete Werte mit und ohne die Regel, ohne !important). */
 .okit-stream-body a:not([href]) { color: inherit; text-decoration: none; cursor: inherit; }
@@ -393,7 +395,6 @@
 .is-mobile .img2md-head button.img2md-toggle, .is-mobile .img2md-head button.img2md-batch, .is-mobile .img2md-failed button.img2md-retry-all, .is-mobile .img2md-card button.img2md-written { min-height: calc(var(--size-4-10) + var(--size-4-1)); }
 
 /* Settings-QoL */
-.img2md-prompt-textarea { width: 100%; min-height: 8rem; resize: vertical; }
 /* Endpunkt-Zeilen-Editor — sichtbare Haelfte des Kit-Bausteins.
    uebernommen aus obsidian-kit#0.43.0, src/obsidian/endpoint-list.ts (ENDPOINT_LIST_CSS), 2026-09-26
    Das ist der Kit-VERTRAG, kein Notbehelf: der Modulkopf sagt „Consumer haengen sie in ihre
@@ -466,8 +467,8 @@
   min-width: 8em;
 }
 .okit-ep-row > .setting-item-control input[type="password"] {
-  flex-basis: 6em;
-  min-width: 5em;
+  flex-basis: 10em;
+  min-width: 10em;
 }
 /* Modell-Platz, Aktionsknöpfe (nach oben, Papierkorb) und Hinweis-Icons sitzen in einem Block
    (okit-ep-tail, darin okit-ep-actions): die Felder dürfen umbrechen, der Block bleibt zusammen
@@ -475,8 +476,9 @@
    Adresse und Modell-ID sind die Hauptinformation der Zeile: eine abgeschnittene Adresse oder ID
    liest sich wie ein anderer Port oder ein anderes Modell. Deshalb behält die Adresse 12em und
    der Modell-Platz mindestens 12em (Basis 14em, reicht für eine typische ID wie
-   qwen/qwen3.8-27b); zuerst gibt das Schlüsselfeld nach (Basis 6em, leer zeigt es nur einen
-   Platzhalter). Eine längere ID endet mit einer Ellipse, die Auswahlliste zeigt sie voll. */
+   qwen/qwen3.8-27b); das Schlüsselfeld bekommt mindestens 10em (rund 130 px bei 13 px Schrift): sein
+   Platzhalter „API key (optional)" misst 107 px und lief bei 5em bis 6em abgeschnitten aus dem Feld
+   (gemessen Welle 36 und 42); wird die Zeile zu schmal, bricht eher das Feld um, als dass es zuschneidet. Eine längere ID endet mit einer Ellipse, die Auswahlliste zeigt sie voll. */
 .okit-ep-row > .setting-item-control > .okit-ep-tail {
   display: flex;
   align-items: center;
@@ -1156,3 +1158,9 @@ textarea.okit-prompt-field { resize: vertical; min-height: calc(var(--size-4-12)
 .is-phone .setting-item.okit-field-mapping > .setting-item-info { flex: 1 1 100%; margin-inline-end: 0; }
 .is-phone .setting-item.okit-field-mapping > .setting-item-control { flex: 1 1 100%; }
 .is-phone .setting-item.okit-field-mapping > .setting-item-control > input[type="text"] { flex: 1 1 0; }
+
+.okit-sysprompt-setting { flex-wrap: wrap; }
+.okit-sysprompt-setting > .setting-item-control { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-start; }
+.okit-sysprompt-textarea { width: 100%; min-height: 8em; font-family: var(--font-monospace); }
+.okit-sysprompt-warnings { flex: 1 1 100%; display: flex; flex-direction: column; gap: var(--size-4-1); margin-top: var(--size-4-1); }
+.okit-sysprompt-warnings:empty { display: none; }

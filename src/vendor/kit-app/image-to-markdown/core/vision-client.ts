@@ -1,5 +1,5 @@
-// vendored from obsidian-kit@0.137.0, src/apps/image-to-markdown/core/vision-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { fetchVisionCapability, resolveVision, type Confidence } from "./capabilities";
+// vendored from obsidian-kit@0.143.0, src/apps/image-to-markdown/core/vision-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { fetchVisionCapability, resolveVision, resolveVisionProbe, type VisionProbe, type Confidence } from "./capabilities";
 import { normalizeEndpoint } from "../../../kit/endpoint";
 import { authHeaders } from "../../../kit/endpoint_config";
 
@@ -29,6 +29,11 @@ export class VisionClient {
 
   /** Passive Vision-Erkennung: native Metadaten-Probe + Namens-Heuristik.
    *  this.endpoint ist bereits /v1-frei (normalizeEndpoint) → korrekte Basis-URL. */
+  /** Wie `visionConfidence`, unterscheidet aber „der Server sagt nichts“ von „nein“ (Anzeige in den Einstellungen). */
+  async visionProbe(model: string): Promise<VisionProbe> {
+    return resolveVisionProbe(await fetchVisionCapability(http(), this.endpoint, model, authHeaders(this.apiKey)), model);
+  }
+
   async visionConfidence(model: string): Promise<Confidence> {
     return resolveVision(await fetchVisionCapability(http(), this.endpoint, model, authHeaders(this.apiKey)), model);
   }

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.137.0, src/obsidian/review-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.143.0, src/obsidian/review-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Prüfliste: Karten für Änderungen und Kommentare mit Annehmen, Ablehnen, Kommentar, Antworten und Erledigt — der Prüfen-Tab von
  * Diachronic, aber ohne Wissen über CriticMarkup, Notizen oder Editor. Der Baustein bekommt fertige Einträge und meldet Aktionen.
@@ -212,6 +212,9 @@ const DEFAULT_QUOTES = { open: "„", close: "“" } as const;
 
 const AUTHOR_SLOTS = 6;
 
+/** Eine Zeitangabe zählt nur, wenn sie etwas zeigt: ohne Text stünden zwei Trenner hintereinander. */
+const hasWhen = (when: string): boolean => when.trim() !== "";
+
 /** Baut die Liste in `parent` und gibt ihre Wurzel zurück. */
 export function buildReviewList(parent: HTMLElement, opts: ReviewListOptions): HTMLElement {
   const { items, strings } = opts;
@@ -377,8 +380,10 @@ export function buildReviewList(parent: HTMLElement, opts: ReviewListOptions): H
       else if (item.stale) body.createDiv({ cls: "okit-review-stale", text: strings.stale });
       const meta = body.createDiv({ cls: "okit-review-meta" });
       meta.createSpan({ cls: "okit-review-author", text: item.author });
-      meta.createSpan({ cls: "okit-review-sep", text: " · ", attr: { "aria-hidden": "true" } });
-      meta.createSpan({ cls: "okit-review-when", text: item.when });
+      if (hasWhen(item.when)) {
+        meta.createSpan({ cls: "okit-review-sep", text: " · ", attr: { "aria-hidden": "true" } });
+        meta.createSpan({ cls: "okit-review-when", text: item.when });
+      }
       meta.createSpan({ cls: "okit-review-sep", text: " · ", attr: { "aria-hidden": "true" } });
       meta.createSpan({ cls: "okit-review-kind", text: item.kindLabel !== undefined && item.kindLabel !== "" ? item.kindLabel : strings.kind[item.changeKind] });
       if (item.path !== undefined && item.path !== "") body.createDiv({ cls: "okit-review-path", text: item.path });
@@ -425,8 +430,10 @@ export function buildReviewList(parent: HTMLElement, opts: ReviewListOptions): H
       const row = thread.createDiv({ cls: "okit-review-entry" });
       const meta = row.createDiv({ cls: "okit-review-meta" });
       meta.createSpan({ cls: "okit-review-author", text: entry.author });
-      meta.createSpan({ cls: "okit-review-sep", text: " · ", attr: { "aria-hidden": "true" } });
-      meta.createSpan({ cls: "okit-review-when", text: entry.when });
+      if (hasWhen(entry.when)) {
+        meta.createSpan({ cls: "okit-review-sep", text: " · ", attr: { "aria-hidden": "true" } });
+        meta.createSpan({ cls: "okit-review-when", text: entry.when });
+      }
       row.createDiv({ cls: "okit-review-text", text: entry.text });
     }
     const actions = card.createDiv({ cls: "okit-review-actions" });

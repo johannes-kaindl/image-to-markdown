@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.137.0, src/obsidian/field-mapping-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.143.0, src/obsidian/field-mapping-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** field-mapping-settings — Feld-Zuordnung in den Einstellungen: eine Zeile je Feld mit Schalter und Schlüssel (Einstellungs-Angleichung Runde 1, K7, 2026-12-05).
  *
  *  Herkunft (gelesen am 2026-12-06): `image-to-markdown` (`renderFmField`: Textfeld je Frontmatter-Schlüssel, übernommen beim Verlassen, leer = Standard, danach Migrationsfrage) und `yijing-oracle`

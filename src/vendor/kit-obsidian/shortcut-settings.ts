@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.137.0, src/obsidian/shortcut-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.143.0, src/obsidian/shortcut-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // obsidian-kit/src/obsidian/shortcut-settings.ts
 //
 // Die zwei Einstellungszeilen eines Kurzbefehls, Name und „Zeitlimit“ (Welle 42, Einstellungs-Angleichung K2 und D8), zur Brücke `shortcuts-bridge`. Eigenes Modul, damit die Brücke ohne

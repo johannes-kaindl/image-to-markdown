@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.137.0, src/obsidian/snapshot-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.143.0, src/obsidian/snapshot-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Texte (EN/DE) für das Zurückholen von Ständen: der Dialog je Lauf (`run-restore-modal`) und „Stände dieser Datei“ (`snapshot-browser`). Muster wie `redline-strings`:
  *  `strings: { lang: "de", title: "…" }` ist ein Teil-Merge über dem Default der Sprache; `state` wird je Eintrag zusammengeführt.
  *  Die Texte des Dialogs je Lauf stammen aus settings-assistant (`restore.*`), „seit dem Anwenden“ heißt hier „seit dem Lauf“. */
@@ -55,6 +55,8 @@ export interface SnapshotBrowserStrings {
   unchanged: string;
   stale: string;
   notText: string;
+  /** Binärdatei (`binary`): kein Vergleich, nur die Größen; Stand und heutige Datei in Bytes. */
+  binaryDiffers: (stand: string, today: string) => string;
   failed: (message: string) => string;
   runCreated: string;
   /** Der Lauf hat die Datei nur verschoben (`bareBinaryMoves` oder Altbestand ohne Vorabstand). */
@@ -142,10 +144,11 @@ export const SNAPSHOT_BROWSER_STRINGS_EN: SnapshotBrowserStrings = {
   unchanged: "Nothing to restore: the file already holds this version.",
   stale: "The file changed in the meantime; nothing was overwritten.",
   notText: "This is not a text file; the version cannot be shown or restored here.",
+  binaryDiffers: (stand, today) => `This is a binary file, so there is nothing to compare. This version: ${stand}. Today: ${today}. Restoring replaces the file with this version.`,
   failed: (message) => `Could not do that: ${message}`,
   runCreated: "This run created the file; there is no earlier version of it.",
   runMoved: "This run only moved the file; its content was not saved, so there is nothing to compare.",
-  runPreImage: "The file before this run, compared with today:",
+  runPreImage: "The file before this run, compared with today.",
   allRuns: "Saved runs",
   runsCommand: "Restore a run",
   noRuns: "No saved runs yet. One is saved before this plugin changes several files.",
@@ -180,10 +183,11 @@ export const SNAPSHOT_BROWSER_STRINGS_DE: SnapshotBrowserStrings = {
   unchanged: "Nichts zurückzuholen: Die Datei trägt diesen Stand schon.",
   stale: "Die Datei hat sich inzwischen geändert; nichts wurde überschrieben.",
   notText: "Das ist keine Textdatei; der Stand lässt sich hier weder zeigen noch zurückholen.",
+  binaryDiffers: (stand, today) => `Das ist eine Binärdatei, es gibt nichts zu vergleichen. Dieser Stand: ${stand}. Heute: ${today}. Zurückholen ersetzt die Datei durch diesen Stand.`,
   failed: (message) => `Das ging nicht: ${message}`,
   runCreated: "Dieser Lauf hat die Datei angelegt; es gibt keinen früheren Stand.",
   runMoved: "Dieser Lauf hat die Datei nur verschoben; ihr Inhalt wurde nicht gesichert, es gibt nichts zu vergleichen.",
-  runPreImage: "Die Datei vor diesem Lauf, verglichen mit heute:",
+  runPreImage: "Die Datei vor diesem Lauf, verglichen mit heute.",
   allRuns: "Gesicherte Läufe",
   runsCommand: "Lauf zurückholen",
   noRuns: "Noch keine gesicherten Läufe. Einer wird gesichert, bevor dieses Plugin mehrere Dateien ändert.",

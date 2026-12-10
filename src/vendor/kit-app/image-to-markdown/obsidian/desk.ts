@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.137.0, src/apps/image-to-markdown/obsidian/desk.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.143.0, src/apps/image-to-markdown/obsidian/desk.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Der Ablauf hinter dem Auftrags-Fenster: eine Sitzung (`../core/session`) im Halter des Kits, Karten nacheinander über seine Warteschlange (E5/E6), Nachbessern, Schreibwege. Kein DOM: die Ansicht
 // (`./view`) zeichnet nur. Der Desk lebt so lange wie das Plugin; Lauf, Karten und Runden überleben deshalb das Schließen des Fensters.
 //
@@ -203,7 +203,8 @@ export class ImgDesk {
   }
 
   private hostStrings(): Partial<PromptPanelStrings> {
-    return { instructionOptional: t("view.instructionHint") };
+    // Kopfzeile nur mit dem Namen der Notiz: das Kit-„Edit: …“ behauptet eine Bearbeitung, die eine Transkription nicht ist.
+    return { instructionOptional: t("view.instructionHint"), targetEdit: (label) => label };
   }
 
   session(): ImgSession {

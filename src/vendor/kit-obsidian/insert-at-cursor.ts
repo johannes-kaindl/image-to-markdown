@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.137.0, src/obsidian/insert-at-cursor.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.143.0, src/obsidian/insert-at-cursor.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Einfügen am Cursor, ohne Nutzerinhalt zu zerstören. Aus `panel-accept` herausgezogen (kuro-gamification „Statusblock einfügen“): wer nur einfügt, vendort dieses Modul und nicht das Übernehmen
 // samt Schnappschüssen, Prüfdialog und Notiz-Anlegen. `panel-accept` exportiert alles weiter; die Texte stehen hier und `ACCEPT_STRINGS_*` übernimmt sie.
 
@@ -75,7 +75,7 @@ export const INSERT_STRINGS_DE: Required<InsertStrings> = {
  *  selbst (`getFrontMatterInfo`, gemessen 1.15.1: erste Zeile genau `---`, schließende Zeile genau `---`, ein leerer Block zählt, ohne schließende Zeile gibt es keine); `locateFrontmatter` (frontmatter.ts) liest dieselbe Regel für `patchFrontmatter` und `parseFrontmatter` (Pilot `frontmatter-leser`, 2026-11-14). Ein Zaun unter dem Cursor
  *  bzw. am Ende der Auswahl bekommt den Text dahinter (sonst entstünde ein Block im Block); eine Auswahl außerhalb von Frontmatter und Zaun bleibt (Einfügung an ihrem Ende). Ein Zaun, der nie
  *  geschlossen wird, hat kein „dahinter“: `UnclosedFenceError`, nichts geschrieben. Ein Zaun in einem Zitat, Callout oder Listenpunkt (Einzug ab vier Leerzeichen), den der flache Scanner nicht sieht,
- *  wird abgelehnt: `NestedFenceError`, nichts geschrieben (seit 0.86.0). Die Zeilenenden der Notiz bleiben einheitlich. Gelesen wird nur `view.editor`: ein Befehl ohne `MarkdownView` (Canvas-Karte) übergibt `{ editor }`. */
+ *  wird abgelehnt: `NestedFenceError`, nichts geschrieben (seit 0.86.0). Die Zeilenenden der Notiz bleiben einheitlich (auch beim Einfügen an der Marke und hinter einer Auswahl). Mitten in einer Tabellen-, Zitat- oder Callout-Zeile (und in der offenen `---`-Kopfzeile) fügt der Text am Zeilenende ein, nicht an der Marke. Gelesen wird nur `view.editor`: ein Befehl ohne `MarkdownView` (Canvas-Karte) übergibt `{ editor }`. */
 export function insertAtCursor(view: Pick<MarkdownView, "editor">, text: string): InsertWhere {
   const editor = view.editor;
   const value = editor.getValue();
@@ -95,14 +95,28 @@ export function insertAtCursor(view: Pick<MarkdownView, "editor">, text: string)
     editor.replaceRange(`${eol}${text.replace(/\r?\n/g, eol)}`, { line: fence.closeLine, ch: (lines[fence.closeLine] ?? "").length });
     return selected ? "after-block-at-selection" : "after-block-at-cursor";
   }
+  // Mitten in einer Zeile, die als Ganzes gelesen wird (Tabellenzeile, Zeile eines Zitats oder Callouts, Zeile einer nie geschlossenen `---`-Kopfzeile), fügt der Text am Zeilenende ein:
+  // an der Schreibmarke risse er die Zeile entzwei (die Tabelle verlöre eine Zelle, der Callout eine Zeile). Am Zeilenanfang und -ende bleibt es an der Marke.
+  const at = splitsWholeLine(lines, anchor, fmEnd === null) ? { line: anchor.line, ch: (lines[anchor.line] ?? "").length } : anchor;
+  const fitted = text.replace(/\r?\n/g, eol);
   if (selected) {
-    editor.replaceRange(text, anchor);
+    editor.replaceRange(fitted, at);
     return "after-selection";
   }
   // Nicht `replaceSelection`: bei mehreren Cursorn fügt CodeMirror an jedem ein, an den Nebencursorn ohne die Prüfungen oben (gemessen in Obsidian 1.15.1, `pilot/insert-cursor.ts`:
   // zwei Cursor, zweimal der Block, einer davon mitten in einem Zaun). `replaceRange` am Hauptcursor fügt genau einmal ein, bei einem Cursor wie vorher.
-  editor.replaceRange(text, anchor);
+  editor.replaceRange(fitted, at);
   return "at-cursor";
+}
+
+/** Steht die Marke mitten in einer Zeile, die ein Einschub zerrisse: eine Tabellenzeile (`|`), eine Zeile in Zitat oder Callout (`>`), oder eine Zeile der Kopfzeile einer Notiz, die mit `---`
+ *  beginnt und sie nie schließt (`noFrontmatter`; keine Frontmatter nach Obsidians Regel, aber der Nutzer tippt sie gerade: bis zur ersten Leerzeile)? Anfang und Ende der Zeile zählen nicht. */
+function splitsWholeLine(lines: string[], at: { line: number; ch: number }, noFrontmatter: boolean): boolean {
+  const line = lines[at.line] ?? "";
+  if (at.ch <= 0 || at.ch >= line.length) return false;
+  if (/^\s*[|>]/.test(line)) return true;
+  if (!noFrontmatter || lines[0] !== "---") return false;
+  return lines.slice(0, at.line + 1).every((l) => l.trim() !== "");
 }
 
 /** 0-basierte Zeile der schließenden `---` der Frontmatter, `null` ohne Frontmatter (Regel und Grenzfälle: `insertAtCursor`). */

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.137.0, src/obsidian/anthropic-transport.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.143.0, src/obsidian/anthropic-transport.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Transport für die native Messages-API von Anthropic (`transport: "anthropic"` am Endpunkt): ein `SseTransport`
  *  wie `createShortcutsChatTransport`, der den OpenAI-Körper des `chat-client` übersetzt, an `POST /v1/messages`
  *  schickt und die Antwort in OpenAI-SSE zurückübersetzt. `chat-client`, Schwärzung, Idle-Frist, Denkzerlegung und
@@ -22,7 +22,8 @@
  *  löst GENAU EINE Wiederholung ohne Denkblöcke aus — der dokumentierte Weg ohne Beta-Header.
  *  **Fehler:** eine Antwort ohne Strom (HTTP-Fehler, `{"type":"error",…}`) geht unverändert an `chat-client`, dessen
  *  Meldung liest `error.message`; ein `event: error` mitten im Strom wird zum Status des Fehlertyps (429, 529, 500 …)
- *  mit dem Fehlerkörper als letzter Zeile. */
+ *  mit dem Fehlerkörper als letzter Zeile.
+ *  **Keine Token-Zahlen:** die Übersetzung lässt `usage` fallen, `chat-client` liefert über diesen Transport kein `usage`. */
 import { requestUrl } from "obsidian";
 import {
   ANTHROPIC_VERSION, anthropicErrorStatus, createStreamTranslator, createThinkingStash, hasThinkingBlocks,

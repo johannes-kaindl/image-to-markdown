@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.137.0, src/obsidian/run-snapshot.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.143.0, src/obsidian/run-snapshot.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: obsidian-transmute `src/obsidian/snapshot-io.ts:21` (`writeSnapshot`, `finalizeSnapshot`, `restoreSnapshot`, `rotateSnapshots`; bestes Exemplar), settings-assistant
 // `src/obsidian/snapshots.ts:34` (`beginSnapshot` mit `existed`, `pruneSnapshots` mit `protect`, `freeDirName`), vault-crews `src/obsidian/snapshot-store.ts:19` (`capture` je Schreibvorgang,
 // `captureMove`, `finalize`, GFS mit `keepNewest`). Divergenz-Lauf 2026-11-25, Task „Schnappschuss je Lauf mit Manifest und Rückholen“, gebaut Welle 39 (kw39c). Der reine Teil (Format,
@@ -77,6 +77,9 @@
 // Nur der Sicherungslauf davor hält den Zug fest (`holdBareMoves`). Beim Zurückholen selbst gilt dasselbe (zurück in einen tieferen Ordner mit relativem Link): die Bytes werden vor dem
 // Umbenennen gelesen und als Kopie in den Lauf-Ordner gelegt, danach verglichen und bei Abweichung zurückgeschrieben. Gelingt das nicht, steht der Eintrag in `failed` und nennt die Kopie.
 //
+// Auch das Zurückschieben zieht Verweise nach: `restoreRun` schiebt eine Datei nicht, wenn eine Notiz mit Verweis auf sie (`metadataCache.resolvedLinks`) kein gültiges UTF-8 ist (`non-utf8-linkers`);
+// der Eintrag steht in `failed` und nennt die Pfade, nichts ist verschoben. Der Plan (`dryRun`) zeigt das nicht an.
+//
 // Grenzen: Gesichert und verglichen wird Text, Binärdateien nur als vom Lauf angelegte und rein verschobene (s. o.). Ein Rückholen ist selbst kein Lauf; wer es rückgängig machen will, startet davor einen eigenen Lauf über dieselben Pfade
 // (wie settings-assistant mit `origin: "restore:<id>"`).
 
@@ -85,6 +88,7 @@ import { TFile } from "obsidian";
 import { isLinkRetarget, isLinkRetargetByMoves, linksToFile } from "../kit/link-retarget";
 import { isValidPluginId } from "../kit/plugin-id";
 import { isVaultContentPath } from "../kit/vault-write-guard";
+import { nonUtf8Linkers } from "./non-utf8-linkers";
 import { errorMessage } from "../kit/error-message";
 import { ensureDir } from "../kit/ensure-dir";
 import { DEFAULT_GFS_POLICY, type GfsCalendar, type GfsPolicy, selectGfsRetention, stampedName } from "../kit/rotation";
@@ -172,7 +176,10 @@ export interface RestoreRunResult {
 /** Ein gelesener Lauf, wie ihn der Aufrufer geprüft und gezeigt hat: das Manifest (auch nur ein Teil der Einträge) und die Vorabstände, Schlüssel `entry.saved`. */
 export interface CheckedRun {
   manifest: RunManifest;
+  /** Die Vorabstände wie `io.read` sie liefert, also ohne BOM. */
   saved: ReadonlyMap<string, string>;
+  /** Die Schlüssel von `saved`, deren Datei einen BOM trug; das Zurückholen schreibt ihn wieder davor. */
+  bom?: ReadonlySet<string>;
 }
 
 const pluginDir = (app: App, pluginId: string): string => `${app.vault.configDir}/plugins/${pluginId}`;
@@ -204,16 +211,31 @@ async function exists(adapter: DataAdapter, path: string): Promise<boolean> {
 }
 
 /** Wirft, wenn unter `path` eine Datei liegt, deren Bytes kein UTF-8 sind. Gelesen wird die Platte, nicht `io`: ein Text-Leseweg liefert schon Ersatzzeichen, und die zurückzuschreiben zerstörte die Datei. Ein Lesefehler wirft ebenfalls. */
-async function requireText(adapter: DataAdapter, path: string, name: string = path): Promise<void> {
-  if (!(await adapter.exists(path))) return;
-  if (strictText(await adapter.readBinary(path)) === null) throw new Error(`${name} is not a text file; it cannot be saved or restored as text`);
+async function requireText(adapter: DataAdapter, path: string, name: string = path): Promise<ArrayBuffer | null> {
+  if (!(await adapter.exists(path))) return null;
+  const data = await adapter.readBinary(path);
+  if (strictText(data) === null) throw new Error(`${name} is not a text file; it cannot be saved or restored as text`);
+  return data;
 }
+
+const BOM = "\uFEFF";
+/** `vault.read` zieht einen BOM ab (gemessen an 1.15.1); jeder Vergleich und jeder Hash über `io.read` gilt deshalb dem Text OHNE BOM. */
+const stripBom = (text: string): string => (text.startsWith(BOM) ? text.slice(1) : text);
+const startsWithBom = (data: ArrayBuffer): boolean => { const b = new Uint8Array(data, 0, Math.min(3, data.byteLength)); return b.length === 3 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf; };
 
 /** Vorsilbe des Byte-Hashes in `afterHash`. Ohne `-`: code-kit `matchesStoredHash` liest ihn sonst als Text-Hash mit Länge (und er passt nie auf einen Text). */
 const BYTES_HASH = "sha256:";
 /** Wie eine Binärdatei im Plan steht (`current`). Ob dort Bytes liegen, entscheidet nie dieser Wert (ein Text könnte ihn enthalten), sondern `binaryHash`. */
 const binaryToken = (hash: string): string => `\uFFFF${hash}`;
 const bytesHash = (data: ArrayBuffer): string => `${BYTES_HASH}${sha256Hex(new Uint8Array(data))}`;
+
+/**
+ * Löscht dieser Schritt nur eine Binärdatei, die der Lauf selbst angelegt hat (Byte-Hash im Manifest) und deren Bytes der Plan unverändert sah (`decision: "restore"`)? Nur so ist eine Binärdatei
+ * ein Ziel des Zurückholens: Es gibt nichts zu sichern (der Papierkorb hält sie), der Byte-Hash ist der Nachweis. Der Dialog zeigt sie dann wie jede andere Zeile (`run-restore-modal`).
+ */
+export function isOwnBinaryDelete(entry: { afterHash: string | null } | undefined, step: RunRestoreStep): boolean {
+  return step.decision === "restore" && entry?.afterHash?.startsWith(BYTES_HASH) === true && step.actions.length > 0 && step.actions.every((a) => a.op === "delete" && a.path === step.path);
+}
 
 /** Der Byte-Hash der Datei unter `path`, wenn ihre Bytes kein UTF-8 sind; `null` für eine Textdatei oder keine Datei. Ein Lesefehler wirft. */
 async function binaryHash(adapter: DataAdapter, path: string): Promise<string | null> {
@@ -296,9 +318,10 @@ export function vaultRunIo(app: App): RunSnapshotIo {
 
 const pathsOf = (e: { path: string; movedFrom?: string }): string[] => (e.movedFrom === undefined ? [e.path] : [e.path, e.movedFrom]);
 
-/** Der Text eines Vorabstands; `null`, wenn er fehlt, nicht lesbar oder kein UTF-8 ist. */
+/** Der Text eines Vorabstands, mit einem BOM am Anfang, wenn die Datei einen trug; `null`, wenn er fehlt, nicht lesbar oder kein UTF-8 ist. */
 function readPreImage(adapter: DataAdapter, file: string): Promise<string | null> {
-  return requireText(adapter, file).then(() => adapter.read(file)).catch(() => null);
+  // Aus den Bytes, nicht über `adapter.read`: ein BOM am Anfang bleibt so Teil des Texts (`strictText` behält ihn), egal wie der Adapter liest.
+  return requireText(adapter, file).then((data) => (data === null ? null : strictText(data))).catch(() => null);
 }
 
 /** Startet einen Lauf: legt den Ordner an (zwei gleichzeitige Aufrufe bekommen verschiedene) und schreibt das leere Manifest. */
@@ -381,14 +404,16 @@ export async function startRunSnapshot(
   const note = (path: string, text: string | null): void => { if (!seen.has(path)) seen.set(path, text); };
   const save = async (path: string): Promise<string | null> => {
     if (!isSafeRunPath(path)) throw new Error(`not a safe path: ${JSON.stringify(path)}`);
-    await requireText(adapter, path);
+    const data = await requireText(adapter, path);
     const text = await io.read(path);
     if (text === null) { note(path, null); return null; }
+    // `io.read` (vault.read) zieht einen BOM ab; der Vorabstand trägt ihn weiter, damit das Zurückholen die Bytes der Notiz wieder herstellt. Der Stand für Vergleiche bleibt der von `io.read`.
+    const kept = data !== null && startsWithBom(data) && !text.startsWith(BOM) ? `${BOM}${text}` : text;
     const saved = `files/${path}`;
     const target = `${dir}/${saved}`;
     await ensureDir(adapter, target.slice(0, target.lastIndexOf("/")));
-    await adapter.write(target, text);
-    hashes.set(saved, sha256HexUtf8(text));
+    await adapter.write(target, kept);
+    hashes.set(saved, sha256HexUtf8(kept));
     note(path, text);
     return saved;
   };
@@ -404,12 +429,13 @@ export async function startRunSnapshot(
       if (given instanceof ArrayBuffer) {
         const text = strictText(given);
         if (text === null) bytes.set(e.path, bytesHash(given));
-        after.set(e.path, text ?? "");
+        // Der Stand des Laufs ist, was `io.read` später liefert: ohne BOM (sonst bliebe eine angelegte UTF-8-Datei mit BOM nach der Rücknahme liegen).
+        after.set(e.path, text === null ? "" : stripBom(text));
       } else if (left.has(e.path)) after.set(e.path, given ?? null);
       else if (!e.existed) after.set(e.path, null);
       else if (e.saved !== null) {
-        const text = await adapter.read(`${dir}/${e.saved}`).catch(() => null);
-        if (text !== null) after.set(e.path, text);
+        const text = await readPreImage(adapter, `${dir}/${e.saved}`);
+        if (text !== null) after.set(e.path, stripBom(text));
       }
     }
     return { text: after, bytes };
@@ -463,6 +489,10 @@ export async function startRunSnapshot(
     }),
     finish: (left) => serial(async () => {
       if (removed) return { dropped: [] };
+      if (manifest.entries.length === 0) {
+        // Ein Lauf ohne Eintrag hat nichts bewirkt und nähme beim Ausdünnen einem echten den Platz. Lässt sich der Ordner nicht entfernen, gilt er wie jeder andere.
+        try { await adapter.rmdir(dir, true); removed = true; return { dropped: [] }; } catch { /* bleibt liegen */ }
+      }
       await persist(finished(left === undefined ? await diskState() : await leftState(left)));
       if (o.thin === false) return { dropped: [] };
       try {
@@ -481,6 +511,29 @@ async function folders(adapter: DataAdapter, dir: string): Promise<string[]> {
 
 async function readJson(adapter: DataAdapter, path: string): Promise<unknown> {
   try { return JSON.parse(await adapter.read(path)) as unknown; } catch { return undefined; }
+}
+
+/** Die Byte-Kopien im Ordner eines Laufs (`moveKeepingBytes` legt sie an und räumt sie nur nach Erfolg weg); ein Fehler beim Listen heißt: keine bekannt. */
+async function keptCopies(adapter: DataAdapter, runDir: string): Promise<string[]> {
+  try { return (await adapter.list(runDir)).files.filter((f) => /\/kept-[0-9a-f]{16}\.bak$/.test(f)); } catch { return []; }
+}
+
+/**
+ * Verwirft einen Lauf endgültig (`id` aus `listRuns`): nur auf die ausdrückliche Wahl des Nutzers. Liegt im Ordner eine Byte-Kopie (`kept-….bak`: ein Zurückschreiben scheiterte und diese Datei
+ * ist die einzige Kopie ihrer Bytes), bleibt sie samt Ordner liegen und steht in `kept`; alles andere des Laufs wird entfernt. Wirft, wenn der Ordner nicht zu entfernen ist.
+ */
+export async function discardRun(app: App, o: RunSnapshotOptions & { id: string }): Promise<{ kept: string[] }> {
+  checkOptions(o);
+  if (!isSafeRunPath(o.id)) throw new Error(`not a safe run id: ${JSON.stringify(o.id)}`);
+  const adapter = app.vault.adapter;
+  const dir = `${pluginDir(app, o.pluginId)}/${o.id}`;
+  const kept = await keptCopies(adapter, dir);
+  if (kept.length === 0) { await adapter.rmdir(dir, true); return { kept }; }
+  const keep = new Set(kept);
+  const listing = await adapter.list(dir);
+  for (const f of listing.files) if (!keep.has(f)) await adapter.remove(f);
+  for (const d of listing.folders) await adapter.rmdir(d, true);
+  return { kept };
 }
 
 /** Alle lesbaren Läufe, neueste zuerst; `unreadable` zählt Ordner ohne lesbares Manifest (sie bleiben liegen). */
@@ -516,10 +569,13 @@ export async function pruneRuns(
   o: RunSnapshotOptions & { now?: Date; protect?: readonly string[] },
 ): Promise<string[]> {
   const { runs } = await listRuns(app, o);
-  const { drop } = selectGfsRetention(runs.map((r) => ({ name: r.id, time: r.time })), (o.now ?? new Date()).getTime(), {
-    policy: o.policy ?? DEFAULT_GFS_POLICY, calendar: o.calendar, keepNewest: true, protect: [...(o.protect ?? []), ...(o.keep?.(runs) ?? [])],
-  });
   const root = pluginDir(app, o.pluginId);
+  // Ein Lauf, in dem eine Byte-Kopie liegt (`kept-….bak`: das Zurückschreiben scheiterte), hält die einzige Kopie der Bytes: er fällt nie.
+  const holding: string[] = [];
+  for (const r of runs) if ((await keptCopies(app.vault.adapter, `${root}/${r.id}`)).length > 0) holding.push(r.id);
+  const { drop } = selectGfsRetention(runs.map((r) => ({ name: r.id, time: r.time })), (o.now ?? new Date()).getTime(), {
+    policy: o.policy ?? DEFAULT_GFS_POLICY, calendar: o.calendar, keepNewest: true, protect: [...(o.protect ?? []), ...holding, ...(o.keep?.(runs) ?? [])],
+  });
   for (const id of drop) {
     await app.vault.adapter.rmdir(`${root}/${id}`, true);
     // Das Sitzungsgedächtnis bleibt: ein unter der alten Kennung neu untergeschobener Lauf weicht davon ab (Wurf), ein vom Sync unverändert zurückgebrachter nicht.
@@ -559,12 +615,15 @@ export function restorePathRule(app: App, o: { pluginId: string; id: string; all
 export async function readCheckedRun(app: App, o: RunSnapshotOptions & { id: string; allow?: (path: string) => boolean }): Promise<CheckedRun> {
   const manifest = await manifestToRestore(app, o);
   const saved = new Map<string, string>();
+  const bom = new Set<string>();
   for (const e of manifest.entries) {
     if (e.saved === null || saved.has(e.saved) || (o.allow !== undefined && !pathsOf(e).every(o.allow))) continue;
     const text = await readPreImage(app.vault.adapter, `${pluginDir(app, o.pluginId)}/${o.id}/${e.saved}`);
-    if (text !== null) saved.set(e.saved, text);
+    if (text === null) continue;
+    saved.set(e.saved, stripBom(text));
+    if (text.startsWith(BOM)) bom.add(e.saved);
   }
-  return { manifest, saved };
+  return { manifest, saved, bom };
 }
 
 /**
@@ -613,25 +672,51 @@ export async function restoreRun(
   const current = new Map<string, string | null>();
   /** Pfade, an denen eine Binärdatei liegt, mit ihrem Byte-Hash. */
   const binaryAt = new Map<string, string>();
+  /** Vorabstände ohne BOM (wie `io.read`); `withBom`: die Schlüssel, deren Datei einen BOM trug, den das Schreiben wieder voranstellt. */
   const saved = new Map<string, string>();
+  const withBom = new Set<string>();
+  /** Einträge, deren Stand sich nicht lesen ließ: nur sie scheitern, der Rest des Laufs wird geplant. */
+  const unreadable = new Map<string, string>();
   for (const e of manifest.entries) {
-    for (const p of pathsOf(e)) {
-      if (current.has(p)) continue;
-      const { state, bytes } = await readState(adapter, io, p);
-      current.set(p, state);
-      if (bytes !== null) binaryAt.set(p, bytes);
+    try {
+      for (const p of pathsOf(e)) {
+        if (current.has(p)) continue;
+        const { state, bytes } = await readState(adapter, io, p);
+        current.set(p, state);
+        if (bytes !== null) binaryAt.set(p, bytes);
+      }
+    } catch (error) {
+      unreadable.set(e.path, errorMessage(error));
+      continue;
     }
     if (e.saved !== null && !saved.has(e.saved)) {
-      const text = o.checked ? o.checked.saved.get(e.saved) ?? null : await readPreImage(adapter, `${dir}/${e.saved}`);
-      if (text === null) continue;
-      if (own && own.saved.get(e.saved) !== sha256HexUtf8(text)) throw new Error(`pre-image ${e.saved} of run ${JSON.stringify(o.id)} changed on disk since this session wrote it; nothing restored`);
-      saved.set(e.saved, text);
+      const stored = o.checked ? o.checked.saved.get(e.saved) ?? null : await readPreImage(adapter, `${dir}/${e.saved}`);
+      if (stored === null) continue;
+      const bom = o.checked ? o.checked.bom?.has(e.saved) === true : stored.startsWith(BOM);
+      const raw = o.checked ? (bom ? `${BOM}${stored}` : stored) : stored;
+      if (own && own.saved.get(e.saved) !== sha256HexUtf8(raw)) throw new Error(`pre-image ${e.saved} of run ${JSON.stringify(o.id)} changed on disk since this session wrote it; nothing restored`);
+      saved.set(e.saved, o.checked ? stored : stripBom(raw));
+      if (bom) withBom.add(e.saved);
     }
+  }
+  if (unreadable.size > 0) {
+    for (const [path, message] of unreadable) locked.push({ path, message: `could not read the current state (${message}); nothing done for this entry` });
+    manifest = { ...manifest, entries: manifest.entries.filter((e) => !unreadable.has(e.path)) };
   }
   // Eine Binärdatei steht in `current` als Token ihres Byte-Hashes. Passt er genau auf den eingetragenen, sieht der Plan einen Text-Hash, der auf das Token passt
   // (`restore`); sonst bleibt der Byte-Hash stehen, den kein Text trifft (`changed`). Die Entscheidung fällt also auf den Bytes, der Plan bleibt der von code-kit.
   const sameBytes = new Set(manifest.entries.filter((e) => e.afterHash?.startsWith(BYTES_HASH) === true && binaryAt.get(e.path) === e.afterHash).map((e) => e.path));
-  const planned: RunManifest = { ...manifest, entries: manifest.entries.map((e) => (sameBytes.has(e.path) ? { ...e, afterHash: runTextHash(current.get(e.path) ?? "") } : e)) };
+  // Ein Zug aus einem Altlauf (vault-crews bis 0.34.0) trägt den Hash des Texts, den `vault.read` damals lieferte, und keinen Vorabstand. Liegt dort heute eine Datei, deren Bytes kein UTF-8
+  // sind, ist `current` ein Token und trifft den Hash nie: sie hieße „seither geändert“, obwohl niemand sie anfasste. Gleich ist sie, wenn die Ersatzzeichen-Dekodierung ihrer heutigen Bytes
+  // diesen Hash trifft. Das entscheidet nur die Einordnung; geschrieben wird weiter byte-erhaltend (`bareBinaryMoves`).
+  const sameLossy = new Set<string>();
+  for (const e of manifest.entries) {
+    if (e.saved !== null || e.movedFrom === undefined || e.afterHash === null || e.afterHash.startsWith(BYTES_HASH) || !binaryAt.has(e.path)) continue;
+    try {
+      if (matchesStoredHash(e.afterHash, new TextDecoder().decode(await adapter.readBinary(e.path)))) sameLossy.add(e.path);
+    } catch { /* nicht lesbar: bleibt „geändert“ */ }
+  }
+  const planned: RunManifest = { ...manifest, entries: manifest.entries.map((e) => (sameBytes.has(e.path) || sameLossy.has(e.path) ? { ...e, afterHash: runTextHash(current.get(e.path) ?? "") } : e)) };
   // Ein reiner Zug schreibt beim Zurückholen keinen Vorabstand (unten, `moveAlone`). Steht die Datei wieder am alten Ort und weicht ihr Text nur in Verweisen auf Dateien ab, die der Lauf
   // verschoben hat, hält der Plan von code-kit den Ort für belegt (`taken`); der Eintrag ist aber erledigt. Das ist nur eine Einordnung: geschrieben wird dafür nichts. Den Vorabstand
   // stattdessen zurückzuschreiben, trüge den Verweis eines früheren Zugs desselben Laufs wieder ein.
@@ -705,6 +790,10 @@ export async function restoreRun(
           const bareMove = o.bareBinaryMoves === true && step.actions.every((x) => x.op === "move");
           if (!ran.has(step.path) && !ownBinary && !bareMove) for (const p of new Set(step.actions.flatMap((x) => (x.op === "move" ? [x.from, x.to] : [x.path])))) await requireText(adapter, p);
           if (a.op === "move") {
+            // `renameFile` liest jede Notiz mit Verweis auf die Datei als UTF-8 und schreibt sie beim Nachziehen neu; eine Nicht-UTF-8-Notiz verlöre dabei ihre Bytes (gemessen an 1.15.1).
+            // Gesichert ist sie nicht (nur Text ist es), also wird gar nicht erst verschoben: der Eintrag steht in `failed`, mit den Pfaden.
+            const bad = await nonUtf8Linkers(app, a.from);
+            if (bad.length > 0) throw new Error(`${a.from} was not moved back: Obsidian would rewrite the notes that link to it as UTF-8, and their bytes are not valid UTF-8: ${bad.slice(0, 5).join(", ")}${bad.length > 5 ? ` and ${bad.length - 5} more` : ""}`);
             await still(a.from);
             await still(a.to);
             const linking = await linkingAsExpected(a.from, a.to);
@@ -719,7 +808,7 @@ export async function restoreRun(
             const text = saved.get(a.saved);
             if (text === undefined) throw new Error(`pre-image ${a.saved} is missing or not text`);
             await still(a.path);
-            await io.write(a.path, text);
+            await io.write(a.path, withBom.has(a.saved) ? `${BOM}${text}` : text);
             expected.set(a.path, text);
             expectedBytes.delete(a.path);
           } else {

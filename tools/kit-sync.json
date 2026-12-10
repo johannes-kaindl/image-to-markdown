@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.137.0"
+      "ref": "0.143.0"
     },
     "code-kit": {
-      "ref": "0.115.0"
+      "ref": "0.119.0"
     }
   },
   "targets": [
@@ -26,7 +26,10 @@
         "block-writer",
         "plugin-id",
         "vault-write-guard",
-        "link-retarget"
+        "link-retarget",
+        "image-gen-provider",
+        "pseudonymizer-source",
+        "vault-crews-source"
       ],
       "rewrite": [
         [
@@ -102,7 +105,11 @@
         "run-slot",
         "text-clip",
         "editor-span",
-        "fences"
+        "fences",
+        "css-rules",
+        "svg-size",
+        "prompt-override",
+        "embed-prefix"
       ]
     },
     {
@@ -113,7 +120,8 @@
         "clipboard",
         "link-guard",
         "remote-resources",
-        "leave-tree"
+        "leave-tree",
+        "svg-guard"
       ],
       "rewrite": [
         [
@@ -205,7 +213,13 @@
         "settings-overview",
         "shortcut-settings",
         "status-bar-item",
-        "stream-area"
+        "stream-area",
+        "capability-apis",
+        "crew-handover",
+        "crew-picker-setting",
+        "rasterize-svg",
+        "system-prompt-setting",
+        "non-utf8-linkers"
       ],
       "rewrite": [
         [

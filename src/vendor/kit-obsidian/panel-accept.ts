@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.137.0, src/obsidian/panel-accept.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.143.0, src/obsidian/panel-accept.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: 3d-codeblocks `src/obsidian/panel-accept.ts:20-287` (Übernehmen im Prompt-Panel, Spec Modell per Prompt § 6.3/§ 5), dazu
 // `json-editor/src/obsidian/repair-flow.ts:70-76` (Anhangpfad nie überschreiben, Text und binär) — Kit-Kandidat aus der Extraktionsprüfung SVG Studio
 // (2026-11-02, Gegenleser K6). Das Format steckt in `AcceptSpec` (Zaun-Sprache, Berechnung, Prüfung, Haken vor dem Schreiben), die Texte in
@@ -390,15 +390,17 @@ async function acceptIntoBlock(env: AcceptEnv, spec: AcceptSpec, t: BlockTarget,
   const moved: Target | undefined = found.relocated ? { ...t, lineStart: fence.openLine, lineEnd: fence.closeLine, body: fence.body } : undefined;
   if (normBody(result.text) === normBody(fence.body)) return moved ? { ok: true, message: strings.unchanged, retarget: moved } : { ok: true, message: strings.unchanged };
   const opening = text.split(/\r?\n/)[fence.openLine] ?? "";
-  const check = (next: string): AcceptOutcome | null => refuse(env, spec, next) ?? (closesFence(opening, next) ? { ok: false, message: strings.closesFence } : null);
+  // Einrückung beliebig, wie die Prüfung im Schreiber (code-kit `fence-body`): `closesFence` allein ließe eine tief eingerückte Zaunzeile durch, die erst nach dem Schnappschuss abgelehnt würde.
+  const closes = (next: string): boolean => closesFence(opening.trimStart(), next.split("\n").map((l) => l.trimStart()).join("\n"));
+  const check = (next: string): AcceptOutcome | null => refuse(env, spec, next) ?? (closes(next) ? { ok: false, message: strings.closesFence } : null);
   const refused = check(result.text);
   if (refused) return refused;
   // Die Prüfung sieht den Vorschlag mit demselben Zeilenende am Schluss wie den Rumpf (sonst wäre ein bloßer Schlussumbruch eine eigene Änderung).
   const proposal = normBody(result.text) + (fence.body.endsWith("\n") ? "\n" : "");
   const reviewed = await reviewProposal(env, spec, { before: fence.body, after: proposal, label: t.label, path: t.path, scope: { kind: "block" } }, check, heard);
   if (reviewed.stop) return reviewed.stop;
-  // Nach einer Prüfung wird geschrieben, was sie zeigte; ohne sie das Ergebnis selbst.
-  const written = reviewed.asked ? reviewed.text : result.text;
+  // Nach einer Prüfung wird geschrieben, was sie zeigte; ohne sie derselbe Vorschlag (Schluss-Umbruch wie der Rumpf, nie eine Leerzeile vor dem Zaun), damit beide Wege dieselbe Datei erzeugen.
+  const written = reviewed.asked ? reviewed.text : proposal;
   let current = { fence, text };
   if (reviewed.asked) {
     if (normBody(written) === normBody(fence.body)) return nothingTaken(env, reviewed.feedback);

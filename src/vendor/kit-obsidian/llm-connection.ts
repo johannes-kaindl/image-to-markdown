@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.137.0, src/obsidian/llm-connection.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.143.0, src/obsidian/llm-connection.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die LLM-Anbindung eines Fachplugins als EINE Komposition: Endpunkt-Quelle (Manager oder lokale
  *  Liste mit Schlüsselbund), gemerkte Auflösung, Modellliste, Anfrage-Parameter je Modus, Client mit
  *  Transport und Fristen, Prüfung der Antwort und beide Settings-Abschnitte.
@@ -229,6 +229,8 @@ export interface CompleteHandlers {
   stream?: boolean;
   /** Überschreibt `createLlmConnection({ restoreContent })` für diesen Aufruf. */
   restoreContent?: "text" | "json";
+  /** Bittet den Server um die Token-Zahlen für `result.usage` (`ChatRequest.includeUsage`). Default aus. */
+  includeUsage?: boolean;
   /** Sendet für diesen Aufruf ein anderes Modell als das aufgelöste. Alias (`aliasOf`), Familie, Profil und `facts`
    *  werden für dieses Modell bestimmt (Manager-Tabelle, sonst Namensrater); `result.source` nennt es. */
   model?: string;
@@ -585,6 +587,7 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
     const raw = await chat.complete({
       endpoint: src.config, model: src.sentModel || src.model, messages, params,
       ...(wantStream !== undefined ? { stream: wantStream } : {}),
+      ...(h.includeUsage !== undefined ? { includeUsage: h.includeUsage } : {}),
       ...((h.restoreContent ?? o.restoreContent) !== undefined ? { restoreContent: h.restoreContent ?? o.restoreContent } : {}),
       ...(h.signal ? { signal: h.signal } : {}),
       ...(h.onToken ? { onToken: h.onToken } : {}),
@@ -603,6 +606,7 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
     const result: ChatResult = mapped === raw ? raw : {
       ok: true, content: mapped.ok ? mapped.content : "", reasoning: mapped.reasoning, toolCalls: [],
       finishReason: "length", truncated: true, streamed: true, timing: raw.timing,
+      ...(raw.usage ? { usage: raw.usage } : {}),
       ...(raw.redactions !== undefined ? { redactions: raw.redactions } : {}),
     };
     return { ...result, facts, deviations, source: src };

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.137.0, src/obsidian/prompt-panel-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.143.0, src/obsidian/prompt-panel-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Texte des Auftrags-Fensters (`prompt-panel.ts`), Deutsch und Englisch vollständig, formatneutral.
 // Herkunft: svg-studio@0.1.4 `src/i18n/strings.ts` (`panelStrings()` und die Schlüssel `panel.*`, `run.aborted`, `run.start`, `accept.backupFailed`),
 // dort an das Format gebunden („Neues SVG“, „Panel“); hier ohne Format. Das Plugin überschreibt, was fachlich seins ist: Platzhalter, Beispiele,
@@ -23,7 +23,10 @@ export interface PromptPanelStrings {
   accept: string;
   discard: string;
   rounds: string;
+  /** Überschrift des Gedankenblocks, solange das Modell denkt. */
   reasoning: string;
+  /** Überschrift des Gedankenblocks, wenn der Lauf zu Ende ist und Gedanken da waren (wie `reasoningDone` im Chat-Fenster). */
+  reasoningDone: string;
   copyReasoning: string;
   /** `aria-label` des Kopier-Knopfs unter der Antwort (Station 4). */
   copyAnswer: string;
@@ -76,6 +79,7 @@ export const PROMPT_PANEL_STRINGS_EN: PromptPanelStrings = {
   discard: "Discard",
   rounds: "Rounds",
   reasoning: "Thinking…",
+  reasoningDone: "Thoughts",
   copyReasoning: "Copy thinking",
   copyAnswer: "Copy answer",
   stopAll: "Stop all",
@@ -119,6 +123,7 @@ export const PROMPT_PANEL_STRINGS_DE: PromptPanelStrings = {
   discard: "Verwerfen",
   rounds: "Runden",
   reasoning: "Denkt nach …",
+  reasoningDone: "Gedanken",
   copyReasoning: "Denken kopieren",
   copyAnswer: "Antwort kopieren",
   stopAll: "Alle abbrechen",

@@ -1,7 +1,8 @@
-// vendored from obsidian-kit@0.137.0, src/apps/image-to-markdown/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.143.0, src/apps/image-to-markdown/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { type App, type Plugin, WorkspaceLeaf, Notice, Editor, Menu, Platform, type TFile } from "obsidian";
 import { migrateVisionModel, defaultSettings, ImageToMarkdownSettings, ImageToMarkdownSettingTab, migrateEndpoints, fmMapFromSettings } from "./settings";
 import { mergeSettings } from "../../../kit/settings";
+import { normalizePromptOverride } from "../../../kit/prompt-override";
 import { setHttp } from "../core/vision-client";
 import { ENDPOINT_CALLER } from "../core/resolve-endpoint";
 import { sanitizeChoice } from "../../../kit/endpoint-source";
@@ -15,7 +16,7 @@ import { VISION_TEST_PROMPT, isVisionConfirmed } from "../core/capabilities";
 import { obsidianHttp } from "./http";
 import { runImgToMd, findImageEmbeds, ImgToMdIO, writeTranscripts, writeDescriptions, type OverwriteChoice, SUPPORTED_EXTS, classifySource, extOf, buildSelfSourceItem, resolveDestDir, basenameNoExt } from "../core/img-to-md";
 import { findExistingTranscript, findExistingDescription, BacklinkLookup } from "../core/backlinks";
-import { resolvePromptText, isPromptPreset, PROMPT_PRESETS, promptPresetLabel, normalizePreset } from "../core/prompts";
+import { resolvePromptText, isPromptPreset, PROMPT_PRESETS, promptPresetLabel, normalizePreset, defaultVisionPrompt, SHIPPED_VISION_PROMPTS } from "../core/prompts";
 import { ImgToMdView, VIEW_TYPE_IMGMD } from "./view";
 import { ImgDesk, type ImgToMdViewDeps } from "./desk";
 import { registerThinkingCommand } from "../../../kit-obsidian/model-bar";
@@ -45,8 +46,10 @@ import type { DescribeProviderApi, DescribeProviderError } from "../../../kit/de
 import { createDescribeProviderApi, type DescribeRawOut } from "../core/describe-api";
 import { createOcrProviderApi, shortcutResultToOcr } from "../core/ocr-api";
 import { createNote } from "../../../kit-obsidian/create-note";
+import { crewHandoverNotice, handOverToCrew } from "../../../kit-obsidian/crew-handover";
 import { openNote } from "../../../kit-obsidian/open-note";
 import { openPluginSettings } from "../../../kit-obsidian/plugin-settings";
+import { rasterizeSvg } from "../../../kit-obsidian/rasterize-svg";
 import { resolveLinkTarget } from "../../../kit-obsidian/resolve-link";
 import { openSidebarView } from "../../../kit-obsidian/sidebar-view";
 import { vaultDirname } from "../../../kit/vault-path";
@@ -56,6 +59,9 @@ import { errorMessage } from "../../../kit/error-message";
 function streamHandlers(onToken: (t: string) => void, onReasoning: (t: string) => void, signal?: AbortSignal, onContentReset?: () => void): CompleteHandlers {
   return { onToken, onReasoning, ...(signal ? { signal } : {}), ...(onContentReset ? { onContentReset } : {}) };
 }
+
+/** Breiten, in denen ein SVG noch einmal gerastert wird, wenn es in Originalgröße `too-costly` oder `too-large` ist (siehe `imageDataUrl`). */
+const SVG_FALLBACK_WIDTHS = [1024, 768] as const;
 
 export class ImageToMarkdownApp {
   settings!: ImageToMarkdownSettings;
@@ -112,6 +118,8 @@ export class ImageToMarkdownApp {
     delete (this.settings as { reasoningExpanded?: unknown }).reasoningExpanded;
     this.settings.choice = sanitizeChoice(this.settings.choice);
     this.settings.promptPreset = normalizePreset(this.settings.promptPreset);
+    // Ein früher mitgespeicherter Standardtext ist keine eigene Fassung: leer, dann gilt der ausgelieferte Text in der Sprache der Oberfläche.
+    this.settings.visionPrompt = normalizePromptOverride(this.settings.visionPrompt, defaultVisionPrompt(), SHIPPED_VISION_PROMPTS);
     this.llm = createLlmConnection({
       app: this.app,
       pluginId: this.plugin.manifest.id,
@@ -172,25 +180,33 @@ export class ImageToMarkdownApp {
     this.plugin.addCommand({ id: "transcribe-active-note", name: t("cmd.transcribeActive"), callback: () => {
       const f = this.app.workspace.getActiveFile();
       if (!f) { new Notice(t("notice.noActiveNote")); return; }
-      void runImgToMd(this.makeImgIO(), f.path, { map: this.fmMap() });
+      void this.withCrewHandover((io) => runImgToMd(io, f.path, { map: this.fmMap() }));
+    } });
+    this.plugin.addCommand({ id: "transcribe-image-under-cursor", name: t("cmd.transcribeUnderCursor"), editorCheckCallback: (checking: boolean, editor: Editor) => {
+      const run = this.transcribeAtCursor(editor);
+      if (run === null) return false;
+      if (!checking) run();
+      return true;
     } });
     this.plugin.registerEvent(this.app.workspace.on("editor-menu", (menu: Menu, editor: Editor) => {
-      const cur = editor.getCursor();
-      const line = editor.getLine(cur.line);
-      const embeds = findImageEmbeds(line).filter(e => e.embed);   // Kontextmenü nur über Embeds (reine Links = Sidebar)
-      const f = this.app.workspace.getActiveFile();
-      const first = embeds[0];
-      if (!first || !f) return;
-      // Bild unter dem Cursor wählen (sonst das erste der Zeile)
-      let chosen = first;
-      for (const e of embeds) {
-        const start = line.indexOf(e.raw);
-        if (start >= 0 && cur.ch >= start && cur.ch <= start + e.raw.length) { chosen = e; break; }
-      }
-      const raw = chosen.raw;
-      menu.addItem(item => item.setTitle("Image → Markdown").setIcon("scan-text").onClick(() => void runImgToMd(this.makeImgIO(), f.path, { onlyRaw: raw, map: this.fmMap() })));
+      const run = this.transcribeAtCursor(editor);
+      if (run === null) return;
+      menu.addItem(item => item.setTitle("Image → Markdown").setIcon("scan-text").onClick(run));
     }));
     this.plugin.registerEvent(this.app.workspace.on("active-leaf-change", () => this.refreshImgViews()));
+  }
+
+  /** Der Lauf für das Bild unter dem Cursor (steht er auf keinem, das erste der Zeile); `null` ohne eingebettetes Bild in der Zeile.
+   *  Nur Embeds: reine Links sind Sache der Seitenleiste. */
+  private transcribeAtCursor(editor: Editor): (() => void) | null {
+    const cur = editor.getCursor();
+    const line = editor.getLine(cur.line);
+    const embeds = findImageEmbeds(line).filter(e => e.embed);
+    const f = this.app.workspace.getActiveFile();
+    const under = embeds.find(e => { const start = line.indexOf(e.raw); return start >= 0 && cur.ch >= start && cur.ch <= start + e.raw.length; });
+    const chosen = under ?? embeds[0];
+    if (!chosen || !f) return null;
+    return () => { void this.withCrewHandover((io) => runImgToMd(io, f.path, { onlyRaw: chosen.raw, map: this.fmMap() })); };
   }
 
   /** Die Befehle am Obsidian-CLI (`image-to-markdown:status` und die Aktionen aus `cli.ts`); auf einer App ohne die API geschieht nichts. */
@@ -313,11 +329,31 @@ export class ImageToMarkdownApp {
     for (const view of this.imgViews()) view.reloadModels();
   }
 
+  /** Die Bilddatei als Data-URL für das Modell. Ein SVG (fremder Inhalt möglich) geht nur gerastert hinaus: `rasterizeSvg`
+   *  prüft es mit `checkSvg` samt Kosten- und Pixelgrenze (Spec DrawPad Abschnitt 9). Weißer Grund, sonst stünde dunkle
+   *  Tinte auf Transparenz. Wirft, wenn es abgelehnt wird oder sich nicht rastern lässt. */
+  private async imageDataUrl(path: string, ext: string): Promise<string> {
+    if (ext.toLowerCase() !== "svg") return binaryToDataUrl(await this.app.vault.adapter.readBinary(path), ext);
+    const text = await this.app.vault.adapter.read(path);
+    // Erst in Originalgröße; ist das zu teuer oder zu groß, kleiner (die Höhe folgt dem Seitenverhältnis). Die Kosten wachsen mit der Fläche:
+    // gemessen in chrome-headless-shell 159 ist ein Diagramm mit 300 Linien und 100 Beschriftungen bei 800×600 ein PNG, bei 1600×1200 `too-costly`.
+    // Ein vom Wächter abgelehntes SVG wird nicht noch einmal versucht.
+    let png = await rasterizeSvg(text, { format: "png", background: "#ffffff" });
+    for (const width of SVG_FALLBACK_WIDTHS) {
+      if (png.ok || (png.kind !== "too-costly" && png.kind !== "too-large")) break;
+      png = await rasterizeSvg(text, { format: "png", background: "#ffffff", width });
+    }
+    if (!png.ok) throw new Error(t("core.svgNotRendered", png.detail));
+    return binaryToDataUrl(png.bytes, "png");
+  }
+
   /** Backend-Auswahl der Anbieter-API (Spec Baustein 4/D): abstrahiert über die WEGE
    *  (Kurzbefehl mobil, Vision-LLM desktop), nie über die Brücke — ein Konsument des `api`
    *  merkt den Unterschied nie. v1 ohne PDF (Spec § Nicht-Ziele): eine PDF-Quelle ist "unsupported". */
   private async extractTextViaOcr(vaultPath: string, opts?: OcrOptions): Promise<string | OcrProviderError> {
     if (this.settings.ocrMethod === "shortcut") {
+      // Der Kurzbefehl läse die Datei selbst, am Wächter vorbei.
+      if (/\.svg$/i.test(vaultPath)) return { error: "unsupported", message: t("core.svgNoShortcut") };
       const r = await this.shortcutsBridge.run({
         shortcut: this.settings.ocrShortcutName,
         input: vaultPath,
@@ -331,7 +367,7 @@ export class ImageToMarkdownApp {
     if (!SUPPORTED_EXTS.includes(ext)) return { error: "unsupported", message: `Dateityp nicht unterstützt: .${ext}` };
     if (!(await this.llm.resolve()).config) return { error: "backend-unavailable", message: "kein Vision-Endpunkt erreichbar" };
     try {
-      const dataUrl = binaryToDataUrl(await this.app.vault.adapter.readBinary(vaultPath), ext);
+      const dataUrl = await this.imageDataUrl(vaultPath, ext);
       const prompt = resolvePromptText(this.settings.promptPreset, this.settings.visionPrompt);
       // Ohne Denken: ein Konsument (Koda read_image) will den Text, nicht den Gedankengang — manche Backends (gemma-4 unter LM Studio)
       // schreiben ihn sonst in den Inhalt. Die Stufe der Sidebar bleibt unberuehrt (nur dieser Aufruf).
@@ -352,7 +388,7 @@ export class ImageToMarkdownApp {
     const ext = f.extension.toLowerCase();
     if (!SUPPORTED_EXTS.includes(ext)) return { error: "unsupported", message: `Dateityp nicht unterstützt: .${ext}` };
     if (!(await this.llm.resolve()).config) return { error: "backend-unavailable", message: "kein Vision-Endpunkt erreichbar" };
-    const dataUrl = binaryToDataUrl(await this.app.vault.adapter.readBinary(vaultPath), ext);
+    const dataUrl = await this.imageDataUrl(vaultPath, ext);
     const r = await this.callLlm(this.imageMessages(dataUrl, o.prompt), { stream: false, thinking: "off", ...(o.signal ? { signal: o.signal } : {}) });
     return { raw: r.content, model: r.model, ...(r.finishReason !== undefined ? { finishReason: r.finishReason } : {}) };
   }
@@ -369,31 +405,39 @@ export class ImageToMarkdownApp {
     const changes = diffMappings(oldMap, newMap);
     if (changes.length === 0) return;
 
-    const plan = await this.planFmMigration(oldMap, newMap);
-
-    if (plan.migrations.length === 0 && plan.conflicts.length === 0) {
-      this.settings.frontmatterMap = newMap;
-      await this.saveSettings();
-      return;
-    }
-
-    const choice = await askMigration(this.app, plan, changes);
     try {
+      const plan = await this.planFmMigration(oldMap, newMap);
+
+      if (plan.migrations.length === 0 && plan.conflicts.length === 0) {
+        await this.saveFmMap(newMap);
+        return;
+      }
+
+      const choice = await askMigration(this.app, plan, changes);
       if (choice === "migrate") {
         // Gespeichert wird die neue Zuordnung erst, wenn der Lauf angelegt ist: ohne Stände bleiben Notizen UND Zuordnung beim Alten.
-        const { ok, failed, started } = await runMigrationWrites(this.app, this.plugin.manifest.id, plan.migrations, async () => {
-          this.settings.frontmatterMap = newMap;
-          await this.saveSettings();
-        });
+        const { ok, failed, started } = await runMigrationWrites(this.app, this.plugin.manifest.id, plan.migrations, () => this.saveFmMap(newMap));
         new Notice(started ? t("migration.reportDone", String(ok), String(failed), String(plan.conflicts.length)) : t("migration.noRun"));
       } else if (choice === "apply") {
-        this.settings.frontmatterMap = newMap;
-        await this.saveSettings();
+        await this.saveFmMap(newMap);
         new Notice(t("migration.appliedNoMigrate", String(plan.migrations.length + plan.conflicts.length)));
       }
       // "cancel": nichts speichern — settings.ts rendert das Feld aus dem unveränderten settings neu.
     } catch (e) {
       console.error("[i2m-migration]", e);
+      new Notice(t("migration.failed", errorMessage(e)));
+    }
+  }
+
+  /** Setzt und speichert die Zuordnung; scheitert das Speichern, gilt auch im Speicher wieder die bisherige. */
+  private async saveFmMap(next: FrontmatterMap): Promise<void> {
+    const before = this.settings.frontmatterMap;
+    this.settings.frontmatterMap = next;
+    try {
+      await this.saveSettings();
+    } catch (e) {
+      this.settings.frontmatterMap = before;
+      throw e;
     }
   }
 
@@ -418,12 +462,28 @@ export class ImageToMarkdownApp {
         return r.path;
       },
       resolveImage: (link, src) => { const f = this.linkedFile(link, src); return f ? { path: f.path, ext: f.extension } : null; },
-      readImageDataUrl: async (p, ext) => binaryToDataUrl(await this.app.vault.adapter.readBinary(p), ext),
+      readImageDataUrl: (p, ext) => this.imageDataUrl(p, ext),
       // Ohne Stream (Befehl „Transcribe active note“, Kontextmenü): die Fristen bleiben die der Volltext-Antwort.
       transcribe: (dataUrl) => this.callLlm(this.imageMessages(dataUrl, resolvePromptText(this.settings.promptPreset, this.settings.visionPrompt)), { stream: false }),
       notify: (m) => { new Notice(m); },
       confirmOverwrite: (ctx) => this.reviewOverwrite(ctx),
     };
+  }
+
+  /** Führt EINEN Schreibweg aus und übergibt die dabei neu angelegten Notizen an die gewählte Crew (Kit `handOverToCrew`).
+   *  Nur was durch `createNote` entsteht: nie die Quellnotiz, nichts Überschriebenes. Die Übergabe ist Zugewinn: ohne
+   *  gewählte Crew oder ohne vault-crews geschieht nichts, und das Schreiben wartet nicht auf sie. */
+  private async withCrewHandover<T>(write: (io: ImgToMdIO) => Promise<T>): Promise<T> {
+    const io = this.makeImgIO();
+    const created: string[] = [];
+    try {
+      return await write({ ...io, createNote: async (p, c) => { const path = await io.createNote(p, c); created.push(path); return path; } });
+    } finally {
+      void handOverToCrew(this.app, this.settings.handoverCrew, created, { caller: this.plugin.manifest.id }).then((outcome) => {
+        const message = crewHandoverNotice(outcome, { lang: getLang() === "de" ? "de" : "en" });
+        if (message !== null) new Notice(message);
+      });
+    }
   }
 
   /** Zwei Haken, weil nur Bildkarten nachschärfen können; jeder merkt sich die Entscheidungen zum letzten Vorschlag. */
@@ -559,7 +619,7 @@ export class ImageToMarkdownApp {
           }
           dataUrl = await this.pdf.renderPage(bytes, page ?? 1, scale);
         } else {
-          dataUrl = binaryToDataUrl(await this.app.vault.adapter.readBinary(filePath), ext);
+          dataUrl = await this.imageDataUrl(filePath, ext);
         }
         const prompt = withHint(resolvePromptText(this.settings.promptPreset, this.settings.visionPrompt), hint);
         return this.callLlm(this.imageMessages(dataUrl, prompt), streamHandlers(onContent, onReasoning, signal, onContentReset), true);
@@ -568,14 +628,14 @@ export class ImageToMarkdownApp {
         const self = classifySource(extOf(sourcePath)) !== null;
         const selfDir = self ? this.app.fileManager.getNewFileParent(sourcePath).path : undefined;
         const destDir = resolveDestDir(this.settings.exportFolder, selfDir);
-        const { results } = await writeTranscripts(this.makeImgIO(), sourcePath, entries.map(e => ({ raw: e.item.raw, link: e.item.link, content: e.content, model: e.model, overwritePath: e.item.existingTranscriptPath, embed: e.item.embed, knownBody: e.knownBody, truncated: e.truncated, revisable: e.revisable })), { selfSource: self, destDir, map: this.fmMap() });
+        const { results } = await this.withCrewHandover((io) => writeTranscripts(io, sourcePath, entries.map(e => ({ raw: e.item.raw, link: e.item.link, content: e.content, model: e.model, overwritePath: e.item.existingTranscriptPath, embed: e.item.embed, knownBody: e.knownBody, truncated: e.truncated, revisable: e.revisable })), { selfSource: self, destDir, map: this.fmMap() }));
         return results;
       },
       writePdf: async (sourcePath, raw, link, pages, overwritePath, embed, range, knownBody) => {
         const self = classifySource(extOf(sourcePath)) !== null;
         const selfDir = self ? this.app.fileManager.getNewFileParent(sourcePath).path : undefined;
         const destDir = resolveDestDir(this.settings.exportFolder, selfDir);
-        return writePdfTranscript(this.makeImgIO(), sourcePath, { raw, link }, pages, this.settings.pdfPageSeparator, overwritePath, embed, { selfSource: self, destDir, range, knownBody, map: this.fmMap() });
+        return this.withCrewHandover((io) => writePdfTranscript(io, sourcePath, { raw, link }, pages, this.settings.pdfPageSeparator, overwritePath, embed, { selfSource: self, destDir, range, knownBody, map: this.fmMap() }));
       },
       describeStream: async (sourcePath, item, onContent, onReasoning, signal, onContentReset, hint) => {
         let filePath: string; let ext: string;
@@ -594,7 +654,7 @@ export class ImageToMarkdownApp {
           const bytes = await this.app.vault.adapter.readBinary(filePath);
           dataUrl = await this.pdf.renderPage(bytes, item.range?.from ?? 1, scale);
         } else {
-          dataUrl = binaryToDataUrl(await this.app.vault.adapter.readBinary(filePath), ext);
+          dataUrl = await this.imageDataUrl(filePath, ext);
         }
         const prompt = withHint(buildDescribePrompt(this.settings.describeTaxonomy, getLang()), hint);
         const r = await this.callLlm(this.imageMessages(dataUrl, prompt), streamHandlers(onContent, onReasoning, signal, onContentReset), true);
@@ -609,11 +669,11 @@ export class ImageToMarkdownApp {
         const self = classifySource(extOf(sourcePath)) !== null;
         const selfDir = self ? this.app.fileManager.getNewFileParent(sourcePath).path : undefined;
         const destDir = resolveDestDir(this.settings.exportFolder, selfDir);
-        const { results } = await writeDescriptions(
-          this.makeImgIO(), sourcePath,
+        const { results } = await this.withCrewHandover((io) => writeDescriptions(
+          io, sourcePath,
           entries.map(e => ({ link: e.item.link, category: e.category, tags: e.tags, prose: e.prose, model: e.model })),
           { selfSource: self, destDir, map: this.fmMap() },
-        );
+        ));
         return results;
       },
       getMode: () => this.settings.mode,

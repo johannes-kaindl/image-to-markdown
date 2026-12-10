@@ -1,10 +1,12 @@
-// vendored from obsidian-kit@0.137.0, src/apps/image-to-markdown/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.143.0, src/apps/image-to-markdown/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, PluginSettingTab, Setting, setIcon, Notice, type Plugin, type SettingDefinitionItem } from "obsidian";
 import type { LlmConnection } from "../../../kit-obsidian/llm-connection";
 import { VisionClient } from "../core/vision-client";
-import { visionDisplay, VISION_TEST_TOKEN, type Confidence } from "../core/capabilities";
+import { visionDisplay, VISION_TEST_TOKEN, type VisionProbe } from "../core/capabilities";
 import { t, getLang } from "../../../kit/i18n";
-import { defaultVisionPrompt } from "../core/prompts";
+import { defaultVisionPrompt, SHIPPED_VISION_PROMPTS } from "../core/prompts";
+import { normalizePromptOverride } from "../../../kit/prompt-override";
+import { systemPromptSettingDefinition } from "../../../kit-obsidian/system-prompt-setting";
 import type { PdfPageSeparator } from "../core/pdf-to-md";
 import { DEFAULT_FM_MAP, type FrontmatterMap } from "../core/frontmatter-map";
 import { settingsOverviewDefinitions, installSettingsOverviewRefresh, type SettingsArea } from "../../../kit-obsidian/settings-overview";
@@ -14,6 +16,7 @@ import { shortcutNameDefinition, shortcutTimeoutDefinition, timeoutUnits } from 
 import { DEFAULT_REQUEST_SETTINGS, type RequestSettings } from "../../../kit/sampling-profiles";
 import { settingBodyHost, refreshSettingsTab } from "../../../kit-obsidian/settings_walker";
 import { statusBarEnabled, statusBarSettingDefinition } from "../../../kit-obsidian/status-bar-item";
+import { crewPickerSettingDefinition } from "../../../kit-obsidian/crew-picker-setting";
 import { fillMissingRowModels, migrateEndpointList, type EndpointConfig } from "../../../kit/endpoint_config";
 import { FolderSuggest } from "../../../kit-obsidian/folder-suggest";
 import type { EndpointChoice } from "../../../kit/endpoint-source";
@@ -61,6 +64,8 @@ export interface ImageToMarkdownSettings {
   /** Zielordner für neue Transkript-/Beschreibungs-Notizen; leer = neben der Quellnotiz
    *  (Default-Verhalten, s. `resolveDestDir` in img_to_md.ts). */
   exportFolder: string;
+  /** Crew von vault-crews, die neue Notizen bekommt; leer = keine Übergabe. */
+  handoverCrew: string;
   mode: "transcribe" | "describe";
   /** OCR-Weg für Bilder (Spec Baustein 4): "vision" ist der bestehende Vision-LLM-Weg,
    *  "shortcut" die Apple-Kurzbefehl-Brücke (kein Streaming, reines OCR, ohne LLM-Endpunkt,
@@ -75,7 +80,7 @@ export function defaultSettings(): ImageToMarkdownSettings {
   return {
     visionEndpoints: [{ url: "http://localhost:1234" }],
     choice: {},
-    visionPrompt: defaultVisionPrompt(),
+    visionPrompt: "",   // leer = der mitgelieferte Text gilt (Kit-Vertrag der Systemprompt-Zeile)
     promptPreset: "default",
     pdfMaxPages: 25,
     pdfRenderScale: 2.0,
@@ -87,6 +92,7 @@ export function defaultSettings(): ImageToMarkdownSettings {
     describeTaxonomy: t("taxonomy.default").split("|"),
     frontmatterMap: { ...DEFAULT_FM_MAP },
     exportFolder: "",
+    handoverCrew: "",
     mode: "transcribe",
     ocrMethod: "vision",
     ocrShortcutName: "Extract Text (Obsidian)",
@@ -198,16 +204,16 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
         kind: "fach", name: t("settings.area.read.name"), desc: t("settings.area.read.desc"),
         displayValue: () => t(s.ocrMethod === "shortcut" ? "settings.ocrMethod.shortcut" : "settings.ocrMethod.vision"),
         items: [
-          { name: t("settings.prompt.name"), desc: t("settings.prompt.desc"),
-            render: (row: Setting) => { this.renderPrompt(row); } },
+          this.promptRow(),
           { name: t("settings.ocrMethod.name"), desc: t("settings.ocrMethod.desc"),
             control: { type: "dropdown", key: "ocrMethod", options: {
               vision: t("settings.ocrMethod.vision"),
               shortcut: t("settings.ocrMethod.shortcut"),
             } } },
           // K2/D8: Name und Zeitlimit des Kurzbefehls aus dem Kit; `min`/`max`/`defaultValue` sind Sekunden, gespeichert wird in Millisekunden (`units`).
-          shortcutNameDefinition({ key: "ocrShortcutName", defaultName: defaultSettings().ocrShortcutName, desc: t("settings.ocrShortcutName.desc"), lang }),
-          shortcutTimeoutDefinition({ key: "ocrTimeoutMs", defaultSeconds: defaultSettings().ocrTimeoutMs / 1000, minSeconds: OCR_TIMEOUT_MS.min / 1000, maxSeconds: OCR_TIMEOUT_MS.max / 1000, desc: t("settings.ocrTimeoutMs.desc"), lang }),
+          // Nur beim Kurzbefehl-Weg sichtbar (`visible` statt Weglassen: die Zeilenzahl und damit die Gestalt der Seite bleiben gleich).
+          { ...shortcutNameDefinition({ key: "ocrShortcutName", defaultName: defaultSettings().ocrShortcutName, desc: t("settings.ocrShortcutName.desc"), lang }), visible: () => this.owner.settings.ocrMethod === "shortcut" },
+          { ...shortcutTimeoutDefinition({ key: "ocrTimeoutMs", defaultSeconds: defaultSettings().ocrTimeoutMs / 1000, minSeconds: OCR_TIMEOUT_MS.min / 1000, maxSeconds: OCR_TIMEOUT_MS.max / 1000, desc: t("settings.ocrTimeoutMs.desc"), lang }), visible: () => this.owner.settings.ocrMethod === "shortcut" },
           this.taxonomyList(),
         ],
       },
@@ -245,25 +251,27 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
         items: [
           { name: t("settings.exportFolder.name"), desc: t("settings.exportFolder.desc"),
             render: (row: Setting) => { this.renderExportFolder(row); } },
+          crewPickerSettingDefinition({
+            app: this.app,
+            value: this.owner.settings.handoverCrew,
+            onChange: async (id) => { this.owner.settings.handoverCrew = id ?? ""; await this.owner.saveSettings(); },
+            strings: { lang },
+          }),
         ],
       },
       {
         kind: "appearance",
         items: [
           // Kit-Baustein Statusleisten-Eintrag (UI-STANDARD § 8): Schalter für den Eintrag, solange ein Lauf ohne offenes Fenster läuft oder ein Ergebnis wartet.
-          // Der Kit-Schalter nimmt einen festen Wert; die Zeile baut ihn beim Zeichnen neu, damit eine wiederkehrende Unterseite den aktuellen Stand zeigt.
-          (() => {
-            const toggle = (): ReturnType<typeof statusBarSettingDefinition> => statusBarSettingDefinition({
-              value: statusBarEnabled(this.owner.settings.showStatusBar),
-              onChange: async (v) => {
-                this.owner.settings.showStatusBar = v;
-                this.owner.setStatusBarVisible(v);
-                await this.owner.saveSettings();
-              },
-              strings: { lang },
-            });
-            return { ...toggle(), render: (setting: Setting, group: Parameters<ReturnType<typeof statusBarSettingDefinition>["render"]>[1]) => toggle().render(setting, group) };
-          })(),
+          statusBarSettingDefinition({
+            value: () => statusBarEnabled(this.owner.settings.showStatusBar),
+            onChange: async (v) => {
+              this.owner.settings.showStatusBar = v;
+              this.owner.setStatusBarVisible(v);
+              await this.owner.saveSettings();
+            },
+            strings: { lang },
+          }),
         ],
       },
       {
@@ -382,7 +390,7 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
     const capEl = setting.descEl.createSpan({ cls: "img2md-cap" });
     const capIcon = capEl.createSpan();
     const capText = capEl.createSpan();
-    const renderCap = (c: Confidence): void => {
+    const renderCap = (c: VisionProbe): void => {
       const d = visionDisplay(c);
       capIcon.empty(); setIcon(capIcon, d.icon);
       capText.setText(" " + d.text);
@@ -391,7 +399,7 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
     };
     this.showCaps = (model: string): void => {
       if (this.confirmedModels.has(model)) { renderCap("confirmed"); return; }
-      void this.probe().then((p) => p.visionConfidence(model)).then(renderCap);
+      void this.probe().then((p) => p.visionProbe(model)).then(renderCap);
     };
     setting.addButton(b => b.setButtonText(t("settings.testVision")).onClick(async () => {
       const model = this.owner.model;
@@ -417,14 +425,15 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
     };
   }
 
-  /** Prompt-Textarea — Hatch statt `textarea`-Control, weil sie zusätzlich die
-   *  Layout-Klasse `img2md-prompt-textarea` braucht (der Walker setzt nur `rows`). */
-  private renderPrompt(setting: Setting): void {
-    setting.addTextArea(ta => {
-      ta.setValue(this.owner.settings.visionPrompt)
-        .onChange(async (v: string) => { this.owner.settings.visionPrompt = v; await this.owner.saveSettings(); });
-      ta.inputEl.rows = 8;
-      ta.inputEl.addClass("img2md-prompt-textarea");
+  /** Vision-Prompt als Systemprompt-Zeile des Kits (volle Breite, „Mitgelieferten Prompt bearbeiten“, Kopieren, Zurücksetzen). Der Wert wird erst beim Zeichnen gelesen, damit ein neu gezeichneter Tab den gespeicherten Stand zeigt. */
+  private promptRow(): SettingDefinitionItem {
+    const options = () => ({
+      value: normalizePromptOverride(this.owner.settings.visionPrompt, defaultVisionPrompt(), SHIPPED_VISION_PROMPTS),
+      shipped: defaultVisionPrompt(),
+      legacy: SHIPPED_VISION_PROMPTS,
+      onChange: async (v: string) => { this.owner.settings.visionPrompt = v; await this.owner.saveSettings(); },
+      strings: { lang: this.lang(), name: t("settings.prompt.name"), desc: t("settings.prompt.desc") },
     });
+    return { ...systemPromptSettingDefinition(options()), render: (row: Setting) => { void systemPromptSettingDefinition(options()).render(row, undefined as never); } };
   }
 }
