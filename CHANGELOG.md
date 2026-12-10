@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+## [0.41.0] — 2026-12-10
+
 ### Added
 
 - Command "Transcribe image under cursor".
