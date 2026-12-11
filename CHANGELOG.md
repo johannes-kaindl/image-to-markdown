@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+## [0.42.0] — 2026-12-11
+
 ### Security
 
 - API keys still stored as plain text in `data.json` are moved to secret storage when the plugin loads, also with the LLM Endpoint Manager.
