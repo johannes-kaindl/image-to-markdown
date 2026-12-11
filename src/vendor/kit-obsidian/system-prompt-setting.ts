@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/obsidian/system-prompt-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/system-prompt-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Setting } from "obsidian";
 import type { SettingDefinitionRender, TextAreaComponent } from "obsidian";
 import { effectivePrompt, normalizePromptOverride, promptPlaceholder } from "../kit/prompt-override";

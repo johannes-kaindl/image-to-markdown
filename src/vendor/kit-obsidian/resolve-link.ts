@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/obsidian/resolve-link.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/resolve-link.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Resolves a link text or an embed's `src` to a vault file the way Obsidian resolves a wikilink: relative to the note that holds the
  *  link, vault-absolute, or by the shortest path (`metadataCache.getFirstLinkpathDest`). A plugin-own lookup would differ from the
  *  rest of the vault and surprise the user (3d-codeblocks `src/obsidian/file-source.ts`, header). The split of the text is
@@ -7,6 +7,9 @@
  *  Contract of {@link resolveLinkTarget}:
  *  - An empty path (`[[#Heading]]`, `#^block`) is the note at `sourcePath` (hypertext-exporter `src/obsidian/render.ts:221`).
  *  - Every entry of `target.candidates` goes to `getFirstLinkpathDest(candidate, sourcePath)` in order; the first hit counts.
+ *  - **Unicode form.** Obsidian keeps vault paths in NFC; a link written by a Linux tool or copied from an HFS+ volume can be NFD, and
+ *    `getFirstLinkpathDest` compares the bytes (measured in Obsidian 1.15.1, pilot `pilot/resolve-nfd.ts`). So after the candidates as
+ *    written, the ones whose NFC form differs are tried in NFC (also for `exactPath` and the folder check). The form as written wins.
  *  - `extensions` (lower case, without dot) limits what counts: a hit with another extension is `reason: "extension"`, with the file,
  *    so the caller can still name it. Without `extensions` any file counts. "No Markdown" is `extensions: ["md"]`.
  *  - No file found: a folder at a candidate's vault path is `reason: "folder"` (`getFirstLinkpathDest` never returns one), else
@@ -55,6 +58,11 @@ export interface ResolveLinkOptions {
 function exactFile(app: App, path: string): TFile | null {
   const file = app.vault.getAbstractFileByPath(normalizePath(path));
   return file instanceof TFile ? file : null;
+}
+
+/** The candidates as written, then those that differ in NFC; see "Unicode form" in the module comment. */
+function withNfc(candidates: readonly string[]): string[] {
+  return [...new Set([...candidates, ...candidates.map((c) => c.normalize("NFC"))])];
 }
 
 function sourceFile(app: App, sourcePath: string): TFile | null {
@@ -108,10 +116,13 @@ export function resolveLinkTarget(app: App, text: string, sourcePath: string, op
     return file !== null ? judge(file, target, options, fragmentOf(target.path)) : { ok: false, reason: "external", target };
   }
 
+  const candidates = withNfc(target.candidates);
   if (options.exactPath === true) {
-    const whole = exactFile(app, text.trim());
-    if (whole !== null) return judge(whole, { ...target, subpath: "" }, options);
-    for (const candidate of target.candidates) {
+    for (const path of withNfc([text.trim()])) {
+      const whole = exactFile(app, path);
+      if (whole !== null) return judge(whole, { ...target, subpath: "" }, options);
+    }
+    for (const candidate of candidates) {
       const file = exactFile(app, candidate);
       if (file !== null) return judge(file, target, options);
     }
@@ -122,11 +133,11 @@ export function resolveLinkTarget(app: App, text: string, sourcePath: string, op
     return self !== null ? judge(self, target, options) : { ok: false, reason: "not-found", target };
   }
 
-  for (const candidate of target.candidates) {
+  for (const candidate of candidates) {
     const file = app.metadataCache.getFirstLinkpathDest(candidate, sourcePath);
     if (file instanceof TFile) return judge(file, target, options);
   }
-  for (const candidate of target.candidates) {
+  for (const candidate of candidates) {
     const folder = app.vault.getAbstractFileByPath(normalizePath(candidate));
     if (folder instanceof TFolder) return { ok: false, reason: "folder", target, folder };
   }

@@ -1,4 +1,4 @@
-/* Image to Markdown — styles. Kopie der Kit-Konstante IMAGE_TO_MARKDOWN_CSS (obsidian-kit 0.143.0, src/apps/image-to-markdown/css.ts); nicht hier ändern, sondern im Kit, dann `npm run styles`. */
+/* Image to Markdown — styles. Kopie der Kit-Konstante IMAGE_TO_MARKDOWN_CSS (obsidian-kit 0.149.0, src/apps/image-to-markdown/css.ts); nicht hier ändern, sondern im Kit, dann `npm run styles`. */
 
 /* Host-Abstand im Hauptbereich auf dem Handy (0.76.0, Befund der Realprobe am iPhone: 215 px leere Fläche zwischen Senden und Tastatur). Die schwebende Navigationsleiste liegt über dem unteren Rand und braucht Platz
    (--navbar-height plus die echte Safe-Area); bei offener Tastatur verkleinert Obsidian den App-Container selbst und die Leiste ist weg, dann braucht der Host nichts. Zwei Fallen: Obsidian setzt bei offener Tastatur
@@ -151,7 +151,6 @@
   gap: var(--size-4-2);
 }
 
-.okit-prompt-panel-empty,
 .okit-prompt-panel-empty-endpoint {
   display: flex;
   flex-direction: column;
@@ -166,12 +165,6 @@
 
 .okit-prompt-panel-empty-detail {
   color: var(--text-faint);
-}
-
-.okit-prompt-panel-example {
-  height: auto;
-  white-space: normal;
-  text-align: start;
 }
 
 /* Der Antwortbereich schrumpft nicht unter sechs Zeilen: in einer Spalte mit viel Inhalt (Vorschau, Änderungen, zwei Runden) fiele er sonst auf den Streifen der Statuszeile zusammen, und deren Inhalt
@@ -408,6 +401,8 @@
 .okit-ep-status svg { width: 14px; height: 14px; }
 .okit-ep-status.is-ok { color: var(--text-success); }
 .okit-ep-status.is-error { color: var(--text-error); }
+/* Die Zeile „weiteren Endpunkt anlegen“ hat kein Status-Symbol: der leere Platz samt Abstand rückte ihr Feld um 16 px gegen die Zeilen darüber ein (gemessen 1.15.1). */
+.okit-ep-row > .setting-item-control > .okit-ep-status:empty { display: none; }
 .okit-ep-warn { display: inline-flex; align-items: center; margin-right: 8px; vertical-align: middle; color: var(--text-warning); }
 .okit-ep-warn svg { width: 14px; height: 14px; }
 /* Drittanbieter-Hinweis (Schlüssel gesetzt): sachlicher Hinweis, keine Fehler-Warnung — bewusst
@@ -415,6 +410,8 @@
 .okit-ep-thirdparty { display: inline-flex; align-items: center; margin-right: 8px; vertical-align: middle; color: var(--text-muted); }
 .okit-ep-thirdparty svg { width: 14px; height: 14px; }
 .okit-ep-secret { color: var(--text-muted); font-size: var(--font-ui-small); margin-right: 8px; }
+/* Vorlagen und Verbindungstest stehen in einer Reihe: im schmalen Fenster bricht sie um, statt rechts aus der Karte zu ragen (560 px, 1.15.1). */
+.okit-ep-presets > .setting-item-control { flex-wrap: wrap; }
 /* Der Zusatzcontainer sitzt im Control der Zeile und erbte dessen text-align: end; die Namen der Zusatzzeilen standen im schmalen Fenster rechtsbündig, versetzt zum Schalter (gemessen in llm-endpoint-manager f0d4a69, Fenster 610 px). */
 .okit-ep-extra { flex: 0 0 100%; order: 2; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; text-align: start; }
 /* Rolle der Zeile als Text unter den Feldern: „aktiv" / „erreichbar, aber Platz N" / … .
@@ -467,8 +464,8 @@
   min-width: 8em;
 }
 .okit-ep-row > .setting-item-control input[type="password"] {
-  flex-basis: 10em;
-  min-width: 10em;
+  flex-basis: 13em;
+  min-width: 13em;
 }
 /* Modell-Platz, Aktionsknöpfe (nach oben, Papierkorb) und Hinweis-Icons sitzen in einem Block
    (okit-ep-tail, darin okit-ep-actions): die Felder dürfen umbrechen, der Block bleibt zusammen
@@ -476,9 +473,9 @@
    Adresse und Modell-ID sind die Hauptinformation der Zeile: eine abgeschnittene Adresse oder ID
    liest sich wie ein anderer Port oder ein anderes Modell. Deshalb behält die Adresse 12em und
    der Modell-Platz mindestens 12em (Basis 14em, reicht für eine typische ID wie
-   qwen/qwen3.8-27b); das Schlüsselfeld bekommt mindestens 10em (rund 130 px bei 13 px Schrift): sein
-   Platzhalter „API key (optional)" misst 107 px und lief bei 5em bis 6em abgeschnitten aus dem Feld
-   (gemessen Welle 36 und 42); wird die Zeile zu schmal, bricht eher das Feld um, als dass es zuschneidet. Eine längere ID endet mit einer Ellipse, die Auswahlliste zeigt sie voll. */
+   qwen/qwen3.8-27b); das Schlüsselfeld bekommt mindestens 13em (rund 170 px bei 13 px Schrift): der
+   deutsche Platzhalter „API-Schlüssel (optional)" passt in 10em nicht, der englische lief bei 5em bis
+   6em abgeschnitten aus dem Feld; wird die Zeile zu schmal, bricht eher das Feld um, als dass es zuschneidet. Eine längere ID endet mit einer Ellipse, die Auswahlliste zeigt sie voll. */
 .okit-ep-row > .setting-item-control > .okit-ep-tail {
   display: flex;
   align-items: center;
@@ -702,6 +699,17 @@
   border-style: dashed;
 }
 
+/* Entscheidung an den Knöpfen: die Hauptknopf-Farbe liegt auf dem gewählten Knopf (aria-pressed), nicht fest auf Annehmen. Ohne Entscheidung fehlt das Attribut, dann gilt mod-cta. */
+.okit-review-actions button.okit-review-accept[aria-pressed="false"] {
+  background-color: var(--interactive-normal);
+  color: var(--text-normal);
+}
+
+.okit-review-actions button.okit-review-reject[aria-pressed="true"] {
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
 .okit-review-decided {
   font-size: var(--font-ui-smaller);
   font-weight: var(--font-semibold);
@@ -884,6 +892,23 @@
   line-height: var(--line-height-normal);
 }
 
+.okit-redline > * {
+  unicode-bidi: isolate;
+}
+
+/* Die Marke eines unsichtbaren Zeichens: gerahmt und in Schreibmaschinenschrift, damit niemand sie für Text hält. */
+.okit-redline-char {
+  display: inline-block;
+  direction: ltr;
+  unicode-bidi: isolate;
+  margin: 0 1px;
+  padding: 0 var(--size-2-1);
+  border: 1px solid currentColor;
+  border-radius: var(--radius-s);
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+}
+
 .okit-redline-del {
   text-decoration: line-through;
   color: var(--color-orange);
@@ -968,7 +993,8 @@ textarea.okit-prompt-field { resize: vertical; min-height: calc(var(--size-4-12)
   flex: 1 1 auto; height: auto; white-space: normal; overflow-wrap: break-word; line-height: var(--line-height-tight); text-align: center;
   border-block-start: 1px solid var(--background-modifier-border); border-inline-start: 1px solid var(--background-modifier-border); margin-block-start: -1px; margin-inline-start: -1px;
 }
-@container (max-width: 400px) {
+/* Die Schwelle liegt bei 500 px, nicht bei Obsidians 400: darüber stapelt Obsidian die Zeile nicht, und drei lange Beschriftungen ragten bis rund 480 px aus ihr heraus (gemessen 1.15.1: 66 px bei 410, 26 px bei 450). */
+@container (max-width: 500px) {
   .setting-item .setting-item-control .okit-segmented[role="radiogroup"] { flex-wrap: wrap; max-width: 100%; }
   .setting-item .setting-item-control .okit-segmented[role="radiogroup"] button.okit-segmented-btn {
     flex: 1 1 auto; height: auto; white-space: normal; overflow-wrap: break-word; line-height: var(--line-height-tight); text-align: center;
@@ -1098,9 +1124,10 @@ textarea.okit-prompt-field { resize: vertical; min-height: calc(var(--size-4-12)
 
 /* Schmale Seitenleiste (Befund Diachronic, 2026-10-22): die Meta-Spalte war starr und verdrängte das Label. Jetzt ist die Meta auf 45 %
    der Zeile gedeckelt und wird mit einer Ellipse gekürzt (der volle Text steht im title); das Label darf unter seinen Inhalt schrumpfen
-   (min-width: 0), sonst ließe die automatische Mindestgröße von Flex-Items die Zeile überlaufen. */
+   (min-width: 0), sonst ließe die automatische Mindestgröße von Flex-Items die Zeile überlaufen.
+   Farbe --text-muted: --text-faint war auf der grauen Hover-Zeile hell und dunkel kaum lesbar (vault-crews, Obsidian 1.15.1). */
 .okit-vlist-meta {
-  color: var(--text-faint);
+  color: var(--text-muted);
   flex: 0 1 auto;
   min-width: 0;
   max-width: 45%;
@@ -1125,12 +1152,16 @@ textarea.okit-prompt-field { resize: vertical; min-height: calc(var(--size-4-12)
 }
 /* Eigene Zeilen im Block stehen schon eingerückt: ihr seitlicher Abstand entfällt, auch in einer Hülle. */
 .setting-group .okit-setting-body:not(.setting-item) > * { --setting-items-padding-x: 0px; }
+/* Eine Überschrift (setHeading) rückt Obsidian mit eigenem seitlichem Innenabstand ein, nicht über die Variable oben: ohne diese Regel stünde sie doppelt eingerückt (gemessen 318 statt 302 px, llm-endpoint-manager). */
+.setting-group .okit-setting-body:not(.setting-item) .setting-item.setting-item-heading { padding-inline: 0; }
 /* Anderer Inhalt bekommt oben und unten den Zeilenabstand; steht vorn oder hinten eine eigene Zeile, bringt sie ihn mit. */
 .setting-group .okit-setting-body:not(.setting-item) > :first-child:not(.setting-item) { margin-top: var(--setting-items-padding-y); }
 .setting-group .okit-setting-body:not(.setting-item) > :last-child:not(.setting-item) { margin-bottom: var(--setting-items-padding-y); }
 .setting-group .okit-setting-body:not(.setting-item) > :first-child:not(.setting-item) > .setting-item:first-child { padding-top: 0; }
 .setting-group .okit-setting-body:not(.setting-item) > :first-child:not(.setting-item) > .setting-item:first-child::before { content: none; }
 .setting-group .okit-setting-body:not(.setting-item) > :last-child:not(.setting-item) > .setting-item:last-child { padding-bottom: 0; }
+/* Eine geschlossene Klapp-Sektion (collapsibleSection) am Ende des Wirts: unter ihrer Überschrift steht nichts, die Linie trennte nur Leerraum ab. */
+.setting-group .okit-setting-body:not(.setting-item) > .okit-collapsible.is-collapsed:last-child > .okit-collapsible-header { border-bottom: 0; }
 
 .okit-overview-warning .okit-status { font-size: var(--font-ui-medium); color: var(--text-normal); }
 

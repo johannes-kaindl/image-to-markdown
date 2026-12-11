@@ -1,9 +1,9 @@
-// vendored from obsidian-kit@0.143.0, src/obsidian/dom-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/dom-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { MarkdownRenderer, type App, type Component } from "obsidian";
 import { realClock, type ClockPort } from "./clock";
 import { neutralizeRemoteResourcesInTree, type RemovedResource, type RemoteResourcesOptions } from "../kit/remote-resources";
 import { neutralizeUnsafeLinksInTree } from "../kit/link-guard";
-import { MAX_NAMED_REMOVALS, isLeavingTree, leaveTree, loadsOrFires } from "../kit/leave-tree";
+import { MAX_NAMED_REMOVALS, kidsOf, leaveTree, loadsOrFires, tagOf } from "../kit/leave-tree";
 
 /**
  * Zweite Schicht gegen Fernquellen in gerenderten Antworten: ein `MutationObserver` am Container, der
@@ -58,6 +58,17 @@ import { MAX_NAMED_REMOVALS, isLeavingTree, leaveTree, loadsOrFires } from "../k
  * geht hinaus, `onload` ist weg). Der Wächter nimmt in diesen beiden Fällen Formular samt Knopf und das `iframe`, im Arm Wächter ging keine Anfrage hinaus. **Für die Schwere heißt das:** U1, U3 und die Elemente von U4 (`link`,
  * `object`, `embed`) erreichen einen Renderer nicht, der durch Obsidians `MarkdownRenderer` läuft; sie bleiben für jeden Weg, der HTML selbst ins Dokument schreibt (`innerHTML`, `setHTMLUnsafe`, ein Nachbearbeiter). U2 (Formular) und
  * das `iframe` sind im Obsidian-Renderer erreichbar und hängen am Wächter. Nicht gemessen: andere Obsidian-Versionen, ein Formular mit einem Ziel außerhalb des Fensters, U6 und U7.
+ *
+ * ## Derselbe Zug (Welle 46)
+ *
+ * `renderMarkdownGuarded` ruft `flush()` unmittelbar nach `MarkdownRenderer.render`, ohne `await` dazwischen; `createStableWriter` tut dasselbe nach seinem `render`. Grund: Obsidian 1.15.1 baut die Elemente im lebenden
+ * Dokument (`document.importNode`) und hängt sie synchron an (`app.js`, `render`: `d=jt(c);r.appendChild(d)`, kein `await` davor). Chromium stellt den Abruf von SVG `image` dabei als Mikroaufgabe ein, VOR die des
+ * Observers: er kam immer zu spät. Das Formular mit `iframe` aus dem Befund (Opus-Review W45) war unerheblich, auch `<svg><image>` allein lud.
+ * Gemessen (Obsidian 1.15.1, Zweitinstanz, Zählserver, je 5 Läufe, `pilot/svgbild-formular.ts`), Zugriffe mit Wächter vorher → nachher: `svg image` allein, im `div`, im `form`, mit `iframe` daneben 5 von 5 → 0 von 5
+ * (im Fließtext 3 → 0); `input type=image` 5 → 0. `img`, `srcset`, `picture`, `style`, SVG-Paint waren und bleiben 0.
+ * **Hält nicht (Grenze):** `video poster` und `feImage` laden 5 von 5, vorher wie nachher: der Abruf startet synchron in Obsidians `importNode` bzw. `appendChild`, vor jeder Zeile des Kits; ein `iframe src` 1 von 5.
+ * Dagegen hilft nur die Regex-Schicht vor dem Parser. Nicht gemessen: der Weg über `createStableWriter` mit `raw`, `attachDomGuard` von Hand, iOS.
+ * Wer `MarkdownRenderer.render` selbst ruft und den Wächter per `attachDomGuard` anhängt, ruft `flush()` ebenso direkt danach.
  *
  * ## Warum ein Observer und kein Durchgang nach `render()`
  *
@@ -159,61 +170,108 @@ import { MAX_NAMED_REMOVALS, isLeavingTree, leaveTree, loadsOrFires } from "../k
  *
  * Ein Durchgang, der wirft, hat den Rest seines Baums nicht geprüft. Bis 0.125.0 blieb dieser Rest wirksam stehen: der Observer brach an der ersten Wurzel ab, `flush()` im Schreiber schluckte den Wurf. Auslösen konnte das
  * reines HTML (gemessen in Chromium 159, ohne Obsidians Sanitizer): ein `<form>`, dessen Felder wie DOM-Eigenschaften heißen (`<input name="localName">`), verdeckt diese Eigenschaften, und die Durchgänge lesen sie.
- * Seitdem gilt zweierlei. **Vor jedem Durchgang** geht jedes `<form>` (der Linkdurchgang nähme es ohnehin), und `img`, `iframe`, `object`, `embed` verlieren `name` und `id` (sie verdecken sonst `document.createTextNode` und andere;
- * auch das nimmt der Linkdurchgang). Prüfen, ob ein Formular gerade verdeckt, genügt nicht: ein Feld mit fremdem `form`-Verweis gehört erst dazu, wenn ein Durchgang den Verweis wegnimmt (Opus-Review, Fall A1 und A2 in
- * `pilot/dom-guard-wurf.ts`). **Bei einem Wurf** wird der kleinste Teil gesucht, an dem er hängt (drei Ebenen tief, danach die ganze Wurzel): er wird entschärft und verworfen, `onRemoved` meldet ihn mit dem Fehlertext, der Rest wird geprüft.
+ * Seit code-kit 0.117.0 liest jeder Durchgang (`link-guard`, `remote-resources`) über `leave-tree` `domGet` / `domCall` am Prototyp vorbei: ein Feld, das eine Eigenschaft verdeckt (`localName`, `parentNode`, `nodeType`, `children`, `getAttribute`, `querySelectorAll`, `removeAttributeNode`; `<img name="createTextNode">`, `<form name="defaultView">`), wirft dort nicht mehr, und der Linkdurchgang nimmt das Formular samt Rahmen (verzögert, `leaveTree`) selbst. Für die Sicherheit braucht der Wächter deshalb keine Vorprüfung mehr (`isClobbered` ist entfallen); was er trotzdem vor den Durchgängen wegnimmt, dient der Laufzeit (nächster Abschnitt) (gemessen in Chromium 159, `pilot/dom-guard-wurf.ts` und Fälle `clobber-…` in code-kit). Ein Feld mit fremdem `form`-Verweis gehört erst dazu, wenn ein Durchgang den Verweis wegnimmt (Opus-Review, Fall A1 und A2 in `pilot/dom-guard-wurf.ts`); auch das trägt jetzt der Linkdurchgang. **Bei einem Wurf** wird der kleinste Teil gesucht, an dem er hängt (drei Ebenen tief, danach die ganze Wurzel): er wird entschärft und verworfen, `onRemoved` meldet ihn mit dem Fehlertext, der Rest wird geprüft.
  * `run()` wirft nur noch, wenn der Behälter selbst den Wurf auslöst; sein Inhalt ist dann trotzdem geprüft.
+ *
+ * ## Vorarbeit vor den Durchgängen: Laufzeit (Welle 45)
+ *
+ * Die Durchgänge sind ohne Vorarbeit sicher, aber bei drei Eingaben quadratisch (Opus-Review Welle 44, chrome-headless-shell 159). Beides räumt `prepare` weg, **für alle Wurzeln eines Durchgangs, bevor der erste läuft**:
+ * - **`name` und `id` an `img`, `iframe`, `object`, `embed` und `form` gehen.** Ein `<img name="defaultView">` oder `<img name="createTextNode">` verdeckt die Eigenschaft von `document`; jeder Lesezugriff darauf
+ *   fragt dann die benannten Elemente neu ab (`leaveTree` je entferntem Element, `remote-resources` je Wurzel). Ein `img` mit `name` **und** `id` verlässt dafür kurz den Baum: Wer eines der beiden an einem eingehängten
+ *   `img` ändert, lässt in Chromium 159 den `id`-Eintrag am Dokument verwaist zurück, in jeder Reihenfolge, und er bremst danach jeden Durchgang. (Hält das Bild den Fokus, bleibt es hängen und der Eintrag entsteht.)
+ * - **Ein `<form>` geht, ohne dass jemand eine Eigenschaft an ihm selbst liest.** Schon `form.localName` legt in Chromium eine lebende Sammlung an, die jede spätere Änderung am Dokument durchläuft; deshalb liest auch dieser
+ *   Wächter Elternknoten, Knotentyp und Attribute am Prototyp (`protoGet`). Dem Linkdurchgang bleibt ein Formular, das (a) einen Rahmen hält (er wartet in `leaveTree`), (b) den Fokus hält (sein Entfernen feuert `focusout` an
+ *   Vorfahren, deren Handler erst der Linkdurchgang nimmt) oder (c) ein Element mit mehr als `MAX_NAMED_REMOVALS` Attributen enthält (dort entscheidet `leave-tree`, was zuerst geht). Für diese drei bleibt die Laufzeit wie vorher.
  *
  * Gebraucht wird ein DOM mit `MutationObserver`. Ohne einen wirft `attachDomGuard`, statt still ungeschützt zu
  * bleiben: ein Test mit dem Fake-DOM (`makeFakeEl`) übergibt `domGuard: false`.
  */
 export const DOM_GUARD_DEADLINE_MS = 1500;
 
+/** Elemente, deren `name` oder `id` eine Eigenschaft von `document` verdecken kann. */
+const DOCUMENT_NAMED = "img,iframe,object,embed,form";
+/** Elemente mit eigenem Browsing-Kontext: ein Formular, das eines hält, bleibt dem Linkdurchgang. */
+const FRAME_OWNERS = "iframe,frame,object,embed";
 /** So tief sucht ein Durchgang, der wirft, nach dem kleinsten Teil, an dem es hängt; jede Ebene kostet zwei weitere Durchgänge über denselben Baum. */
 const ISOLATE_LEVELS = 3;
-/** Elemente, deren `name` oder `id` eine Eigenschaft von `document` verdeckt (Formulare gehen ganz). */
-const DOCUMENT_NAMES: ReadonlySet<string> = new Set(["img", "iframe", "object", "embed"]);
-
 /** Stand eines Knotens im inkrementellen Durchgang (`attachDomGuard`): im Container ohne Wurzel über ihm, im Container unter oder in einer Wurzel, nicht im Container. */
 const IN_FREE = 0;
 const IN_COVERED = 1;
 const OUT = 2;
 
-/** Liest eine DOM-Eigenschaft am Prototyp vorbei an verdeckenden Feldern (`<form><input name="parentElement">`). Ohne DOM (Tests mit Fake-Knoten) gilt die Eigenschaft selbst. */
-function readDom(owner: "Node" | "Element", node: Node, name: string): unknown {
-  const ctor = typeof window === "undefined" ? undefined : owner === "Node" ? window.Node : window.Element;
-  if (ctor) { try { return Reflect.get(ctor.prototype, name, node) as unknown; } catch { /* kein echter Knoten */ } }
-  return (node as unknown as Record<string, unknown>)[name];
+/** Liest `name` am Prototyp von `node`, ohne den Knoten selbst zu fragen: ein Feld kann dort nichts verdecken, und an einem `<form>` entsteht keine lebende Sammlung (Kopf, „Vorarbeit“). Kennt der Prototyp den Namen nicht (Fake-Knoten eines Tests), gilt die Eigenschaft selbst. */
+function protoGet<T>(node: object, name: string): T {
+  const proto = Object.getPrototypeOf(node) as object | null;
+  if (proto !== null && Reflect.has(proto, name)) return Reflect.get(proto, name, node) as T;
+  return (node as Record<string, unknown>)[name] as T;
 }
-const parentElementOf = (n: Node): Element | null => readDom("Node", n, "parentElement") as Element | null;
-const nodeTypeOf = (n: Node): number => readDom("Node", n, "nodeType") as number;
-/** Ruft eine Methode von `Element` am Prototyp vorbei an verdeckenden Feldern. */
-const callDom = <T>(el: Element, name: string, ...args: unknown[]): T => Reflect.apply(Reflect.get(window.Element.prototype, name) as (...a: unknown[]) => T, el, args);
-/** Der Teilbaum ohne die Wurzel. */
-const below = (root: Element, selector: string): Element[] =>
-  typeof window === "undefined" || !window.Element ? [] : Array.from(callDom<NodeListOf<Element>>(root, "querySelectorAll", selector));
+/** Ruft die Methode `name` von `node` genauso. */
+const protoCall = <T>(node: object, name: string, ...args: unknown[]): T => Reflect.apply(protoGet<(...a: unknown[]) => T>(node, name), node, args);
+const parentElementOf = (n: Node): Element | null => protoGet<Element | null>(n, "parentElement");
+const nodeTypeOf = (n: Node): number => protoGet<number>(n, "nodeType");
+const below = (root: Element, selector: string): Element[] => Array.from(protoCall<ArrayLike<Element>>(root, "querySelectorAll", selector));
 
-/** Nimmt, was lädt oder auslöst, von `root` und seinem Teilbaum; am Prototyp vorbei, je Element höchstens `MAX_NAMED_REMOVALS` Namen. Mit `names` auch, was ein Element unter einem Namen erreichbar macht oder einem Formular zuordnet. */
-function disarm(root: Element, names = false): void {
+/** Nimmt, was lädt oder auslöst, von `root` und seinem Teilbaum; je Element höchstens `MAX_NAMED_REMOVALS` Namen. */
+function disarm(root: Element): void {
   if (typeof window === "undefined" || !window.Element) return;
   for (const el of [root, ...below(root, "*")]) {
-    const all = callDom<string[]>(el, "getAttributeNames");
-    const naming = names ? all.filter((n) => NAMING.has(n.toLowerCase())) : [];
-    const acting = all.filter((n) => loadsOrFires(n.toLowerCase().replace(/^xlink:/, "")));
-    for (const n of [...naming, ...acting].slice(0, MAX_NAMED_REMOVALS)) callDom(el, "removeAttribute", n);
+    const acting = protoCall<string[]>(el, "getAttributeNames").filter((n) => loadsOrFires(n.toLowerCase().replace(/^xlink:/, "")));
+    for (const n of acting.slice(0, MAX_NAMED_REMOVALS)) protoCall(el, "removeAttribute", n);
   }
 }
-const NAMING: ReadonlySet<string> = new Set(["name", "id", "form"]);
 
-/** Verdeckt ein Feld des Formulars eine Eigenschaft von `Node` oder `Element`? Gefragt wird je Name: auflisten lassen sich die Feldnamen nicht (Chromium 159, `getOwnPropertyNames` nennt nur die Indizes). */
-function isClobbered(form: Element): boolean {
-  return [window.Node.prototype, window.Element.prototype].some((proto) => Object.getOwnPropertyNames(proto).some((n) => Object.prototype.hasOwnProperty.call(form, n)));
+/** Die Formulare aus `forms` (Dokumentreihenfolge, unter oder gleich `root`), die gehen dürfen, entschärft und herausgenommen; `onForm` je Formular. `false`: `root` selbst ist gegangen. Linear in der Größe von `root`. */
+function dropForms(root: Element, forms: readonly Element[], onForm: () => void): boolean {
+  const doc = protoGet<Document>(root, "ownerDocument");
+  const focused = protoGet<Element | null>(doc, "activeElement");
+  // Was ein Formular dem Linkdurchgang überlässt, und alle Vorfahren davon bis `root`.
+  const held = new Set<Element>();
+  for (const e of [root, ...below(root, "*")]) {
+    if (e !== focused && protoGet<{ length: number }>(e, "attributes").length <= MAX_NAMED_REMOVALS && !protoCall<boolean>(e, "matches", FRAME_OWNERS)) continue;
+    for (let n: Element | null = e; n !== null && !held.has(n); n = n === root ? null : parentElementOf(n)) held.add(n);
+  }
+  const gone = new Set<Element>();
+  for (const form of forms) {
+    if (gone.has(form) || held.has(form)) continue;
+    const parent = parentElementOf(form);
+    if (parent === null) continue;
+    disarm(form);
+    gone.add(form);
+    for (const inner of below(form, "form")) gone.add(inner);
+    protoCall(parent, "removeChild", form);
+    onForm();
+  }
+  return !gone.has(root);
 }
 
-/** Nimmt `root` aus dem Baum: über `leaveTree` (ein Rahmen wartet dort), sonst sofort und am Prototyp vorbei. */
-function takeOut(root: Element, now = false): void {
-  if (!now) { try { if (leaveTree(root) !== "rootless") return; } catch { /* dann sofort */ } }
-  if (typeof window !== "undefined" && window.Element) callDom(root, "remove");
+/** Nimmt `id` und `name` von `e`. Ein `img` mit beiden geht dafür aus dem Baum und an dieselbe Stelle zurück (Kopf, „Vorarbeit“); ein neuer Abruf daraus entsteht nicht, die Durchgänge laufen in derselben Aufgabe. */
+function unname(e: Element): void {
+  const has = ["id", "name"].filter((n) => protoCall<boolean>(e, "hasAttribute", n));
+  if (has.length === 0) return;
+  const parent = has.length === 2 && protoGet<string>(e, "localName") === "img" && protoGet<Element | null>(protoGet<Document>(e, "ownerDocument"), "activeElement") !== e ? protoGet<Node | null>(e, "parentNode") : null;
+  const next = parent === null ? null : protoGet<Node | null>(e, "nextSibling");
+  if (parent !== null) protoCall(parent, "removeChild", e);
+  for (const n of has) protoCall(e, "removeAttribute", n);
+  if (parent !== null) protoCall(parent, "insertBefore", e, next);
+}
+
+/** Die Vorarbeit an einer Wurzel (Kopf, „Vorarbeit“): erst `id` und `name` weg, dann die Formulare. `container` selbst bleibt unberührt. `false`: `root` ist gegangen, kein Durchgang mehr nötig. */
+function prepare(root: Element, container: Element, onForm: () => void): boolean {
+  if (typeof window === "undefined" || !window.Element) return true;
+  const named = below(root, DOCUMENT_NAMED);
+  if (root !== container && protoCall<boolean>(root, "matches", DOCUMENT_NAMED)) named.unshift(root);
+  const forms: Element[] = [];
+  for (const e of named) {
+    unname(e);
+    if (protoGet<string>(e, "localName") === "form") forms.push(e);
+  }
+  return forms.length === 0 || dropForms(root, forms, onForm);
+}
+
+/** Nimmt `root` aus dem Baum: über `leaveTree` (ein Rahmen wartet dort), ohne Eltern bleibt nur das Entfernen am Knoten selbst. */
+function takeOut(root: Element): void {
+  try { if (leaveTree(root) !== "rootless") return; } catch { /* dann sofort */ }
+  if (typeof window !== "undefined" && window.Element) protoCall(root, "remove");
   else root.remove();
 }
 
@@ -256,23 +314,6 @@ export function attachDomGuard(el: HTMLElement, opts: DomGuardOptions = {}): Dom
   // Gemeldet wird erst, wenn alles geprüft ist: ein werfendes `onRemoved` hält den Schutz nicht auf.
   let reports: RemovedResource[][] = [];
   const tell = (): void => { const due = reports; reports = []; for (const r of due) opts.onRemoved?.(r); };
-  /** Vor dem Durchgang: jedes `<form>` geht, `img` und die Rahmen verlieren ihren Namen. `false`: die Wurzel selbst ist gegangen. */
-  const sweep = (root: Element): boolean => {
-    if (typeof window === "undefined" || !window.Element) return true;
-    for (const named of [root, ...below(root, "img,iframe,object,embed")]) {
-      if (named === el || !DOCUMENT_NAMES.has(String(readDom("Element", named, "localName")))) continue;
-      for (const n of ["name", "id"]) if (callDom<boolean>(named, "hasAttribute", n)) callDom(named, "removeAttribute", n);
-    }
-    for (const form of [root, ...below(root, "form")]) {
-      if (form === el || readDom("Element", form, "localName") !== "form" || isLeavingTree(form)) continue;
-      if (form !== root && !callDom<boolean>(root, "contains", form)) continue;   // ging schon mit einem äußeren
-      disarm(form, true);
-      takeOut(form, below(form, "iframe,frame,object,embed").length === 0 || isClobbered(form));   // nur ein Rahmen muss warten; ohne Namen verdeckt nichts mehr; was jemand vorher unter seinem Namen gelesen hat, merkt sich das Formular
-      reports.push([{ tag: "form", attr: "", ref: "" }]);
-      if (form === root) return false;
-    }
-    return true;
-  };
   const neutralize = (root: Element): void => {
     const remote = neutralizeRemoteResourcesInTree(root, opts.localSchemes ? { localSchemes: opts.localSchemes } : {}).removed;
     const unsafe = neutralizeUnsafeLinksInTree(root, links).removed;
@@ -282,7 +323,7 @@ export function attachDomGuard(el: HTMLElement, opts: DomGuardOptions = {}): Dom
   const clean = (root: Element, levels: number): void => {
     try { neutralize(root); } catch (e) {
       if (levels === 0) throw e;
-      for (const kid of Array.from((readDom("Element", root, "children") ?? []) as ArrayLike<Element>)) contain(kid, levels - 1);
+      for (const kid of kidsOf(root)) contain(kid, levels - 1);
       neutralize(root);
     }
   };
@@ -290,15 +331,19 @@ export function attachDomGuard(el: HTMLElement, opts: DomGuardOptions = {}): Dom
   const contain = (root: Element, levels = ISOLATE_LEVELS): void => {
     try { clean(root, levels); } catch (e) {
       disarm(root);
-      reports.push([{ tag: String(readDom("Element", root, "localName")), attr: "", ref: String(e) }]);
+      reports.push([{ tag: tagOf(root), attr: "", ref: String(e) }]);
       let kept = false;
       try { kept = opts.onDiscard?.(root) === true; } catch { /* dann geht sie */ }
       if (!kept) takeOut(root);
     }
   };
+  /** `prepare` je Wurzel; ein Wurf darin hält die Durchgänge nicht auf (sie prüfen dann den unvorbereiteten Baum). */
+  const ready = (root: Element): boolean => {
+    try { return prepare(root, el, () => { reports.push([{ tag: "form", attr: "", ref: "" }]); }); } catch { return true; }
+  };
   const pass = (): void => {
     if (!active) return;
-    try { sweep(el); clean(el, ISOLATE_LEVELS); } finally { tell(); }
+    try { ready(el); clean(el, ISOLATE_LEVELS); } finally { tell(); }
   };
   // Inkrementell: nur die Teilbäume, die die Mutationen berührt haben. Ein Durchgang über den ganzen Body je Batch wäre über eine
   // Antwort hinweg quadratisch (jeder `push` ändert den Tail). Wurzeln: hinzugefügte Elemente, Elemente mit geänderten Attributen,
@@ -342,8 +387,8 @@ export function attachDomGuard(el: HTMLElement, opts: DomGuardOptions = {}): Dom
       if (parent === null) continue;   // schon entfernt
       if (parent === el || stateOf(parent) === IN_FREE) tops.push(root);
     }
-    // Erst alle Wurzeln räumen: ein Bild in der zweiten kann eine Eigenschaft des Dokuments verdecken, die der Durchgang über die erste liest.
-    for (const root of tops.filter((t) => sweep(t))) contain(root);
+    // Erst alle Wurzeln vorbereiten: ein Bild in der letzten kann eine Eigenschaft des Dokuments verdecken, die der Durchgang über die erste liest.
+    for (const root of tops.filter(ready)) contain(root);
     tell();
   };
   const observer = new MO((records: MutationRecord[]) => passRecords(records));
@@ -381,7 +426,10 @@ export async function renderMarkdownGuarded(
 ): Promise<void> {
   const guard = attachDomGuard(el, opts);
   try {
-    await settleWithin(MarkdownRenderer.render(app, markdown, el, sourcePath, component), opts.deadlineMs ?? DOM_GUARD_DEADLINE_MS, opts.clock);
+    const rendered = settleWithin(MarkdownRenderer.render(app, markdown, el, sourcePath, component), opts.deadlineMs ?? DOM_GUARD_DEADLINE_MS, opts.clock);
+    // Jetzt, in derselben Aufgabe: Obsidian hat das HTML schon synchron eingehängt, und der Abruf von `svg image`, `feImage`, `video poster` und `input type=image` ist eine Mikroaufgabe, die VOR dem
+    // Observer läuft (Kopf, „Derselbe Zug“). Vor jedem `await`.
+    try { guard.flush(); } finally { await rendered; }
   } finally {
     // Auch wenn der Renderer wirft: was er bis dahin eingefügt hat, bekommt seinen Durchgang.
     try { guard.run(); } finally { guard.disconnect(); }

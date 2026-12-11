@@ -1,9 +1,10 @@
-// vendored from obsidian-kit@0.143.0, src/obsidian/capability-apis.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/capability-apis.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { IMAGE_GEN_PLUGIN_ID, isImageGenProviderApi, type ImageGenProviderApi } from "../kit/image-gen-provider";
 import { OCR_PLUGIN_ID, isOcrProviderApi, type OcrProviderApi } from "../kit/ocr-provider";
 import { DESCRIBE_PLUGIN_ID, isDescribeProviderApi, type DescribeProviderApi } from "../kit/describe-provider";
 import { PSEUDONYMIZER_PLUGIN_ID, isPseudonymizerApi, type PseudonymizerApi } from "../kit/pseudonymizer-source";
 import { VAULT_CREWS_PLUGIN_ID, isVaultCrewsApi, type VaultCrewsApi } from "../kit/vault-crews-source";
+import { DRAWPAD_PLUGIN_ID, isDrawPadApi, type DrawPadApi } from "../kit/drawpad-provider";
 import { readPluginApi } from "./plugin-api";
 
 /** Die Bildgenerierungs-API von `local-image-generator` oder `null` (Plugin fehlt, abgeschaltet, falsche Form oder Version). Frisch je Aufruf. */
@@ -31,4 +32,10 @@ export function readPseudonymizerApi(app: unknown): PseudonymizerApi | null {
  *  Wer eine Notiz übergeben will, liest sie nicht selbst, sondern ruft `handOverToCrew` (`crew-handover`). */
 export function readCrewsApi(app: unknown): VaultCrewsApi | null {
   return readPluginApi(app, VAULT_CREWS_PLUGIN_ID, isVaultCrewsApi);
+}
+
+/** Die Skizzen-API von `drawpad` (Vertrag v1, `pure/drawpad-provider`) oder `null` (Plugin fehlt, abgeschaltet, falsche Form oder Version). Frisch je Aufruf.
+ *  Wer eine Skizze anfordert, liest sie nicht selbst, sondern ruft `requestSketch` (`obsidian/sketch-request`): dort steht, dass bei `null` das Kit dieselbe Fläche öffnet. */
+export function readDrawPadApi(app: unknown): DrawPadApi | null {
+  return readPluginApi(app, DRAWPAD_PLUGIN_ID, isDrawPadApi);
 }

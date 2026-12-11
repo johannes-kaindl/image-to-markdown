@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/obsidian/insert-at-cursor.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/insert-at-cursor.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Einfügen am Cursor, ohne Nutzerinhalt zu zerstören. Aus `panel-accept` herausgezogen (kuro-gamification „Statusblock einfügen“): wer nur einfügt, vendort dieses Modul und nicht das Übernehmen
 // samt Schnappschüssen, Prüfdialog und Notiz-Anlegen. `panel-accept` exportiert alles weiter; die Texte stehen hier und `ACCEPT_STRINGS_*` übernimmt sie.
 

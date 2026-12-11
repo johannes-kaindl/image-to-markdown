@@ -1,8 +1,10 @@
-// vendored from obsidian-kit@0.143.0, src/obsidian/create-note.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { normalizePath, type App, type TFile } from "obsidian";
+// vendored from obsidian-kit@0.149.0, src/obsidian/create-note.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { normalizePath, TFile, type App } from "obsidian";
 import { ensureDir } from "../kit/ensure-dir";
 import { errorMessage } from "../kit/error-message";
-import { firstFreeNameAsync } from "../kit/filename-policy";
+import { applyPolicy, DEFAULT_FILENAME_POLICY, firstFreeNameAsync } from "../kit/filename-policy";
+import { FILENAME_SANITIZER_PLUGIN_ID, isFilenameSanitizerApi } from "../kit/filename-sanitizer-source";
+import { readPluginApi } from "./plugin-api";
 import { pathReserved, reservePath } from "./path-reservation";
 import { safeFileName } from "./safe-file-name";
 
@@ -46,6 +48,56 @@ export interface CreateNoteOptions {
   ifExists?: "number" | "reject";
 }
 
+export type PreviewNotePathResult =
+  | { ok: true; path: string; /** `filename-sanitizer` würde den Namen noch ändern (oder antwortet nicht brauchbar); `path` folgt dann den Kit-Regeln. */ nameMayDiffer: boolean }
+  | { ok: false; code: CreateNoteErrorCode; path: string; message: string };
+
+/** Wohin {@link createNote} die Notiz jetzt legte, ohne etwas zu schreiben: kein Ordner, keine Datei und kein Eintrag im Protokoll von `filename-sanitizer`.
+ *  Für den Probelauf (`dry-run`) und für Vorschauen. Dieselben Regeln für Ordner, Kollision und `ifExists`; der Unterschied ist der Name: das Plugin wird nur befragt (`checkName`),
+ *  denn sein `sanitizeName` protokolliert eine Änderung. Hält es den Namen für ungültig, kennt nur es den Ersatz, den es wählte: `nameMayDiffer`. Eine Datei, wo ein Ordner
+ *  stehen müsste, meldet `code: "error"`. Wirft nie. Herkunft: settings-assistant `cli.ts` (Export-Probelauf) und yijing-oracle `peekReadingPath`, zwei Kopien (Welle 45). */
+export async function previewNotePath(app: App, o: Pick<CreateNoteOptions, "folder" | "name" | "ifExists">): Promise<PreviewNotePathResult> {
+  let path = "";
+  try {
+    if (hasDotSegment(o.folder)) return { ok: false, code: "invalid-folder", path: o.folder, message: `invalid folder: ${o.folder}` };
+    const folder = normalizePath(o.folder.trim());
+    const atRoot = folder === "" || folder === "/";
+    const parts = atRoot ? [] : folder.split("/");
+    for (let i = 1; i <= parts.length; i++) {
+      const prefix = parts.slice(0, i).join("/");
+      if (app.vault.getAbstractFileByPath(prefix) instanceof TFile) return { ok: false, code: "error", path: prefix, message: `"${prefix}" is a file` };
+    }
+    const wanted = `${o.name}.md`;
+    const sanitizer = readPluginApi(app, FILENAME_SANITIZER_PLUGIN_ID, isFilenameSanitizerApi);
+    let name = wanted;
+    let nameMayDiffer = false;
+    let accepted = false;
+    if (sanitizer !== null) {
+      try {
+        const check = sanitizer.checkName(wanted);
+        accepted = "valid" in check && check.valid;
+      } catch { /* ein Fremdplugin darf die Vorschau nicht stören */ }
+      nameMayDiffer = !accepted;
+    }
+    if (!accepted) name = applyPolicy(wanted, DEFAULT_FILENAME_POLICY, "file").name;
+    path = atRoot ? name : `${folder}/${name}`;
+    const taken = async (p: string): Promise<boolean> => pathReserved(app, p) !== null || app.vault.getAbstractFileByPath(p) !== null || (await app.vault.adapter.exists(p));
+    if (o.ifExists === "reject") {
+      if (await taken(path)) return { ok: false, code: "exists", path, message: `${path} already exists` };
+    } else {
+      path = await firstFreeNameAsync(path, "file", taken);
+    }
+    return { ok: true, path, nameMayDiffer };
+  } catch (error) {
+    return { ok: false, code: "error", path, message: errorMessage(error) };
+  }
+}
+
+/** `.` oder `..` als Abschnitt, am Rohwert geprüft (auch `\\` als Trenner): `normalizePath` löst sie nicht auf. */
+function hasDotSegment(folder: string): boolean {
+  return folder.trim().split(/[\\/]/).some((part) => part === "." || part === "..");
+}
+
 /** Wie oft `"number"` einen neuen freien Namen sucht, wenn der gefundene inzwischen reserviert ist. */
 const RESERVE_TRIES = 8;
 
@@ -59,7 +111,7 @@ export async function createNote(app: App, o: CreateNoteOptions): Promise<Create
     const atRoot = folder === "" || folder === "/";
     // `normalizePath` löst `.` und `..` nicht auf, `ensureDir` nimmt sie als gewöhnlichen Abschnitt: ein Ordner aus einer Einstellung darf nicht aus dem Vault zeigen (Gegenlesung B2, Befund 6).
     // Geprüft am Rohwert (auch `\\` als Trenner): ob `normalizePath` ein `./` verschluckt, soll hier nichts entscheiden.
-    if (o.folder.trim().split(/[\\/]/).some((part) => part === "." || part === "..")) return { ok: false, code: "invalid-folder", path: o.folder, message: `invalid folder: ${o.folder}` };
+    if (hasDotSegment(o.folder)) return { ok: false, code: "invalid-folder", path: o.folder, message: `invalid folder: ${o.folder}` };
     const name = safeFileName(app, `${o.name}.md`, { caller: o.caller }).name;
     const want = atRoot ? name : `${folder}/${name}`;
     path = want;

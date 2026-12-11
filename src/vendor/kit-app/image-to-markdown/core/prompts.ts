@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/apps/image-to-markdown/core/prompts.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/image-to-markdown/core/prompts.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { t } from "../../../kit/i18n";
 import { IMAGE_TO_MARKDOWN_STRINGS_DE, IMAGE_TO_MARKDOWN_STRINGS_EN } from "../strings";
 

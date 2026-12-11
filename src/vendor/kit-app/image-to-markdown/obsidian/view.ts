@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/apps/image-to-markdown/obsidian/view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/image-to-markdown/obsidian/view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Die Seitenleiste im Auftrags-Fenster des Kits (`buildPromptPanel`). Der Rahmen trägt Ziel, Modellzeile, Auftragsfeld, „Abbrechen“ und „Alle abbrechen“, Gedankenblock, Kopieren, Runden, Übernehmen,
 // Verwerfen, „Stände“ und Schließen; hier steht nur das Eigene: Verbindungsstatus, Preset, Modus, Bild-Auswahl, gescheiterte Karten, Vorschau je Karte und Kategorie/Tags. Ablauf und Sitzung: `./desk`.
 import { Component, ItemView, setIcon, type WorkspaceLeaf } from "obsidian";

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/obsidian/chat-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/chat-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Ein Chat-Aufruf gegen `/v1/chat/completions` (OpenAI-kompatibel) — Streaming, Tool-Calls,
  *  Abbruch, Idle-Timeout, Fehlerbody, Fallback ohne Stream. Kein `obsidian`-Import: der Transport
  *  wird injiziert (`chat-transport.ts` liefert XHR und `requestUrl`), die Uhr ebenso. Damit ist
@@ -78,6 +78,7 @@ import { createRedactionSession, DEFAULT_REDACT_RULES, type RedactionSession, ty
 import { realClock, type ClockPort } from "./clock";
 import { isRecord } from "../kit/is-record";
 import { capText } from "../kit/text-clip";
+import { normalizeModelChars } from "../kit/llm-answer";
 
 /** Der Transport-Vertrag der Koda-Linie (koda-agent, kuro-gamification, neurovim-obsidian):
  *  schickt `body` als JSON, reicht jeden neuen Rohtext-Abschnitt an `onChunk` und löst mit dem
@@ -472,7 +473,8 @@ export function createChatClient(opts: ChatClientOptions): ChatClient {
     // `content`/`reasoning` bleiben der Rohstrom und werden erst am Ende restauriert.
     let contentBack = session?.restorer();
     const reasoningBack = session?.restorer();
-    const emitContent = (c: string): void => { if (c !== "") { content += c; const o = contentBack ? contentBack.push(c) : c; if (o !== "") req.onToken?.(o); } };
+    // gpt-oss streut geschützte Bindestriche und schmale Leerzeichen ein; ersetzt wird je Chunk, vor der Rückwandlung der Platzhalter (der eigene Text bleibt unberührt).
+    const emitContent = (fromModel: string): void => { const c = normalizeModelChars(fromModel); if (c !== "") { content += c; const o = contentBack ? contentBack.push(c) : c; if (o !== "") req.onToken?.(o); } };
     const emitReasoning = (r: string): void => { if (r !== "") { reasoning += r; const o = reasoningBack ? reasoningBack.push(r) : r; if (o !== "") req.onReasoning?.(o); } };
     const emit = (s: ThinkSplitResult): void => {
       if (s.resetContent) {

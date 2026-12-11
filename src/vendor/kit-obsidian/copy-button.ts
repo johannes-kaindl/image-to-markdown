@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/obsidian/copy-button.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/copy-button.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Kopier-Knopf mit Quittung: ein Symbolknopf, der einen Text in die Zwischenablage legt und dann kurz einen Haken zeigt.
 //
 // Warum es ihn gibt (Welle 33, Auftrag F, Paket 7): dieselbe Logik (`setIcon` copy/check, 1500 ms, `is-copied`, Tippfläche am Handy) stand dreimal im Bestand,
@@ -85,6 +85,25 @@ export function createCopyButton(parent: HTMLElement, o: CopyButtonOptions): Cop
     void copyToClipboard(value, { ...(o.copiedMessage !== undefined && o.copiedMessage !== "" ? { copiedMessage: o.copiedMessage } : {}), onCopied: flash });
   });
   return { el, dispose: () => { disposed = true; clearTimer(); } };
+}
+
+/** Laufender Rückstell-Zeitgeber je Textknopf. WeakMap, damit ein entsorgter Knopf nichts festhält. */
+const flashTimers = new WeakMap<HTMLElement, number>();
+
+/** Quittung an einem Knopf mit Beschriftung (der Symbolknopf oben quittiert selbst): für `COPY_BUTTON_FLASH_MS` steht `doneLabel` mit der Klasse `is-copied` da, danach wieder `idleLabel`.
+ *  Die Frist läuft je Knopf neu an, sonst stellte der Zeitgeber eines ersten Klicks den Knopf zurück, während die Quittung des zweiten noch stehen soll. Die Farbe zur Klasse bringt der Aufrufer mit.
+ *  Herkunft: `flashCopied` aus der App health-vitals (dort 800 ms; hier die Frist des Kopier-Knopfs).
+ *  @example void copyToClipboard(text, { onCopied: () => flashCopied(btn, t("copied"), t("copy")) }); */
+export function flashCopied(button: HTMLElement, doneLabel: string, idleLabel: string, clock: ClockPort = realClock): void {
+  const pending = flashTimers.get(button);
+  if (pending !== undefined) clock.clearTimeout(pending);
+  button.addClass("is-copied");
+  button.setText(doneLabel);
+  flashTimers.set(button, clock.setTimeout(() => {
+    flashTimers.delete(button);
+    button.removeClass("is-copied");
+    button.setText(idleLabel);
+  }, COPY_BUTTON_FLASH_MS));
 }
 
 /** Regeln des Kopier-Knopfs. Seit 0.89.0 setzen `CHAT_WINDOW_CSS` und `STREAM_AREA_CSS` sie nicht mehr ein (eine Einsetzung landete als Rohtext in der `styles.css` der Konsumenten): wer das Chat-Fenster, den Stream-Bereich oder den Knopf allein nutzt, kopiert diese Konstante einmal in seine `styles.css`, zusätzlich zu den anderen.

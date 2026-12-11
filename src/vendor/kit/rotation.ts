@@ -1,4 +1,4 @@
-// vendored from code-kit@0.119.0, src/ts/pure/rotation.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.123.0, src/ts/pure/rotation.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Which of a set of timestamp-named directories have to go, so that the newest `keep`
  *  survive. Used for rotating backups, snapshots and any other write-once, keep-N store.
  *

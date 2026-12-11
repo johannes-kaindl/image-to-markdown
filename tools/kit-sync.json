@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.143.0"
+      "ref": "0.149.0"
     },
     "code-kit": {
-      "ref": "0.119.0"
+      "ref": "0.123.0"
     }
   },
   "targets": [
@@ -29,7 +29,9 @@
         "link-retarget",
         "image-gen-provider",
         "pseudonymizer-source",
-        "vault-crews-source"
+        "vault-crews-source",
+        "drawpad-provider",
+        "unknown-overrides"
       ],
       "rewrite": [
         [
@@ -109,7 +111,8 @@
         "css-rules",
         "svg-size",
         "prompt-override",
-        "embed-prefix"
+        "embed-prefix",
+        "llm-answer"
       ]
     },
     {

@@ -1,4 +1,4 @@
-// vendored from code-kit@0.119.0, src/ts/pure/critic-compare.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.123.0, src/ts/pure/critic-compare.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Compare a text against its base and write the differences into the base as CriticMarkup — `markChanges(base, current)`.
  *
  *  Origin: born here for Diachronic (a Markdown review plugin), no ancestor in any repo (measured 2026-10-18 and again 2026-10-21).
@@ -25,6 +25,9 @@
  *     first added mark that did not survive (0 if there is none). The probe is exported as {@link verifyMarked}.
  *
  *  {@link markSpan} writes the same marks for a replacement of one span (a selection) into the whole note.
+ *
+ *  Long texts: above the cell cap of `diffTokens` the comparison runs line by line first and then word by word inside each changed block (`diffByLines`), so `exact` is false
+ *  only when one block of changed lines is itself above the cap.
  *
  *  `base` and `current` are note bodies — no frontmatter, no plugin zone; both may hold CriticMarkup. A change is read in the order of
  *  the rules above, each rule over all changes before the next one. Pure: no I/O, no clock. */
@@ -179,10 +182,64 @@ function writeMarks(base: string, current: string, p: Prepared, q: Prepared, cha
   return { ok: true, text, added, exact };
 }
 
+/** The tokens of one line: a run up to and including the next token that holds a line break, as one token of its own. */
+interface LineGroup extends WordToken { tokens: WordToken[] }
+
+function lineGroups(tokens: readonly WordToken[]): LineGroup[] {
+  const out: LineGroup[] = [];
+  let run: WordToken[] = [];
+  const close = (): void => {
+    const first = run[0];
+    const last = run[run.length - 1];
+    if (first && last) out.push({ text: run.map((t) => t.text).join(""), start: first.start, end: last.end, kind: "word", tokens: run });
+    run = [];
+  };
+  for (const t of tokens) {
+    run.push(t);
+    if (t.text.includes("\n")) close();
+  }
+  close();
+  return out;
+}
+
+/** `diffTokens`, and when the two texts are above its cell cap, a second try in two steps: lines against lines first (far fewer cells), then the tokens inside each changed
+ *  block of lines. So two changes far apart in a long note stay word exact. The coarse result of the first try stays when the lines are above the cap themselves, or one
+ *  block is (a rewritten passage, or one very long line). */
+function diffByLines(a: readonly WordToken[], b: readonly WordToken[], opts: MarkChangesOptions): { changes: WordChange[]; exact: boolean } {
+  const whole = diffTokens(a, b, opts);
+  if (whole.exact) return whole;
+  const la = lineGroups(a);
+  const lb = lineGroups(b);
+  const lines = diffTokens(la, lb, { ...opts, mergeGapTokens: 0 });
+  if (!lines.exact) return whole;
+  /** The tokens of the lines inside `[from, to)`; the blocks come in order, so each side is walked once. */
+  const walker = (groups: readonly LineGroup[]): ((from: number, to: number) => WordToken[]) => {
+    let i = 0;
+    return (from, to) => {
+      const out: WordToken[] = [];
+      for (let g = groups[i]; g && g.start < to; g = groups[++i]) if (g.start >= from) for (const t of g.tokens) out.push(t);
+      return out;
+    };
+  };
+  const oldIn = walker(la);
+  const newIn = walker(lb);
+  const changes: WordChange[] = [];
+  for (const block of lines.changes) {
+    const x = oldIn(block.oldStart, block.oldEnd);
+    const y = newIn(block.newStart, block.newEnd);
+    // Whole lines added or dropped: nothing to compare, the block is the change.
+    if (x.length === 0 || y.length === 0) { changes.push(block); continue; }
+    const inner = diffTokens(x, y, opts);
+    if (!inner.exact) return whole;
+    for (const c of inner.changes) changes.push(c);
+  }
+  return { changes, exact: true };
+}
+
 export function markChanges(base: string, current: string, opts: MarkChangesOptions = {}): MarkChangesResult {
   const p = prepare(base);
   const q = prepare(current);
-  const { changes, exact } = diffTokens(p.tokens, q.tokens, opts);
+  const { changes, exact } = diffByLines(p.tokens, q.tokens, opts);
   return writeMarks(base, current, p, q, changes, exact);
 }
 
@@ -205,7 +262,7 @@ export function markSpan(base: string, from: number, to: number, replacement: st
   if (p.units.some(cuts)) return { ok: false, reason: "cuts-unit", at: from };
   const current = base.slice(0, from) + replacement + base.slice(to);
   const q = prepare(current);
-  const { changes, exact } = diffTokens(prepare(base.slice(from, to)).tokens, prepare(replacement).tokens, opts);
+  const { changes, exact } = diffByLines(prepare(base.slice(from, to)).tokens, prepare(replacement).tokens, opts);
   const shifted = changes.map((c): WordChange => ({ oldStart: c.oldStart + from, oldEnd: c.oldEnd + from, newStart: c.newStart + from, newEnd: c.newEnd + from }));
   return writeMarks(base, current, p, q, shifted, exact);
 }

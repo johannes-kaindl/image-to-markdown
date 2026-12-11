@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/apps/image-to-markdown/core/img-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/image-to-markdown/core/img-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { locateFrontmatter, quoteScalar, serializeFrontmatter, splitFrontmatter } from "../../../kit/frontmatter";
 import { baseName, splitFileName } from "../../../kit/rel-path";
 import { vaultDirname } from "../../../kit/vault-path";

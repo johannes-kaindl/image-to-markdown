@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/apps/image-to-markdown/core/img-to-md-state.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/image-to-markdown/core/img-to-md-state.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Eine Quelle der aktiven Notiz (Bild oder PDF). */
 export interface ImgItem {
   raw: string;

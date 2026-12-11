@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/obsidian/endpoint-plumbing.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/endpoint-plumbing.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die Verdrahtung der lokalen Endpunkt-Liste, die `createLlmConnection` (Chat) und `createLlmConnection` mit
  *  `capability: "embedding"` gemeinsam brauchen: der synchrone `persist`-Wächter, Erreichbarkeit und Modellliste einer Zeile
  *  (`GET /v1/models`, 5 s), die hydrierte Kopie mit Schlüssel und die Modellwahl eines Panels. Eigenes Modul statt zwei
@@ -14,10 +14,16 @@ import type { ModelContext } from "../kit/model-context";
 import type { EndpointChoice, EndpointSourceResult, LlmEndpointManagerApi } from "../kit/endpoint-source";
 import type { ClockPort } from "./clock";
 import { fetchEndpointContext } from "./backend-probe";
-import { hydrateLocalEndpoints } from "./endpoint-secrets";
+import { hydrateLocalEndpoints, migrateStoredEndpoints } from "./endpoint-secrets";
 import { findEndpointManager } from "./endpoint-source";
 
 const PROBE_TIMEOUT_MS = 5_000;
+
+/** Abstand zwischen Layout-Ready und der Migration beim Laden. Die Verbindung entsteht mitten im `onload` des Plugins; `persist`
+ *  darf erst laufen, wenn das Plugin fertig geladen hat (neurovim speichert Spielstand und Einstellungen in EINEM Objekt und
+ *  liest den Spielstand erst nach den Einstellungen — ein Speichern dazwischen schriebe ihn leer). Wird das Plugin bei schon
+ *  bereitem Layout eingeschaltet, kommt `onLayoutReady` sofort; die Frist deckt das restliche Laden. */
+export const LOAD_MIGRATION_DELAY_MS = 2_000;
 
 /** Die Modelle eines Manager-Endpunkts mit Erreichbarkeit, wirft nie. Mit `api.modelList` (additiv in API v1, optional) kommt `reachable` vom Manager: ein gestoppter Server ist `{ models: [], reachable: false }`, ein Server
  *  ohne Liste `{ models: [], reachable: true }`. Die Antwort wird der Form nach geprüft (`models` ein Array aus Strings, `reachable` ein Boolean); alles andere, ein `ApiError` und ein Wurf sind `{ models: [], reachable: false }`.
@@ -74,6 +80,10 @@ export interface EndpointPlumbing<S extends PlumbingSettings> {
   applyModel: (m: string, resolve: (opts?: { force?: boolean }) => Promise<EndpointSourceResult>, activeId?: string, orphaned?: boolean) => Promise<void>;
   /** Kontextlänge des Zeilen-Modells (`model-context`): mit dem Schlüssel der Zeile, 5 s je Versuch, nie ein Fehler. */
   modelContext: EndpointContextSource;
+  /** Zieht Klartext-Schlüssel der gespeicherten Liste in den Schlüsselbund und speichert (`migrateStoredEndpoints`). Wirft nie. */
+  migrateStored: () => void;
+  /** Plant `migrateStored` für nach dem Laden ein (`onLayoutReady` plus `LOAD_MIGRATION_DELAY_MS`). */
+  migrateOnLoad: () => void;
 }
 
 export function createEndpointPlumbing<S extends PlumbingSettings>(o: EndpointPlumbingOptions<S>): EndpointPlumbing<S> {
@@ -172,5 +182,17 @@ export function createEndpointPlumbing<S extends PlumbingSettings>(o: EndpointPl
     clear: () => { contextCache.clear(); },
   };
 
-  return { persist, probeOf, listOf, clientFor, applyModel, modelContext };
+  const migrateStored = (): void => {
+    migrateStoredEndpoints({
+      app: o.app, pluginId: o.pluginId,
+      list: () => o.getSettings().endpoints,
+      persist: (endpoints) => persist({ endpoints } as Partial<S>),
+    });
+  };
+  function migrateOnLoad(): void {
+    try { o.app.workspace.onLayoutReady(() => { o.clock.setTimeout(migrateStored, LOAD_MIGRATION_DELAY_MS); }); }
+    catch { /* ohne Workspace (Test, fremder Host): die erste Auflösung migriert */ }
+  }
+
+  return { persist, probeOf, listOf, clientFor, applyModel, modelContext, migrateStored, migrateOnLoad };
 }

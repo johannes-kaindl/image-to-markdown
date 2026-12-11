@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/obsidian/request-session.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/request-session.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice } from "obsidian";
 import type { Deviation, DeviationKind } from "../kit/sampling-profiles";
 
@@ -14,7 +14,8 @@ export interface RequestSessionOptions {
 export interface RequestSession {
   recordRequest(params: Record<string, unknown>, extra?: { systemPrompt?: string }): void;
   lastRequest(): { params: Record<string, unknown>; systemPrompt?: string } | null;
-  report(ds: Deviation[]): void;
+  /** `notice: false` (stiller Lauf): gezählt wird wie sonst, gemeldet nichts; die Art gilt weiter als noch nicht gemeldet. */
+  report(ds: Deviation[], how?: { notice?: boolean }): void;
   deviations(): readonly { kind: DeviationKind; count: number; detail?: string }[];
   clear(): void;
 }
@@ -30,7 +31,7 @@ export function createRequestSession(opts: RequestSessionOptions): RequestSessio
       opts.onChange?.();
     },
     lastRequest: () => last,
-    report(ds) {
+    report(ds, how) {
       if (ds.length === 0) return;
       for (const d of ds) {
         const prev = seen.get(d.kind);
@@ -38,7 +39,7 @@ export function createRequestSession(opts: RequestSessionOptions): RequestSessio
         const detail = d.detail ?? prev?.detail;
         if (detail !== undefined) entry.detail = detail;
         seen.set(d.kind, entry);
-        if (d.affectsResult && !noticed.has(d.kind)) { noticed.add(d.kind); notice(opts.message(d)); }
+        if (how?.notice !== false && d.affectsResult && !noticed.has(d.kind)) { noticed.add(d.kind); notice(opts.message(d)); }
       }
       opts.onChange?.();
     },

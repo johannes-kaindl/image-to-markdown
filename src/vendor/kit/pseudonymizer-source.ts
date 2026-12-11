@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/pure/pseudonymizer-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/pure/pseudonymizer-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /* VERTRAG v1, EINGEFROREN von Anfang an (Spec pseudonymizer 2026-11-18, Abschnitt 8.7, von Johannes um 22:44 freigegeben; mit mailstone abgestimmt): `ApiError` (im Index
  * `PseudonymizerApiError`), `TransformPart`, `TransformEntity`, `TransformRequest`, `TransformResult`, `RestoreResult` und `PseudonymizerApi` gelten wie gebaut als Vertrag der Plugin-API v1; geändert
  * werden sie nur ADDITIV oder als v2 mit Übergang (`version: 2`, `isPseudonymizerApi` nimmt beide, das Kit bedient beide, bis das Plugin v1 abkündigt). Additiv heißt je Typ (dieselbe Tabelle
@@ -56,7 +56,8 @@ export interface RestoreOptions { caller: string; skipAddressesAndCode?: boolean
 
 export interface PseudonymizerApi {
   version: 1;
-  status(): { state: "ready" | "locked" | "not-set-up" };
+  /** `showPlaintext`: der Schalter „Klartext zeigen“ dieses Geräts (additiv zu v1). Wer selbst rendert, setzt nur bei `true` zurück; fehlt das Feld (ältere Plugin-Version), bleiben die Platzhalter stehen. */
+  status(): { state: "ready" | "locked" | "not-set-up"; showPlaintext?: boolean };
   transform(req: TransformRequest): Promise<TransformResult | ApiError>;
   restore(text: string, opts: RestoreOptions): RestoreResult | ApiError;
   containsPlaceholder(text: string): boolean;

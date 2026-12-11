@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/apps/image-to-markdown/core/describe.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/image-to-markdown/core/describe.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { Lang } from "../../../kit/i18n";
 import { splitList } from "../../../kit/split-list";
 
@@ -34,11 +34,14 @@ function splitHead(raw: string): { head: string[]; prose: string } {
 }
 
 /** Entfernt EIN Klammerpaar um die ganze Antwort (`<Ein Hund.>`): kleine Modelle übernehmen Vorlagen-Klammern, und
- *  Obsidian liest `<…>` in der Leseansicht als HTML. Beginnt der Inhalt wie ein HTML-Tag mit Gegenstück, bleibt er. */
-function unwrapAngles(value: string): string {
+ *  Obsidian liest `<…>` in der Leseansicht als HTML. Beginnt der Inhalt wie ein HTML-Tag mit Gegenstück, bleibt er,
+ *  Mit `keepAutolink` (nur im Fließtext) bleibt auch ein harmloser Autolink: http, https, mailto oder eine Mailadresse
+ *  nach CommonMark. Andere Schemata (`javascript:` …) werden Text: der Bildinhalt kann das Modell lenken. */
+function unwrapAngles(value: string, keepAutolink = false): string {
   const s = value.trim();
   if (!s.startsWith("<") || !s.endsWith(">")) return s;
   const inner = s.slice(1, -1);
+  if (keepAutolink && (/^(?:https?|mailto):[^\s<>]+$/i.test(inner) || /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*$/i.test(inner))) return s;
   return /<\/?[a-z!]/i.test(inner) || /^\/?[a-z][a-z0-9]*>/i.test(inner) ? s : inner.trim();
 }
 
@@ -50,7 +53,7 @@ export function parseDescription(raw: string, taxonomy: string[]): ParsedDescrip
     const cat = /^\s*CATEGORY\s*:(.*)$/i.exec(line);
     if (cat) { candidate = unwrapAngles(cat[1] ?? "") || null; continue; }
     const tg = /^\s*TAGS\s*:(.*)$/i.exec(line);
-    if (tg) tags = splitList(unwrapAngles(tg[1] ?? "")).map(unwrapAngles);
+    if (tg) tags = splitList(unwrapAngles(tg[1] ?? "")).map((x) => unwrapAngles(x));
   }
   let category: string | null = null;
   if (candidate) {
@@ -58,5 +61,5 @@ export function parseDescription(raw: string, taxonomy: string[]): ParsedDescrip
     if (hit) category = hit;
     else tags = [candidate, ...tags];
   }
-  return { category, tags, prose: unwrapAngles(prose) };
+  return { category, tags, prose: unwrapAngles(prose, true) };
 }

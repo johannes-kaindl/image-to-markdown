@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/obsidian/clipboard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/clipboard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Zwischenablage **mit Quittung**: bindet `writeClipboard` aus `pure/clipboard` an Obsidians
  *  `Notice`. Der Kopiervorgang selbst steht vollständig dort — hier liegt nur die Entscheidung,
  *  wann welche Meldung erscheint. Wer gar keine Notice will (Quittung am Knopf, stiller
@@ -92,7 +92,7 @@ function failureText(
  *  synchronen Klick-Handlern, `await` nur dort, wo das Ergebnis den weiteren Ablauf steuert.
  *
  *  @example void copyToClipboard(text, { copiedMessage: t("main.copied") });
- *  @example void copyToClipboard(text, { onCopied: () => flashCopied(btn) }); // Quittung am Knopf
+ *  @example void copyToClipboard(text, { onCopied: () => flashCopied(btn, "Kopiert", "Kopieren") }); // Quittung am Knopf (copy-button)
  *  @example void copyToClipboard(ta.value, { failedMessage: null, onFailed: () => ta.select() }); */
 export function copyToClipboard(text: string, opts: CopyToClipboardOptions = {}): Promise<boolean> {
   return writeClipboard(text, {

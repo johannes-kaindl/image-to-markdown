@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/obsidian/run-snapshot.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/run-snapshot.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: obsidian-transmute `src/obsidian/snapshot-io.ts:21` (`writeSnapshot`, `finalizeSnapshot`, `restoreSnapshot`, `rotateSnapshots`; bestes Exemplar), settings-assistant
 // `src/obsidian/snapshots.ts:34` (`beginSnapshot` mit `existed`, `pruneSnapshots` mit `protect`, `freeDirName`), vault-crews `src/obsidian/snapshot-store.ts:19` (`capture` je Schreibvorgang,
 // `captureMove`, `finalize`, GFS mit `keepNewest`). Divergenz-Lauf 2026-11-25, Task „Schnappschuss je Lauf mit Manifest und Rückholen“, gebaut Welle 39 (kw39c). Der reine Teil (Format,
@@ -65,6 +65,9 @@
 //    Manifest-Leser vendoren).
 // 3. `checked`: Ein Aufrufer, der den Lauf vorher gelesen, geprüft und gezeigt hat, reicht genau diesen Stand herein; Manifest und Vorabstände werden dann nicht neu gelesen.
 // Grenze: Für einen Lauf aus einer früheren Sitzung ohne `checked` bleibt nur die Pfadregel; eine getauschte Notiz im sichtbaren Vault ist dann nicht zu erkennen.
+// **Entschieden (Welle 46): Das gilt auch für Binärdateien, sie verlangen keinen eigenen oder geprüften Lauf.** Ein untergeschobenes Manifest kann eine fremde Binärdatei im sichtbaren Vault in den Papierkorb legen, wenn es
+// den SHA-256 ihrer Bytes nennt (gemessen an 1.15.1). Gründe: Parität mit Text (dort genügt der Text-Hash), nur Papierkorb statt endgültigem Löschen, `configDir` und `.git` sind gesperrt, und wer das Manifest schreiben kann,
+// muss die Bytes vorher kennen. Strenger nur mit eigenem Beleg; „nur eigene Läufe“ nähme das Zurückholen nach einem Neustart (mailstone: „Letzten Import zurücknehmen“). Test: `run-snapshot-binaer`, „Entscheid (Welle 46)“.
 //
 // ── Binärdateien ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // Ein Vorabstand ist Text: Eine Datei, deren Bytes kein UTF-8 sind, wird weder gesichert (`capture` wirft) noch überschrieben noch verschoben. Hinterlässt ein Lauf aber eine
@@ -78,7 +81,7 @@
 // Umbenennen gelesen und als Kopie in den Lauf-Ordner gelegt, danach verglichen und bei Abweichung zurückgeschrieben. Gelingt das nicht, steht der Eintrag in `failed` und nennt die Kopie.
 //
 // Auch das Zurückschieben zieht Verweise nach: `restoreRun` schiebt eine Datei nicht, wenn eine Notiz mit Verweis auf sie (`metadataCache.resolvedLinks`) kein gültiges UTF-8 ist (`non-utf8-linkers`);
-// der Eintrag steht in `failed` und nennt die Pfade, nichts ist verschoben. Der Plan (`dryRun`) zeigt das nicht an.
+// der Eintrag steht in `failed` und nennt die Pfade, nichts ist verschoben. Der Plan (`dryRun`) nennt es vorher: derselbe Eintrag in `failed` und in `linkerBlocked`, der Dialog zeigt ihn ohne Haken (`linked`).
 //
 // Grenzen: Gesichert und verglichen wird Text, Binärdateien nur als vom Lauf angelegte und rein verschobene (s. o.). Ein Rückholen ist selbst kein Lauf; wer es rückgängig machen will, startet davor einen eigenen Lauf über dieselben Pfade
 // (wie settings-assistant mit `origin: "restore:<id>"`).
@@ -171,6 +174,8 @@ export interface RestoreRunResult {
   failed: { path: string; message: string }[];
   /** Nur mit `stopOnError`: Pfade, die wegen eines früheren Fehlers nicht oder nur halb liefen. */
   skipped: string[];
+  /** Nur mit `dryRun`: Einträge, deren Zug das Zurückholen abweisen wird, weil eine verlinkende Notiz kein UTF-8 ist (`non-utf8-linkers`); jeder steht auch in `failed`. */
+  linkerBlocked?: { path: string; linkers: string[] }[];
 }
 
 /** Ein gelesener Lauf, wie ihn der Aufrufer geprüft und gezeigt hat: das Manifest (auch nur ein Teil der Einträge) und die Vorabstände, Schlüssel `entry.saved`. */
@@ -217,6 +222,9 @@ async function requireText(adapter: DataAdapter, path: string, name: string = pa
   if (strictText(data) === null) throw new Error(`${name} is not a text file; it cannot be saved or restored as text`);
   return data;
 }
+
+const linkerRefusal = (from: string, bad: readonly string[]): string =>
+  `${from} was not moved back: Obsidian would rewrite the notes that link to it as UTF-8, and their bytes are not valid UTF-8: ${bad.slice(0, 5).join(", ")}${bad.length > 5 ? ` and ${bad.length - 5} more` : ""}`;
 
 const BOM = "\uFEFF";
 /** `vault.read` zieht einen BOM ab (gemessen an 1.15.1); jeder Vergleich und jeder Hash über `io.read` gilt deshalb dem Text OHNE BOM. */
@@ -738,7 +746,20 @@ export async function restoreRun(
     if (s.decision !== "done") result.refused.push({ path: s.path, decision: s.decision });
     return false;
   });
-  if (o.dryRun === true) return result;
+  if (o.dryRun === true) {
+    // Dieselbe Vorprüfung wie vor dem Zug, damit der Plan die Ablehnung vorher nennt. Auch für Schritte, die erst `force` freigibt.
+    for (const step of steps) {
+      for (const a of step.actions) {
+        if (a.op !== "move") continue;
+        const bad = await nonUtf8Linkers(app, a.from);
+        if (bad.length === 0) continue;
+        result.failed.push({ path: step.path, message: linkerRefusal(a.from, bad) });
+        (result.linkerBlocked ??= []).push({ path: step.path, linkers: bad });
+        break;
+      }
+    }
+    return result;
+  }
   // Erst alle Züge, dann alle Schreibvorgänge, dann alle Löschungen (`restoreActions`); ein Fehler betrifft nur seinen Eintrag.
   // Der Plan ist eine Momentaufnahme: unmittelbar vor jeder Aktion wird der Stand neu gelesen und mit dem verglichen, was der Plan sah (oder was eine frühere Aktion
   // desselben Eintrags hinterließ). Weicht er ab, unterbleibt die Aktion und der Eintrag steht in `failed`.
@@ -793,7 +814,7 @@ export async function restoreRun(
             // `renameFile` liest jede Notiz mit Verweis auf die Datei als UTF-8 und schreibt sie beim Nachziehen neu; eine Nicht-UTF-8-Notiz verlöre dabei ihre Bytes (gemessen an 1.15.1).
             // Gesichert ist sie nicht (nur Text ist es), also wird gar nicht erst verschoben: der Eintrag steht in `failed`, mit den Pfaden.
             const bad = await nonUtf8Linkers(app, a.from);
-            if (bad.length > 0) throw new Error(`${a.from} was not moved back: Obsidian would rewrite the notes that link to it as UTF-8, and their bytes are not valid UTF-8: ${bad.slice(0, 5).join(", ")}${bad.length > 5 ? ` and ${bad.length - 5} more` : ""}`);
+            if (bad.length > 0) throw new Error(linkerRefusal(a.from, bad));
             await still(a.from);
             await still(a.to);
             const linking = await linkingAsExpected(a.from, a.to);

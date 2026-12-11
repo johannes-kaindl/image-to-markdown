@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/apps/image-to-markdown/core/refine.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/image-to-markdown/core/refine.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Reiner Kern: baut aus (Original + Feedback-Verlauf + neuem Feedback) ein Multi-Turn-Chat-
 // Messages-Array für die iterative Nachbesserung. Obsidian-/DOM-frei (PROF-OBS-03/04).
 // Der Basistext hängt bewusst nur an der ERSTEN User-Message; die Assistant-Turns sind die

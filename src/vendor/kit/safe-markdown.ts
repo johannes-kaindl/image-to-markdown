@@ -1,4 +1,4 @@
-// vendored from code-kit@0.119.0, src/ts/pure/safe-markdown.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.123.0, src/ts/pure/safe-markdown.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus settings-assistant/src/core/chat-markdown.ts, 2026-10-09
 /** Neutralises Markdown from an untrusted source (a model answer) BEFORE it is handed to a
  *  Markdown renderer. Pure, no dependencies.
@@ -32,23 +32,53 @@
  *  plugins) keep running; a second line after rendering stays necessary. (2) A plugin that runs
  *  code on plain-text patterns without any code element is not covered (none known). Templater
  *  syntax `<% … %>` is broken by the HTML escape; `{{ … }}` is run by no known processor while
- *  rendering. */
+ *  rendering. (3) **Math: MathJax loads on its own, so an answer that could make it do so loses all its formulas.** With the
+ *  MathJax bundle and options of Obsidian 1.15.1 (MathJax 4.1.3, `safe` extension active), `\mmlToken{mglyph}[src="…"]{}`
+ *  creates an `<img>` that is requested, and `\style{cursor:url(…),auto}{x}` and `\mmlToken{mi}[style=…]` request their URL
+ *  too. If a text holds one of the triggers ({@link MATH_RISKY}: those two names, `\require` and its aliases, `\csname`, and
+ *  every command that defines a command, because a defined one can assemble a name from pieces), EVERY `$` becomes U+FF04
+ *  "＄", so the whole text is shown as it was written; any other text keeps its math byte for byte. Not per formula on
+ *  purpose: that needs the formula boundaries exactly as Obsidian reads them, and a definition in one formula acts in
+ *  the next. The price: a harmless `\newcommand` costs the answer its formulas, and so does an answer that only talks
+ *  about `\def`. Measured 2026-12-11 in headless Chromium with that bundle, every command and environment it registers with
+ *  URL-carrying arguments: only `\mmlToken` and `\style` loaded. NOT measured: inside Obsidian, on hover or click
+ *  (`\toggle`, `\mathtip`, `\href`), and what `\class`, `\cssId` and `\data` set off in other plugins. Another MathJax version
+ *  may bring another loading command. */
 
 const BACKTICK = /`/g;
 const TILDE_RUN = /~{3,}/g;
+/** A whole run of `!` and the `[` behind it, if there is one. The `[` is optional so that a run without it is consumed
+ *  once: `!+\[` would retry it from every position (quadratic). */
+const BANG_RUN = /!+(\[?)/g;
+
+// ---- MathJax: formulas that load on their own ---------------------------------------------------------------------
+
+/** What lets a formula load, or build the name of a command that does (module header, residual risk 3). `mmlToken` counts
+ *  without its backslash. A closed list of COMMAND NAMES, not a reading of the URL: `u\72l(`, `image-set(` and entities are
+ *  all the same to it. Linear: every alternative is a literal behind one backslash. */
+const MATH_RISKY = /mmlToken|\\(?:style|require|RequirePackage|usepackage|csname|def|let|(?:re)?newcommand|(?:re)?newenvironment|newcolumntype|DeclareMathOperator|DeclarePairedDelimiters?(?:XPP|X)?|Newextarrow|MakeAboxedCommand|(?:re)?newtagform)(?![A-Za-z])/;
+
+/** All or nothing: with a trigger anywhere, no `$` stays, so there is no formula whose boundaries could be read wrongly.
+ *  U+0000 is dropped before the test because the HTML parser drops it too, and would join `\sty\0le` into the command. */
+function disarmMath(s: string): string {
+  return MATH_RISKY.test(s.split("\u0000").join("")) ? s.replace(/\$/g, "\uFF04") : s;
+}
 
 /** Macht Modell-Markdown unschädlich für Renderer und Prozessoren (s. Kopfkommentar). */
 export function neutralizeModelMarkdown(text: string): string {
   // The `{0,N}` bounds keep every rule linear (an unbounded `[^\]]*` rescans to the end from each `![`, quadratic
   // on `![![![…`); anything longer than the bound still loses its `!` in the last image rule below.
-  return text
+  // That last rule takes the WHOLE run of `!`: replacing `![` alone turned `!![` into a new `![`, and `!!![a [b] c](url)`
+  // came out as an image (until 0.121.0).
+  // Math last: it reads the RESULT, because removing an image can put a command name together (`\sty![le](u)`).
+  return disarmMath(text
     .replace(/!\[\[([^\]\n\r]{0,1000})\]\]/g, (_m, inner: string) => `\\[\\[${inner}\\]\\]`)
     .replace(/!\[([^\]]{0,1000})\]\(([^)\n\r]{0,2000})\)/g, (_m, alt: string, url: string) => `${alt} (${url})`)
     .replace(/!\[([^\]]{0,1000})\](?:\[[^\]]{0,1000}\])?/g, "[$1]")
-    .replace(/!\[/g, "[")
+    .replace(BANG_RUN, (run, bracket: string) => bracket || run)
     .replace(/</g, "&lt;")
     .replace(BACKTICK, "ˋ")
-    .replace(TILDE_RUN, (run) => "˜".repeat(run.length));
+    .replace(TILDE_RUN, (run) => "˜".repeat(run.length)));
 }
 
 // ---- gezielte Variante: nur Fernquellen und Prozessor-Fences ----------------------------------------------
@@ -121,7 +151,8 @@ function codePoint(n: number): string {
 
 /** HTML entities, decoded BEFORE any check (`&#104;ttps://` is `https://` to the renderer). */
 function decodeEntities(s: string): string {
-  return s.replace(/&(?:#(\d{1,8})|#x([0-9a-f]{1,6})|([a-z][a-z0-9]{1,10}));?/gi, (m, d: string | undefined, h: string | undefined, n: string | undefined) =>
+  // Any number of leading zeros, as the HTML parser reads them: `&#000000000104;` is `h` (until 0.121.0 only 8 digits).
+  return s.replace(/&(?:#0*(\d{1,8})|#x0*([0-9a-f]{1,6})|([a-z][a-z0-9]{1,10}));?/gi, (m, d: string | undefined, h: string | undefined, n: string | undefined) =>
     d !== undefined ? codePoint(Number(d)) : h !== undefined ? codePoint(parseInt(h, 16)) : (ENTITIES[(n ?? "").toLowerCase()] ?? m));
 }
 
@@ -354,9 +385,15 @@ function tagLoadsRemote(name: string, attrs: string): boolean {
     else if (SRCSET_ATTRS.has(attr) && value.split(",").some((part) => !isLocalRef(part.trim().split(/\s+/)[0] ?? "", false))) remote = true;
     else if ((attr === "href" || attr === "xlink:href") && !CLICK_HREF_TAGS.has(name) && !isLocalRef(value, false, strict)) remote = true;
     else if (attr === "http-equiv" && /refresh/i.test(value)) refresh = true;
+    // Obsidian typesets the content of EVERY element with the class `math` (post processor, 1.15.1), no `$` needed. The
+    // content is not judged: the HTML parser can join a command name that the source splits (`\sty</b>le`).
+    else if (attr === "class" && MATH_CLASS.test(value)) remote = true;
   }
   return remote || (name === "meta" && refresh);
 }
+
+/** `math` as one whole class name in a decoded `class` value. */
+const MATH_CLASS = /(?:^|[\t\n\f\r ])math(?![^\t\n\f\r ])/;
 
 /** End (exclusive) of the tag whose attributes start at `from`: after the next `>`, quote-aware or not; a quote-aware
  *  scan with an unclosed quote or no `>` runs to the end of the text (a browser would not render it, but the second,
@@ -534,6 +571,8 @@ function disarmMermaidFences(md: string): string {
  *    read twice, once quote-aware and once treating quotes as plain characters, because parsers differ on an
  *    unclosed quote. Reference definitions inside quotes and lists count (CommonMark allows them there).
  *  - Remote `url()`, `src()`, `image-set()` and `@import` in `style` attributes and `<style>` blocks are cut out.
+ *  - Math: with a MathJax trigger anywhere in the text, every `$` becomes "＄" (module header, residual risk 3). A tag with the
+ *    class `math` has its `<` escaped, whatever it holds: Obsidian typesets such an element without any `$`.
  *  - Fences with the language `dataview`, `dataviewjs` or `js-engine` (indented, quoted, in lists, backtick
  *    or tilde) get the language `text`.
  *  - Mermaid fences whose source may load something ({@link mermaidLoadsRemote}: an `img:` that is not local, CSS
@@ -541,7 +580,8 @@ function disarmMermaidFences(md: string): string {
  *    `text`: the source stays readable, the diagram is not drawn. Mermaid loads outside any tree (`new Image()` for
  *    `A@{ img: … }`), so no pass over the rendered DOM can catch it — this is the only layer that sees it.
  *  Left alone: every other fence, HTML comments and directives, `![[…]]` embeds, `data:`/`app:` and relative
- *  sources, links, plain `<…>` text — a deck stays byte-identical. Idempotent.
+ *  sources, links, plain `<…>` text, math without a trigger — a deck stays byte-identical. Idempotent: the rules run until a whole pass changes
+ *  nothing; a text that is still changing after {@link MAX_PASSES} passes goes through {@link neutralizeModelMarkdown}.
  *
  *  Limits: (1) **A clickable link stays** (`[x](https://…)`, `<a href>`); a restored secret in a link URL is
  *  a documented residual risk, not an automatic leak. (2) Fences are parsed only to find Mermaid diagrams, and strictly:
@@ -558,12 +598,23 @@ function disarmMermaidFences(md: string): string {
  *  them, it removes any CSS that names a resource (`cssLoadsRemote`); this regex pass does not. For anything that is
  *  rendered, use `neutralizeRemoteResourcesInTree` from `web/remote-resources` on a parsed, inert tree. */
 export function neutralizeRemoteResources(markdown: string): string {
-  let s = disarmMermaidFences(markdown).replace(PROCESSOR_FENCE, "$1text");
-  const refs = remoteReferenceLabels(s);
-  for (let pass = 0; pass < 8; pass++) {
-    const next = neutralizeImages(s, refs);
-    if (next === s) break;
+  let s = markdown;
+  for (let pass = 0; pass < MAX_PASSES; pass++) {
+    const next = remoteResourcesPass(s);
+    if (next === s) return s;
     s = next;
   }
-  return neutralizeStyleBlocks(neutralizeTags(s));
+  // Still changing: nested deeper than anything a person writes. Fail closed with the removal strategy.
+  return neutralizeModelMarkdown(s);
+}
+
+const MAX_PASSES = 8;
+
+/** Every rule once. **A rule can build what an earlier one removes**, so only a text that a whole pass leaves unchanged is
+ *  finished (until 0.121.0 only the image rule was repeated): `![dataviewjs](https://…)` after three backticks became a
+ *  `dataviewjs` fence, cutting an `@import` or resolving CSS escapes assembled `</style><img src=…>` or a Markdown image,
+ *  and nine layers of `![` outlasted the image loop. */
+function remoteResourcesPass(markdown: string): string {
+  const s = disarmMermaidFences(markdown).replace(PROCESSOR_FENCE, "$1text");
+  return disarmMath(neutralizeStyleBlocks(neutralizeTags(neutralizeImages(s, remoteReferenceLabels(s)))));
 }

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/obsidian/version-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/version-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Versionsliste (UI-STANDARD §8, Listen-Zeile): der Verlauf mehrerer Stände als klickbare,
  * nummerierte Liste — Rückwahl auf einen früheren Stand.
@@ -171,9 +171,10 @@ export const VERSION_LIST_CSS = `
 
 /* Schmale Seitenleiste (Befund Diachronic, 2026-10-22): die Meta-Spalte war starr und verdrängte das Label. Jetzt ist die Meta auf 45 %
    der Zeile gedeckelt und wird mit einer Ellipse gekürzt (der volle Text steht im title); das Label darf unter seinen Inhalt schrumpfen
-   (min-width: 0), sonst ließe die automatische Mindestgröße von Flex-Items die Zeile überlaufen. */
+   (min-width: 0), sonst ließe die automatische Mindestgröße von Flex-Items die Zeile überlaufen.
+   Farbe --text-muted: --text-faint war auf der grauen Hover-Zeile hell und dunkel kaum lesbar (vault-crews, Obsidian 1.15.1). */
 .okit-vlist-meta {
-  color: var(--text-faint);
+  color: var(--text-muted);
   flex: 0 1 auto;
   min-width: 0;
   max-width: 45%;

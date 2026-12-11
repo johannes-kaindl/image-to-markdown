@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/obsidian/review-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/review-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Prüfliste: Karten für Änderungen und Kommentare mit Annehmen, Ablehnen, Kommentar, Antworten und Erledigt — der Prüfen-Tab von
  * Diachronic, aber ohne Wissen über CriticMarkup, Notizen oder Editor. Der Baustein bekommt fertige Einträge und meldet Aktionen.
@@ -502,6 +502,17 @@ export const REVIEW_LIST_CSS = `
 .okit-review-card.is-rejected {
   color: var(--text-muted);
   border-style: dashed;
+}
+
+/* Entscheidung an den Knöpfen: die Hauptknopf-Farbe liegt auf dem gewählten Knopf (aria-pressed), nicht fest auf Annehmen. Ohne Entscheidung fehlt das Attribut, dann gilt mod-cta. */
+.okit-review-actions button.okit-review-accept[aria-pressed="false"] {
+  background-color: var(--interactive-normal);
+  color: var(--text-normal);
+}
+
+.okit-review-actions button.okit-review-reject[aria-pressed="true"] {
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
 }
 
 .okit-review-decided {

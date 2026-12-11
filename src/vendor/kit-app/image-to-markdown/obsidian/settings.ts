@@ -1,7 +1,8 @@
-// vendored from obsidian-kit@0.143.0, src/apps/image-to-markdown/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/image-to-markdown/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, PluginSettingTab, Setting, setIcon, Notice, type Plugin, type SettingDefinitionItem } from "obsidian";
 import type { LlmConnection } from "../../../kit-obsidian/llm-connection";
 import { VisionClient } from "../core/vision-client";
+import { modelVision } from "../../../kit/endpoint-source";
 import { visionDisplay, VISION_TEST_TOKEN, type VisionProbe } from "../core/capabilities";
 import { t, getLang } from "../../../kit/i18n";
 import { defaultVisionPrompt, SHIPPED_VISION_PROMPTS } from "../core/prompts";
@@ -176,9 +177,11 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
   /** Probe der Settings-UI (Fähigkeits-Anzeige): gegen den aufgelösten Endpunkt, GANZE Config, weil
    *  der Schlüssel nach dem Schlüsselbund-Umzug nicht mehr in den Settings steht, sondern nur in
    *  `(await llm.resolve()).config`. Ohne Endpunkt (z. B. Manager ohne Eintrag) bleibt die URL leer. */
-  private async probe(): Promise<VisionClient> {
-    const cfg = (await this.owner.llm.resolve()).config;
-    return new VisionClient(cfg?.url ?? "", cfg?.apiKey);
+  /** Sagt der Endpoint Manager „kein Vision“, gilt das; sonst („yes“, „unknown“, ohne Manager) prüft wie bisher der Server bzw. der Modellname. */
+  private async visionOf(model: string): Promise<VisionProbe> {
+    const r = await this.owner.llm.resolve();
+    if (modelVision(model, r.models) === "no") return "no";
+    return new VisionClient(r.config?.url ?? "", r.config?.apiKey).visionProbe(model);
   }
 
   // ── Die eine Wahrheit ──────────────────────────────────────────────────────
@@ -399,7 +402,7 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
     };
     this.showCaps = (model: string): void => {
       if (this.confirmedModels.has(model)) { renderCap("confirmed"); return; }
-      void this.probe().then((p) => p.visionProbe(model)).then(renderCap);
+      void this.visionOf(model).then(renderCap);
     };
     setting.addButton(b => b.setButtonText(t("settings.testVision")).onClick(async () => {
       const model = this.owner.model;

@@ -1,9 +1,9 @@
-// vendored from obsidian-kit@0.143.0, src/obsidian/run-restore-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/run-restore-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Dialog „Lauf zurückholen“ (Welle 42, K-A, Design Runde A, F2). Herkunft: settings-assistant `src/obsidian/restore-modal.ts` (hier im Kit unter `src/apps/settings-assistant/`, bestes Exemplar laut Spec),
 // gehoben mit dem Ablauf aus `apply-service.ts`/`snapshots.ts` (Sicherungslauf davor, `force` nur für angehakte geänderte Dateien, beim ersten Fehler anhalten).
 //
 // - **Eine Zeile je Datei.** Unveränderte Dateien sind angehakt, geänderte, ungeprüfte und seither gelöschte nicht — anhaken heißt bewusst überschreiben (`force`). Der Zustand steht als Text, nie nur als Farbe.
-//   Zeilen, die nie geholt werden dürfen (`taken`, `missing`, `blocked`), haben keinen Haken.
+//   Zeilen, die nie geholt werden dürfen (`taken`, `missing`, `blocked`), haben keinen Haken; ebenso `linked`: das Zurückschieben würde abgewiesen, weil eine verlinkende Notiz kein UTF-8 ist (der Zusatz nennt sie).
 // - **Kanon (UI-STANDARD §8 Confirm-Modal):** Abbrechen links, Bestätigen rechts, nativer Container; Schließen heißt Abbrechen (`null`).
 // - **`restoreRunInteractive`** ist der ganze Weg: Plan (`restoreRun` mit `dryRun`), Dialog, **Sicherungslauf** (`origin: "restore:<id>"`) über jeden Pfad, den das Zurückholen anfasst, erst dann Zurückholen
 //   mit `only` und `force` für die angehakten, `stopOnError`. Scheitert die Sicherung, wird nichts zurückgeholt. Der Sicherungslauf steht danach selbst in der Liste und lässt sich zurückholen.
@@ -48,6 +48,8 @@ class RunRestoreModal extends Modal {
   private refresh(): void {
     const n = this.chosen().size;
     this.applyBtn?.setButtonText(this.strings.apply(n)).setDisabled(n === 0);
+    // Gesperrt auch ohne Hauptknopf-Farbe: die Deckkraft allein (0.7) las sich im dunklen Thema wie ein aktiver Knopf.
+    this.applyBtn?.buttonEl.toggleClass("mod-cta", n > 0);
   }
 
   onOpen(): void {
@@ -104,12 +106,18 @@ async function planRows(
   const permitted = manifest.entries.filter((e) => allow(e.path) && (e.movedFrom === undefined || allow(e.movedFrom)));
   const plan = await restoreRun(app, { ...run, dryRun: true, only: permitted.map((e) => e.path), checked, allowPath: allow });
   const steps = new Map(plan.steps.map((s) => [s.path, s]));
+  const linked = new Map((plan.linkerBlocked ?? []).map((b) => [b.path, b.linkers]));
   const rows: RunRestoreRow[] = [];
   for (const e of manifest.entries) {
     const step = steps.get(e.path);
     if (step === undefined) { rows.push({ path: e.path, decision: "blocked", checked: false }); continue; }
     const row = toRow(step, strings);
     if (row === null) continue;
+    const linkers = linked.get(e.path);
+    if (linkers !== undefined && selectable(row)) {
+      rows.push({ path: row.path, decision: "linked", checked: false, note: linkers.length > 3 ? `${linkers.slice(0, 3).join(", ")} (+${linkers.length - 3})` : linkers.join(", ") });
+      continue;
+    }
     // Eine vom Lauf angelegte Binärdatei, deren Bytes unverändert sind, bleibt eine gewöhnliche Zeile (Byte-Hash als Nachweis, nichts zu sichern).
     const ownBinary = isOwnBinaryDelete(e, step);
     rows.push(selectable(row) && !ownBinary && !(run.bareBinaryMoves === true && onlyMoves(step)) && (await anyBinary(app, touched(step))) ? { path: row.path, decision: "not-text", checked: false } : row);

@@ -1,4 +1,4 @@
-// vendored from code-kit@0.119.0, src/ts/web/remote-resources.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.123.0, src/ts/web/remote-resources.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Removes every resource from a DOM subtree that the browser would load without a click and that is not
  *  on the positive list. The tree-shaped sibling of `neutralizeRemoteResources` in `pure/safe-markdown`
  *  (the regex pass over Markdown text), and the reason it exists: that pass is a partial protection by
@@ -108,7 +108,7 @@
  *  touched; this pass is about resources, not about code (`link-guard` takes `on*` off every element). Since Welle 33 an element that is
  *  removed as a whole is stripped of `on*`, `content` and `http-equiv` together with its loading attributes. **What a live tree still
  *  does, measured in Chromium 148 and 153 (the review lab with 124 probes; `scripts/link-guard-chromium.mjs` repeats 36):** the browser starts the request of `<link rel=stylesheet|preload|modulepreload>`, `<style>@import`,
- *  `<object data>`, `<embed src>` and SVG `feImage` while the element is inserted, whether the pass runs in the same task or in a
+ *  `<object data>`, `<embed src>` (with `type="image/gif"` only up to Chromium 153; 159 holds those) and SVG `feImage` while the element is inserted, whether the pass runs in the same task or in a
  *  `MutationObserver` callback; `<img src|srcset>`, `<source srcset>`, `<video poster>`, `<input type=image>` and SVG `<image>` are
  *  held by the same-task pass and requested before an observer callback. A `<meta http-equiv="refresh">` plans its redirect of the main
  *  frame at insertion: removing the element, or its `content` and `http-equiv` first, calls nothing back (also not after a delay of a
@@ -134,7 +134,7 @@
  *  config: `rewrite: [["../pure/", "./"]]`. */
 
 import { CLICK_HREF_TAGS, DEFAULT_MAX_ATTRIBUTES, DOCUMENT_TAGS, LOADING_ATTRS, SRCSET_ATTRS, cssLoadsRemote, isLocalRef } from "./safe-markdown";
-import { CSS_VALUED_ATTRS, attrOf, attrsOf, defuseAndDrop, domGet, dropAttr, kidsOf, loadsOrFires, nodeTypeOf, stillLeaving, tagOf, tooManyAttributes, type DeferRemoval } from "./leave-tree";
+import { CSS_VALUED_ATTRS, attrOf, attrsOf, defuseAndDrop, domGet, dropAttr, emptiedForObjects, DEFAULT_MAX_LIVE_OBJECTS, kidsOf, loadsOrFires, nodeTypeOf, stillLeaving, tagOf, tooManyAttributes, type DeferRemoval } from "./leave-tree";
 
 /** Schemes that count as local for sources in a DOM: the app's own (`app:`), inline (`data:`) and the
  *  iOS Capacitor file scheme Obsidian resolves vault images to. */
@@ -147,6 +147,9 @@ export interface RemoteResourcesOptions {
   /** An element with more attributes than this is removed with its subtree without being read (reading them is quadratic in Chromium).
    *  Default {@link DEFAULT_MAX_ATTRIBUTES} (1 000); `Infinity` switches the check off and gives the quadratic time back. */
   maxAttributes?: number | undefined;
+  /** A root in a live document with more `<object>` elements than this is emptied in one step, reported once (taking them one by one is quadratic in
+   *  Chromium; `leave-tree` limit 8). Default {@link DEFAULT_MAX_LIVE_OBJECTS} (1 000); `Infinity` switches the check off. */
+  maxObjects?: number | undefined;
   /** Who runs the removal of an element that holds a frame in the live document (see the module header, "A frame leaves
    *  later"). Default: `setTimeout(remove, FRAME_REMOVAL_DELAY_MS)` of the element's window. */
   deferRemoval?: DeferRemoval | undefined;
@@ -281,6 +284,9 @@ export function neutralizeRemoteResourcesInTree(root: ParentNode, opts: RemoteRe
     }
     return false;
   };
+
+  const maxObjects = opts.maxObjects ?? DEFAULT_MAX_LIVE_OBJECTS;
+  if (emptiedForObjects(root, maxObjects)) { report("object", "", `more than ${String(maxObjects)} <object> elements in a live tree, all content removed`); return { removed }; }
 
   const stack: Element[] = [];
   const pushChildren = (parent: ParentNode): void => {

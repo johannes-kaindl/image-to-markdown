@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/obsidian/change-review-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/change-review-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Texte (EN/DE) für „Änderungen prüfen“ (`change-review`): Dialog, Karten, Kommentar, Einstellungszeile und die Rückmeldung an die nächste Runde. Muster wie `redline-strings`:
  *  `strings: { lang: "de", title: "…" }` ist ein Teil-Merge über dem Default der Sprache; `kind`, `decided` und `feedback` werden je Eintrag zusammengeführt. */
 import type { ChangeFeedbackLabels, ChangeKind, ChangeVerdict } from "../kit/change-review";

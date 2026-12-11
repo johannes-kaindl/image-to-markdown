@@ -1,4 +1,4 @@
-// vendored from code-kit@0.119.0, src/ts/pure/fences.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.123.0, src/ts/pure/fences.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Origin: obsidian-plugins `3d-codeblocks/src/core/shapes/fence.ts` (`fenceFor`), `src/core/shapes/references.ts` (`shapesBlock`,
 // here `wrapInFence` with the language as a parameter) and `src/obsidian/panel-accept.ts` (`closesOpenFence`, here on the opening
 // line instead of the notes text and a fence object). The scanner (`listFences`/`findFenceAt`) has the shape of obsidian-kit
@@ -30,6 +30,9 @@
 // cut at the same line. Not cut, as before: a fence behind a quote sign whose item stands in front of the quote (`- a`, then `  > ```js`, then `> y`), and a fence
 // inside an old-form fence under an item (`blockedUntil`: the context has not read those lines). `tests/fences-item-end.test.ts` holds the differential against
 // the 0.87.0 file and both reference parsers.
+//
+// Where Obsidian is not CommonMark (Review W45 R2, raster rendered in Obsidian 1.15.1): under `N.` with one digit the content column is 4, so a fence 7 columns in is
+// one (`ONE_DIGIT_ITEM`, only at the margin and outside a quote; nothing else was measured). `tests/fences-indented.test.ts` holds the raster.
 //
 // Where a fence on a marker line is NOT seen, as CommonMark has it: an empty item (`-` alone), content of five blanks and more after the marker (indented code),
 // four columns of indent that no open item holds (code), an ordered item that does not start with 1 right after paragraph text, an empty item right after
@@ -557,6 +560,11 @@ export function findFenceAt(text: string, line: number, opts?: FenceOptions): Fe
 // list item above, and the fence in a quote has any indent.
 
 const LIST_ITEM = /^[ \t]*(?:[-*+]|\d{1,9}[.)])(?: |$)/;
+/** `N.` with ONE digit, at the margin, one blank, then text: Obsidian takes the content column of this item as 4, not 3 (rendered in 1.15.1, 2026-12-10, with
+ *  `1.` and `2.`; `1)`, `10.`, `-` and `*` follow CommonMark), so a fence 7 columns in is a fence there and indented code everywhere else. */
+const ONE_DIGIT_ITEM = /^\d\. [^ \t]/;
+/** What the nearest line above with less indent is: no list item, one, or a {@link ONE_DIGIT_ITEM} outside any quote. */
+type Above = "text" | "item" | "one-digit-item";
 
 interface QuoteRow {
   /** How many `>` signs (nested quotes included) stand in front. */
@@ -615,6 +623,16 @@ function itemChain(indent: number, w: number, depth: number): Container[] | null
   return chain;
 }
 
+/** Does line `j` end the OPEN fence under a {@link ONE_DIGIT_ITEM}? Obsidian runs it over a line of plain text that follows directly, however little that is
+ *  indented (measured). What else ends it is not measured, so it ends where it hides the least: at a line left of the content column that follows a blank line or
+ *  starts a block, and at a fence line the flat scan reads as an opening one (indent up to `maxIndent`; the two must not overlap). */
+function leavesOneDigitItem(lines: readonly string[], j: number, maxIndent: number): boolean {
+  const line = lines[j] ?? "";
+  if (line.trim() === "") return false;
+  if (fenceRun(line, maxIndent) !== null) return true;
+  return leadingColumns(line) < 3 && ((lines[j - 1] ?? "").trim() === "" || startsBlock(line));
+}
+
 /** The reader of the OLD nested forms: `(i, row, run, w)` gives the fence that opens on line `i` when `run` (the fence run in `row.rest`) is under a quote, or
  *  indented over `maxIndent` under a list item, else `null`; `w` is the content column of the list item the line sits in (see {@link endAtItem}), 0 for none or
  *  under a quote. Called with growing `i` only (the list item above a line is looked up on a stack of the lines before it, not by walking back, so the cost
@@ -622,16 +640,16 @@ function itemChain(indent: number, w: number, depth: number): Container[] | null
 function nestedReader(lines: readonly string[], rowAt: (i: number) => QuoteRow, maxIndent: number): (i: number, row: QuoteRow, run: FenceRun, w: number) => Fence | null {
   // The nearest line above with less indent than a fence line: the stack holds, bottom to top, strictly growing indents of the lines read so far.
   const stackIndent: number[] = [];
-  const stackItem: boolean[] = [];
+  const stackItem: Above[] = [];
   let pushed = 0;
-  const underListItem = (index: number, indent: number): boolean => {
+  const itemAbove = (index: number, indent: number): Above => {
     for (; pushed < index; pushed++) {
-      const r = rowAt(pushed).rest;
+      const { depth, rest: r } = rowAt(pushed);
       if (r.trim() === "") continue;
       const own = leadingColumns(r);
       while (stackIndent.length > 0 && (stackIndent[stackIndent.length - 1] ?? 0) >= own) { stackIndent.pop(); stackItem.pop(); }
       stackIndent.push(own);
-      stackItem.push(LIST_ITEM.test(r));
+      stackItem.push(!LIST_ITEM.test(r) ? "text" : depth === 0 && ONE_DIGIT_ITEM.test(r) ? "one-digit-item" : "item");
     }
     let lo = 0;
     let hi = stackIndent.length;
@@ -640,13 +658,20 @@ function nestedReader(lines: readonly string[], rowAt: (i: number) => QuoteRow, 
       if ((stackIndent[mid] ?? 0) < indent) lo = mid + 1;
       else hi = mid;
     }
-    return lo > 0 && stackItem[lo - 1] === true;
+    return lo > 0 ? (stackItem[lo - 1] ?? "text") : "text";
   };
   return (i, row, run, w) => {
     // Under a quote any indent counts; otherwise only an indent the flat scanner did not take, and only under a list item.
-    const isNested = row.depth > 0 || (run.indent > maxIndent && underListItem(i, run.indent));
+    // Without a quote the line needs BOTH: a marker above it (the stack) and an item that still holds it (`w`, the context). The stack alone also took the marker of
+    // an item inside a quote the line has left (`> - a`, then `      ```js`: lazy text), of an empty item a blank line has ended, and a "marker" that is indented
+    // code itself, and hid the text behind it.
+    const above = row.depth === 0 && w > 0 && run.indent > maxIndent ? itemAbove(i, run.indent) : "text";
+    const isNested = row.depth > 0 || above !== "text";
     const info = row.rest.slice(run.end);
-    if (!isNested || (run.ch === "`" && info.includes("`"))) return null;
+    // Obsidian's one extra column under `N.` (see ONE_DIGIT_ITEM): content column 3 here, 4 there.
+    const oneDigit = above === "one-digit-item" && w === 3 && run.indent === 7;
+    // Four columns or more beyond the content of its item the line is indented code (or, with no blank line before it, text of the paragraph): no fence.
+    if (!isNested || (w > 0 && run.indent - w > 3 && !oneDigit) || (run.ch === "`" && info.includes("`"))) return null;
     const chain = itemChain(run.indent, w, row.depth);
     let j = i + 1;
     let closed = false;
@@ -654,6 +679,7 @@ function nestedReader(lines: readonly string[], rowAt: (i: number) => QuoteRow, 
       const r = rowAt(j);
       if (r.depth < row.depth) break; // the quote is over
       if (chain !== null && followContainers(lines[j] ?? "", chain) === null) break; // the item is over
+      if (oneDigit && leavesOneDigitItem(lines, j, maxIndent)) break;
       if (closes(r.rest, run.ch, run.len, Infinity)) { closed = true; break; }
       j += 1;
     }

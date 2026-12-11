@@ -1,4 +1,4 @@
-// vendored from code-kit@0.119.0, src/ts/pure/svg-size.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.123.0, src/ts/pure/svg-size.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** svg-size — the size of an SVG picture as a browser reads it from the root's attributes, and how much more an estimate of the drawing cost weighs at
  *  another size. Pure: strings and numbers in, numbers out; no DOM, no `obsidian`.
  *
@@ -14,6 +14,36 @@ export const RASTER_COST_REFERENCE_WIDTH_PX = 600;
  *  `viewBox="0 0 100 100"` (every edge about 600 px at 600 px), 5 000 vertices, 576 ms at 600 px, 1 828 at 1 200, 4 004 at 2 400 = 0.19 µs per row; rounded
  *  up. `checkSvg` does not count it in `cost` (as `<img>` it is nine times cheaper, see `SvgGuardResult`), it returns the rows as `edgeRows`. */
 export const CANVAS_EDGE_ROW_WEIGHT = 0.25;
+
+/** The same for a row of a SPARSE shape (`sparseEdgeRows` of `checkSvg`): drawn directly, a plain paint (no gradient, no pattern), no mask, filter, blend mode or `isolation` around it, at most
+ *  `SPARSE_SHAPE_MAX_VERTICES` and `SPARSE_SHAPE_MAX_ROWS`. The weight above comes from a path with thousands of edges in every pixel row; with few edges
+ *  Chromium takes another path through the rasteriser. MEASURED 2026-12-11 (Welle 46, k1), chrome-headless-shell 159, canvas, 5 000 edges split into
+ *  paths of n: n = 4 to 200 filled 0.005 to 0.016 µs per row (stroked up to 0.07, crossing edges up to 0.05), n = 1 000 up to 0.26, n = 5 000 0.19
+ *  to 0.21. */
+export const CANVAS_SPARSE_EDGE_ROW_WEIGHT = 0.1;
+/** At most this many vertices (as `checkSvg` counts them: points of a polygon, numbers and letters of a path, plus two per dash) for a sparse shape. */
+export const SPARSE_SHAPE_MAX_VERTICES = 48;
+/** At most this many edge rows at the reference width for a sparse shape: it bounds the filled area, which no row counts (a square of this outline is 300 px
+ *  wide). 1 000 filled squares of that size, the most the lower weight lets through at 2400 px, drew in 0.26 s (a radial gradient: 3.2 to 4 s, which is why a
+ *  paint server keeps the full weight). */
+export const SPARSE_SHAPE_MAX_ROWS = 1200;
+
+/** Extra cost of round joins and caps (`checkSvg`; the paths of `writeSketchSvg` have two vertices each and never reach it): per vertex above `ROUND_JOIN_FREE` of one shape, per pixel of stroke width at the
+ *  reference width, at most `ROUND_JOIN_MAX_PX` (a circle wider than the picture is mostly outside it and cheap). MEASURED 2026-12-11 (Welle 46, k1),
+ *  chrome-headless-shell 159, `<img>` 600 px, one path: 20 000 round joins 600 px wide 2.2 to 3.2 s (bevel 0.6 s, miter 0.4 s, round at 6 px 0.4 s),
+ *  50 000 empty subpaths with round caps 5.9 s (square caps 0.12 s, butt 0). */
+export const ROUND_JOIN_COST_PER_PX = 0.2;
+/** Round joins and caps of one shape that cost nothing extra: icons, boxes and short strokes stay as they were (4 990 lines of length 0, round caps of 600 px:
+ *  0.17 s). */
+export const ROUND_JOIN_FREE = 32;
+export const ROUND_JOIN_MAX_PX = RASTER_COST_REFERENCE_WIDTH_PX;
+
+/** The extra cost of one shape with `vertices` round joins or caps of a stroke `widthPx` wide (pixels at the reference width). A width that is no number
+ *  counts as the widest; a count that is no number gives `NaN`, which the guard refuses. */
+export function roundJoinCost(vertices: number, widthPx: number): number {
+  const width = widthPx >= 0 ? Math.min(widthPx, ROUND_JOIN_MAX_PX) : ROUND_JOIN_MAX_PX;
+  return ROUND_JOIN_COST_PER_PX * Math.max(vertices - ROUND_JOIN_FREE, 0) * width;
+}
 
 /** An SVG length as pixels (CSS: 96 per inch). A percentage, `em`, `ex` and anything unreadable are `null` (they depend on the surroundings); so are 0,
  *  a negative length and an overflow. */
@@ -72,13 +102,19 @@ export function rasterCostFactor(target: { width: number; height: number }, view
  *  - the edge rows (not in `cost`) grow with the side to the power 1.5 (`rasterCostFactor ** 0.75`; the zig-zag took 3.2 and 7 times as long at twice
  *    and four times the side), at `CANVAS_EDGE_ROW_WEIGHT`;
  *  - the rest (filters, masks, clips, blend, glyphs, elements) grows with the area (`rasterCostFactor`), as before.
+
+ *  `sparseEdgeRows` (Welle 46) is the part of `edgeRows` that belongs to sparse shapes and weighs `CANVAS_SPARSE_EDGE_ROW_WEIGHT`; missing or unreadable
+ *  means none, and it never counts for more than `edgeRows`.
  *  An estimate without the two parts (an older guard, a test double) grows with the area as a whole, as before Welle 44. */
-export function rasterRenderCost(estimate: { cost: number; lineCost?: number; edgeRows?: number }, target: { width: number; height: number }, viewBox: { w: number; h: number }, preserveAspectRatio: string | null = null): number {
+export function rasterRenderCost(estimate: { cost: number; lineCost?: number; edgeRows?: number; sparseEdgeRows?: number }, target: { width: number; height: number }, viewBox: { w: number; h: number }, preserveAspectRatio: string | null = null): number {
   const area = rasterCostFactor(target, viewBox, preserveAspectRatio);
   const { cost, lineCost, edgeRows } = estimate;
   if (lineCost === undefined || edgeRows === undefined) return cost * area;
   const rest = Math.max(0, cost - lineCost);
-  return lineCost + CANVAS_EDGE_ROW_WEIGHT * edgeRows * area ** 0.75 + rest * area;
+  const given = estimate.sparseEdgeRows ?? 0;
+  const sparse = given > 0 ? Math.min(given, edgeRows) : 0;
+  const rows = CANVAS_EDGE_ROW_WEIGHT * (edgeRows - sparse) + CANVAS_SPARSE_EDGE_ROW_WEIGHT * sparse;
+  return lineCost + rows * area ** 0.75 + rest * area;
 }
 
 const PATH_NUM = /[\s,]*([-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?)/y;

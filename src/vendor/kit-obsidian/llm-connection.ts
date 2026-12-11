@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/obsidian/llm-connection.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/llm-connection.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die LLM-Anbindung eines Fachplugins als EINE Komposition: Endpunkt-Quelle (Manager oder lokale
  *  Liste mit Schlüsselbund), gemerkte Auflösung, Modellliste, Anfrage-Parameter je Modus, Client mit
  *  Transport und Fristen, Prüfung der Antwort und beide Settings-Abschnitte.
@@ -44,6 +44,14 @@
  *  Endpunkt-Dropdown des Einstellungs-Tabs), löst mit `force` neu auf und meldet über `subscribe` (mehrere Zuhörer, an denselben Stellen und unter derselben Wiedereintrittssperre wie `onResolved`; **ein Zuhörer darf `resolve()` nicht rufen**). Eine verwaiste Wahl
  *  (`disabled`, `not-found`, `secret-missing`) fällt auf „Automatisch“ zurück und nimmt `choice.model` nicht mit (`source().reason` nennt den Grund); `setModel` mit Manager bindet den aktiven Endpunkt, wenn die Wahl keinen trägt. Der aktive Endpunkt ist `source.endpointId` (die `id` des Managers, gelesen; seit Welle 34, vorher aus `list()` geraten): ohne brauchbare `id` ist er unbekannt, `activeEndpointId()` `undefined`, und `setModel` bindet nichts.
  *
+ *  **Klartext-Schlüssel (beide Fähigkeiten):** trägt eine Zeile der gespeicherten Liste noch `apiKey`, wandert er in den
+ *  Schlüsselbund, und `persist({ endpoints })` speichert die Liste ohne ihn — kurz nach dem Laden (`LOAD_MIGRATION_DELAY_MS`)
+ *  und bei jeder Auflösung, auch wenn der Manager die Liste ruhen lässt oder `managerOnly` gilt. Ohne nachweislich gespeicherten
+ *  Schlüssel bleibt der Klartext stehen.
+ *
+ *  **Überschreibungen unter `unknown`:** nennt eine Auflösung die Familie, ziehen `request.overrides.<modus>.unknown` auf sie
+ *  um und werden mit `persist({ request })` gespeichert — nur, wenn bei der Familie noch nichts steht (`pure/unknown-overrides`).
+ *
  *  Vertrag an `persist`: es übernimmt den Patch in die Settings des Plugins SYNCHRON (bevor es
  *  speichert) — die Endpunkt-Liste liest ihre Zeilen danach über `getSettings()` zurück. */
 import { Setting, type App } from "obsidian";
@@ -58,7 +66,7 @@ import {
 } from "../kit/sampling-profiles";
 import {
   resolveEndpointSource, describeModel, sanitizeChoice,
-  type Capability, type EndpointChoice, type EndpointSourceResult, type ModelBarEndpoint, type ShortcutTransportConfig,
+  type ApiModelInfo, type Capability, type EndpointChoice, type EndpointSourceResult, type ModelBarEndpoint, type ShortcutTransportConfig,
 } from "../kit/endpoint-source";
 import {
   createChatClient, JIT_FIRST_CHUNK_TIMEOUT_MS, DEFAULT_IDLE_TIMEOUT_MS,
@@ -66,6 +74,7 @@ import {
 } from "./chat-client";
 import { requestUrlTransport, transportFor, TransportMissingError, xhrSseTransport } from "./chat-transport";
 import { splitCallOverrides } from "../kit/override-guard";
+import { adoptUnknownOverrides } from "../kit/unknown-overrides";
 import { createAnthropicChatTransport, createAnthropicState, type AnthropicState } from "./anthropic-transport";
 import { realClock, type ClockPort } from "./clock";
 import { createObsidianBackendProbe, fetchLoadedModelsAt } from "./backend-probe";
@@ -128,6 +137,9 @@ export interface LlmConnectionOptions {
   probe?: (cfg: EndpointConfig) => Promise<boolean>;
   /** Modell-Ids einer lokalen Zeile (Default: `GET /v1/models`). */
   listModels?: (cfg: EndpointConfig) => Promise<string[]>;
+  /** Blendet Modelle aus der Liste aus (`models()` und `modelsOf()`, damit Modellzeile und Modellwahl): `false` heißt ausblenden. `info` ist die Beschreibung aus dem Endpoint-Manager, ohne Manager oder ohne Eintrag fehlt sie;
+   *  was der Filter nicht weiß, sollte er behalten. Die gespeicherte Wahl ändert der Filter nicht. */
+  modelFilter?: (model: { id: string; info?: ApiModelInfo }) => boolean;
   /** Zeigt in der lokalen Endpunkt-Liste unter jeder erreichbaren Zeile mit Modell die Kontextlänge („geladen N · max M“),
    *  wenn der Server sie nennt (LM Studio, Ollama). Default an; `false` schaltet sie ab. */
   contextLength?: boolean;
@@ -231,6 +243,9 @@ export interface CompleteHandlers {
   restoreContent?: "text" | "json";
   /** Bittet den Server um die Token-Zahlen für `result.usage` (`ChatRequest.includeUsage`). Default aus. */
   includeUsage?: boolean;
+  /** `false` für stille Läufe (CLI, Hintergrund): keine Abweichungs-Notice aus diesem Aufruf. `result.deviations` und der
+   *  Anfrage-Abschnitt zählen sie trotzdem. Default `true`. */
+  notices?: boolean;
   /** Sendet für diesen Aufruf ein anderes Modell als das aufgelöste. Alias (`aliasOf`), Familie, Profil und `facts`
    *  werden für dieses Modell bestimmt (Manager-Tabelle, sonst Namensrater); `result.source` nennt es. */
   model?: string;
@@ -309,6 +324,8 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
     ...(o.probe ? { probe: o.probe } : {}), ...(o.listModels ? { listModels: o.listModels } : {}),
   });
   const { persist, probeOf, listOf, clientFor } = plumbing;   // `plumbing.applyModel` gleich unten (setModel)
+  // Klartext-Schlüssel der lokalen Liste wandern beim Laden in den Schlüsselbund, mit und ohne Manager.
+  plumbing.migrateOnLoad();
   const policy: TruncatedPolicy = o.truncated ?? "result";
   const fallback = o.transports?.fallback ?? "auto";
   const langNow = (): "en" | "de" => (typeof o.lang === "function" ? o.lang() : o.lang) ?? "en";
@@ -354,6 +371,8 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
   async function resolveNow(): Promise<EndpointSourceResult> {
     const s = o.getSettings();
     const manager = findEndpointManager(o.app);
+    // Ruht die lokale Liste (Manager, `managerOnly`), wird sie nicht hydriert, ein Klartext-Schlüssel darin aber trotzdem verschoben.
+    if (o.managerOnly || manager) plumbing.migrateStored();
     const local = o.managerOnly || manager
       ? []
       : prepareLocalEndpoints({
@@ -382,6 +401,20 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
       && a.backend === b.backend && a.backendSource === b.backendSource && a.reason === b.reason && a.transport === b.transport;
   }
 
+  /** Ist die Familie jetzt bekannt, ziehen Überschreibungen unter `unknown` auf sie um (`pure/unknown-overrides`). Synchron
+   *  übernommen, bevor `complete()` die Einstellungen liest; ein Speicherfehler stört die Auflösung nicht. */
+  function adoptOverrides(r: EndpointSourceResult): void {
+    const warn = (e: unknown): void => { console.warn(`${o.pluginId}: could not move request overrides to the model family: ${errorMessage(e)}`); };
+    try {
+      const request = o.getSettings().request;
+      if (!r.config || !r.family || !request) return;
+      const next = adoptUnknownOverrides(request, r.family);
+      if (next) void persist({ request: next }).catch(warn);
+    } catch (e) {
+      warn(e);
+    }
+  }
+
   /** `quiet`: nur `models()`. Ein stiller Lauf ruft `onResolved` bei einem Ergebnis, das sich vom zuletzt gezeigten nicht unterscheidet, nicht. */
   function resolveInternal(opts: { force?: boolean } | undefined, quiet: boolean): Promise<EndpointSourceResult> {
     // Wiedereintrittssperre (0.70.1): ein `resolve()`, das SYNCHRON aus dem eigenen `onResolved`-Rückruf kommt (auch mittelbar über synchrone Aufrufer), löst auf, meldet aber
@@ -405,6 +438,7 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
         last = r.config !== null ? r : null;
         shown = r;
         freshSinceInvalidate = true;
+        adoptOverrides(r);
         if (notify) {
           inOnResolved = true;
           try { o.onResolved?.(r); } catch { /* ein Fehler im UI-Callback darf die Auflösung nicht scheitern lassen */ }
@@ -430,13 +464,22 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
       const api = findEndpointManager(o.app);
       const id = r.endpointId;
       if (!api || !id) return { models: [], reachable: false };
-      return managerModelList(api, id, opts);
+      return filtered(await managerModelList(api, id, opts), id);
     }
     if (!r.config) return { models: [], reachable: false };
     const key = normalizeEndpoint(r.config.url);
     if (opts?.force) modelCache.invalidate(key);
     const cfg = r.config;
-    return modelCache.load(key, { listModels: () => listOf(cfg), probe: async () => ({ reachable: await probeOf(cfg) }) });
+    return filtered(await modelCache.load(key, { listModels: () => listOf(cfg), probe: async () => ({ reachable: await probeOf(cfg) }) }));
+  }
+
+  function filtered(list: ModelListResult, endpointId?: string): ModelListResult {
+    const keep = o.modelFilter;
+    if (!keep) return list;
+    const api = endpointId === undefined ? null : findEndpointManager(o.app);
+    const transports = optInTransports();
+    const infos = api?.list(transports ? { capability: o.capability, transports } : { capability: o.capability }).find((e) => e.id === endpointId)?.models;
+    return { ...list, models: list.models.filter((id) => { const info = infos?.find((m) => m.id === id); return keep(info ? { id, info } : { id }); }) };
   }
 
   // ── Anzeige ────────────────────────────────────────────────────────────────────────────────
@@ -476,7 +519,7 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
   async function modelsOf(endpointId: string, opts?: { force?: boolean }): Promise<ModelListResult> {
     const api = findEndpointManager(o.app);
     if (!api) return { models: [], reachable: false };
-    return managerModelList(api, endpointId, opts);
+    return filtered(await managerModelList(api, endpointId, opts), endpointId);
   }
   const choice = (): EndpointChoice => sanitizeChoice(o.getSettings().choice);
   /** Die eine Stelle, die die Wahl schreibt (CORE-META-16): die Modellzeile und das Endpunkt-Dropdown des Einstellungs-Tabs. */
@@ -581,7 +624,8 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
     const dropped = overrideDroppedDeviation(call.dropped);
     const dropNotice: Deviation[] = dropped ? [dropped] : [];
     session.recordRequest(params);
-    session.report(dropNotice);
+    const how = { notice: h.notices !== false };
+    session.report(dropNotice, how);
 
     const messages = req.messages ?? req.buildMessages?.(src) ?? [];
     const raw = await chat.complete({
@@ -599,7 +643,7 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
 
     const facts = responseFactsOf(raw);
     const checked = facts ? checkResponse({ family: src.family, thinking, backend: src.backend }, facts) : [];
-    session.report(checked);
+    session.report(checked, how);
     const deviations = [...dropNotice, ...checked];
 
     const mapped = mapTruncated(raw, policy);
@@ -633,7 +677,7 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
       local: () => (o.managerOnly ? [] : o.getSettings().endpoints),
       strings: sourceStrings,
       renderLocalList: () => {
-        // Manager-only: es gibt keine lokale Liste, nur den Hinweis; `endpoints` wird nie geschrieben.
+        // Manager-only: es gibt keine lokale Liste, nur den Hinweis; `endpoints` wird nur geschrieben, um einen Klartext-Schlüssel herauszunehmen.
         if (o.managerOnly) { new Setting(containerEl).setDesc(strings.noManager); return; }
         buildEndpointList({
           containerEl, label: strings.listLabel, desc: strings.listDesc, placeholder: strings.listPlaceholder,

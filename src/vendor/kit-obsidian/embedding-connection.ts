@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/obsidian/embedding-connection.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/embedding-connection.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die Embedding-Anbindung eines Fachplugins (`createLlmConnection({ capability: "embedding" })`): Endpunkt-Quelle (Manager oder
  *  lokale Liste mit Schlüsselbund), gemerkte Auflösung mit Index-Passung, Modellliste, ein `Embedder` (code-kit) und der
  *  Settings-Abschnitt für Quelle und Liste. Schmaler als die Chat-Verbindung: kein Modus, kein Anfrage-Abschnitt, kein Streaming,
@@ -131,6 +131,7 @@ export function createEmbeddingConnection(o: EmbeddingConnectionOptions): Embedd
     ...(o.probe ? { probe: o.probe } : {}), ...(o.listModels ? { listModels: o.listModels } : {}),
   });
   const { persist, probeOf, listOf, clientFor } = plumbing;
+  plumbing.migrateOnLoad();   // Klartext-Schlüssel beim Laden in den Schlüsselbund, wie bei der Chat-Verbindung
   const modelCache = createModelListCache();
   const settingsCache = createModelListCache();
   const modelOfRow = (cfg: EndpointConfig): string => cfg.model?.trim() ?? "";
@@ -236,6 +237,8 @@ export function createEmbeddingConnection(o: EmbeddingConnectionOptions): Embedd
   async function resolveNow(): Promise<EmbeddingResolution> {
     const s = o.getSettings();
     const manager = findEndpointManager(o.app);
+    // Ruht die lokale Liste (Manager, `managerOnly`): nicht hydrieren, einen Klartext-Schlüssel aber trotzdem verschieben.
+    if (manager || o.managerOnly) plumbing.migrateStored();
     return manager ? resolveManager(manager, s) : resolveLocal(s);
   }
 

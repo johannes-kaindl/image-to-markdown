@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/obsidian/rasterize-svg.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/rasterize-svg.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * `rasterizeSvg`: SVG-Text zu PNG-, JPEG- oder WebP-Bytes über `Image` und Canvas. Fehler sind ein Wert (`RasterError`), die Funktion wirft nie (Spec DrawPad 2.3, Etappe 2, Welle 40, kw40f).
  *

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/obsidian/non-utf8-linkers.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/non-utf8-linkers.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: obsidian-kit selbst (Welle 44, Posten a2; Task „Verschieben schreibt verlinkende Nicht-UTF-8-Notizen neu und zerstört Umlaute“). Träger: `apps/vault-crews/obsidian/vault-port`
 // (Vorprüfung von `note.move`) und `obsidian/run-snapshot` (Vorprüfung beim Zurückschieben eines Zugs).
 //

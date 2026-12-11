@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/apps/image-to-markdown/obsidian/desk.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/image-to-markdown/obsidian/desk.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Der Ablauf hinter dem Auftrags-Fenster: eine Sitzung (`../core/session`) im Halter des Kits, Karten nacheinander über seine Warteschlange (E5/E6), Nachbessern, Schreibwege. Kein DOM: die Ansicht
 // (`./view`) zeichnet nur. Der Desk lebt so lange wie das Plugin; Lauf, Karten und Runden überleben deshalb das Schließen des Fensters.
 //

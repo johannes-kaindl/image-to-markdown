@@ -1,4 +1,4 @@
-// vendored from code-kit@0.119.0, src/ts/pure/run-slot.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.123.0, src/ts/pure/run-slot.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Origin: obsidian-plugins `3d-codeblocks/src/obsidian/prompt-panel.ts` (`controller: AbortController | null`, `runInner` with
 // `this.controller !== ctrl` after every await, `abort()` that sets it to null), the same pattern as lingotuner's `run`. `Run.abort()` (Welle 40, ck40c, task K4):
 // json-editor `src/obsidian/RepairModal.ts` (own `AbortController`, `closing || ctrl.signal.aborted` after the await) and obsidian-kit `src/obsidian/chat-window.ts`

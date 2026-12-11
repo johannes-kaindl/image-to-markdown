@@ -1,4 +1,4 @@
-// vendored from code-kit@0.119.0, src/ts/web/leave-tree.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.123.0, src/ts/web/leave-tree.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Takes an element out of a DOM tree — at once where that is safe, a moment later where the element holds a frame
  *  the host is still asking about. Written here for `web/remote-resources` and `web/link-guard` (code-kit, 2026-11-15);
  *  both passes drop elements through {@link defuseAndDrop} and so through {@link leaveTree}, and one element is handled once whichever pass
@@ -70,11 +70,16 @@
  *
  *  (7) **A frame in a shadow root leaves at once** (Welle 44, Chromium 159): `querySelector` does not enter a shadow root, so a host element whose shadow root
  *  (made by `setHTMLUnsafe` / declarative shadow DOM only) holds an `iframe` is not "holding a frame": `leaveTree` answers `"removed"` where the same frame in light
- *  DOM answers `"deferred"`. The passes do not enter shadow roots either (`link-guard` limit 2), so the input must not be parsed with `setHTMLUnsafe`. (8) **Many
+ *  DOM answers `"deferred"`. The passes do not enter shadow roots either (`link-guard` limit 2), so the input must not be parsed with `setHTMLUnsafe`. Decided
+ *  (Welle 46): stated and watched, not rebuilt. No consumer of the passes parses that way (13 of them, 2026-12-11), and `check-consumers` notes the first one
+ *  that does (`setHTMLUnsafe(`, `parseHTMLUnsafe(`, `shadowrootmode=` in its own `src/`). (8) **Many
  *  `<object>` in a live document are quadratic, in the engine and not here** (Welle 44, Chromium 159): setting `hidden` or `data` on, or removing, a live `<object>`
  *  costs time proportional to the number of `<object>` elements in the document (3 000: 1.6 s, 6 000: 10.4 s with nothing but `setAttribute("hidden", "")` in a loop;
  *  `embed` and `iframe` 0 to 6 ms; `data-x` 7 ms), so `<p><object></object></p>` × 4 000 (93 KB) takes 4 to 5 s through either pass and × 8 000 30 s, before and after
- *  this module's change; the same trees parsed inert take 0.2 to 0.6 s. Removing them at once costs the same. Parse inert (`remote-resources`, contract).
+ *  this module's change; the same trees parsed inert take 0.2 to 0.6 s. Removing them one by one costs the same; removing an ancestor of all of them in one step is
+ *  cheap. Since Welle 46 `link-guard` and `remote-resources` therefore empty a root that holds more than {@link DEFAULT_MAX_LIVE_OBJECTS} of them in a live document
+ *  ({@link emptiedForObjects}, option `maxObjects`). **Not covered:** a caller that hands the passes one node at a time (a `MutationObserver` per added node)
+ *  never sees more than a few per call and stays quadratic. Parse inert (`remote-resources`, contract).
  *
  *  ── Reading a node that a field can cover (Welle 44) ────────────────────────────────────
  *  A `<form>` carries [LegacyOverrideBuiltIns]: a field named like a property of the form (`<input name="localName">`, `parentNode`, `nodeType`,
@@ -98,23 +103,42 @@ export type DeferRemoval = (remove: () => void) => void;
 // ── reading a node that a field can cover (module header) ──────────────────────────────────────────────────────────────
 type Fn = (...args: unknown[]) => unknown;
 
-/** The property `name` of `node`. A name that no field covers is read as it stands (`node[name]`: fast, and what an emulation such as happy-dom
- *  expects). A field or a named image shows as an own DATA property of the node, whose value is not a function: [[GetOwnProperty]] of such an object
- *  reports its named properties (measured in Chromium 159: `<form><input name="localName">` owns `localName` as a data property with the input as value,
- *  and `document` owns `createTextNode` next to `<img name="createTextNode">`, also `<object name=…>` is `typeof` "object"). Such a name is looked up on the
- *  prototype chain of the node instead, with the node as receiver, where no field can stand in front of it. Own accessors and own functions stay as they
- *  are: HTML cannot make them, an emulation does (happy-dom binds the methods of its form proxy as own properties, vitest's environment defines
+/** The property `name` of `node`. A `<form>` is read from its PROTOTYPE and never asked itself: in Chromium any look at the form's own
+ *  properties (`form.localName`, `hasOwnProperty`) builds the live collection of its named fields, which every later change of the document
+ *  then walks, so a pass over many forms turns quadratic (Welle 45, measured in Chromium 159: 14 400 forms, 400 changes afterwards: 9 ms
+ *  untouched, 117 ms after `localName`, 242 ms after `hasOwnProperty`, 9 ms after a read from the prototype). Every other node is read as it
+ *  stands (`node[name]`: fast, and what an emulation such as happy-dom expects) unless something covers the name: a field or a named image
+ *  shows as an own DATA property of the node whose value is not a function ([[GetOwnProperty]] of such an object reports its named
+ *  properties: `<form><input name="localName">` owns `localName` with the input as value, `document` owns `createTextNode` next to
+ *  `<img name="createTextNode">`, also `<object name=…>` is `typeof` "object"). Such a name is looked up on the prototype chain of the node
+ *  instead, with the node as receiver, where no field can stand in front of it. Own accessors and own functions stay as they are: HTML cannot
+ *  make them, an emulation does (happy-dom binds the methods of its form proxy as own properties, vitest's environment defines
  *  `document.defaultView` as an own accessor). A node whose prototype does not know the name (a fake node of a test) is read directly. */
 export function domGet<T = unknown>(node: object, name: string): T {
+  const proto = Object.getPrototypeOf(node) as object | null;
+  if (proto !== null && isFormPrototype(proto) && Reflect.has(proto, name)) return Reflect.get(proto, name, node) as T;
   const own = (node as Record<string, unknown>)[name];
   if (!Object.prototype.hasOwnProperty.call(node, name)) return own as T;
   const d = Object.getOwnPropertyDescriptor(node, name);
   if (d === undefined || !("value" in d) || typeof d.value === "function") return own as T;
-  const proto = Object.getPrototypeOf(node) as object | null;
   if (proto === null) return own as T;
   const v = Reflect.get(proto, name, node) as unknown;
   return (v === undefined && !Reflect.has(proto, name) ? own : v) as T;
 }
+
+/** Is this the prototype of a browser's own `HTMLFormElement`, of whatever realm? Asked of the PROTOTYPE, never of the node, and remembered:
+ *  its `Symbol.toStringTag` (a customized built-in inherits it) and a native `submit`. An emulation is left on the way above on purpose:
+ *  happy-dom's form is a proxy whose methods work only as the own functions it binds, not as the ones on the prototype. */
+const formPrototypes = new WeakMap<object, boolean>();
+function isFormPrototype(proto: object): boolean {
+  let is = formPrototypes.get(proto);
+  if (is === undefined) {
+    is = Object.prototype.toString.call(proto) === "[object HTMLFormElement]" && isNative(Reflect.get(proto, "submit"));
+    formPrototypes.set(proto, is);
+  }
+  return is;
+}
+const isNative = (f: unknown): boolean => typeof f === "function" && Function.prototype.toString.call(f).endsWith("{ [native code] }");
 
 /** Calls the method `name` of `node` the same way ({@link domGet}). */
 export function domCall<T = unknown>(node: object, name: string, ...args: unknown[]): T {
@@ -145,6 +169,22 @@ export const hasAttr = (el: Element, name: string): boolean => domCall<boolean>(
 export const queryAll = (root: ParentNode, selector: string): Element[] => Array.from(domCall<ArrayLike<Element>>(root, "querySelectorAll", selector));
 /** `removeAttributeNode`. */
 export const dropAttr = (el: Element, a: Attr): void => { domCall(el, "removeAttributeNode", a); };
+
+/** The most `<object>` elements a pass takes one by one in a live document: each change to a live one costs time in proportion to their number
+ *  (limit (8) of the module header). */
+export const DEFAULT_MAX_LIVE_OBJECTS = 1_000;
+
+/** For a guard pass, before it walks: when `root` is in a live document and holds more than `max` `<object>` elements, everything below it is
+ *  taken out in ONE step (`replaceChildren`, 2 ms for 8 000 in Chromium 159) and the answer is `true`; the pass reports that and is done. An inert
+ *  tree is left alone, it is linear. The frames among what goes leave in the task of the call (no deferral: cutting them out one by one is the
+ *  quadratic way this avoids). */
+export function emptiedForObjects(root: ParentNode, max: number = DEFAULT_MAX_LIVE_OBJECTS): boolean {
+  const doc = nodeTypeOf(root) === 9 ? (root as Document) : domGet<Document | null>(root, "ownerDocument");
+  if (doc === null || domGet<Window | null>(doc, "defaultView") === null || !domGet<boolean>(root, "isConnected")) return false;
+  if (queryAll(root, "object").length <= max) return false;
+  domCall(nodeTypeOf(root) === 9 ? domGet<Element>(root, "body") : root, "replaceChildren");
+  return true;
+}
 
 /** How long a frame that leaves the live document waits before the default removal, in milliseconds. See the module header
  *  ("How long") for the measurement behind the number. */

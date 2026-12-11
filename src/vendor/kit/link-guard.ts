@@ -1,4 +1,4 @@
-// vendored from code-kit@0.119.0, src/ts/web/link-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.123.0, src/ts/web/link-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Link guard for rendered model answers: the second line of defence after `MarkdownRenderer.render`. It cuts link targets that
  *  would run or open something (`javascript:`, `data:`, `vbscript:`, `file:`, `app:`, and `obsidian:` unless the caller allows it),
  *  removes the active elements, and removes `src` / `srcset` — except for local images, when the caller allows them.
@@ -69,6 +69,11 @@
  *    and the pass used to throw in the middle of the tree, with the `javascript:` link and the remote image behind it unseen. Every read goes through
  *    `leave-tree` `domGet` / `domCall`, which look the property up on the prototype (measured in Chromium 159, `npm run check:link-guard-chromium`, cases `clobber-…`).
  *
+ *  - **An image with a name and an id leaves the tree while it is reduced (Welle 45).** Chromium 159 keeps the `id` entry of `document` when the
+ *    `id` or the `name` of an `<img>` in the tree changes, in either order (`<img id="defaultView" name="x">`), and the stale entry makes every
+ *    later pass read that name the slow way (0.4 MB of removals: 5 to 8 s instead of 0.2 s). So `allowLocalImages` takes such an image out,
+ *    removes the attributes and puts it back at the same place, in the task of the pass. A focused image stays in place and leaves the entry.
+ *
  *  ── Scheme detection ────────────────────────────────────────────────────────────────────
  *  The browser drops tabs, newlines and leading control characters before it reads a scheme, and a renderer may add more. So {@link linkScheme}
  *  ignores every control character and space (`<= U+0020`, `U+007F..U+009F`), the zero-width characters `U+200B..U+200F`, the line and
@@ -102,7 +107,8 @@
  *  handlers, `<style onload>` and `<video><source onerror>` included, are held by the strip); (b) a `<meta http-equiv="refresh">`
  *  redirect of the main frame (planned at insertion, also with `content` and `http-equiv` taken off first and the element removed,
  *  also after a delay of one second); (c) the request of `<link rel="stylesheet|preload|modulepreload">`, `<style>@import`,
- *  `<object data>`, `<embed src>` and SVG `feImage` (observer and sync), and of `<img src|srcset>`, `<source srcset>`,
+ *  `<object data>`, `<embed src>` (both with `type="image/gif"` only up to Chromium 153; 159 holds them, `object` without a `type` still
+ *  leaks) and SVG `feImage` (observer and sync), and of `<img src|srcset>`, `<source srcset>`,
  *  `<video poster>`, `<input type=image>` and SVG `<image>` (observer only; sync holds). Only the inert way (a `<template>` or a
  *  document without a browsing context, both passes, then adopt) holds all of them. A consumer that renders into the live document
  *  and cannot parse inert must have a sanitizer in front (Obsidian's removes these; this module did not measure it) or accept them.
@@ -135,7 +141,7 @@
  *  directory rewrites the import in its kit-sync config: `rewrite: [["../pure/", "./"]]`. */
 
 import { DEFAULT_MAX_ATTRIBUTES, isLocalRef } from "./safe-markdown";
-import { PAGE_REFERENCES, attrOf, attrsOf, defuseAndDrop, domGet, dropAttr, hasAttr, kidsOf, nodeTypeOf, stillLeaving, tagOf, tooManyAttributes, type DeferRemoval } from "./leave-tree";
+import { PAGE_REFERENCES, attrOf, attrsOf, defuseAndDrop, domCall, domGet, dropAttr, emptiedForObjects, DEFAULT_MAX_LIVE_OBJECTS, hasAttr, kidsOf, nodeTypeOf, parentOf, stillLeaving, tagOf, tooManyAttributes, type DeferRemoval } from "./leave-tree";
 
 /** Elements that run, embed, draw or redirect something: removed with their subtree. The ten of the eleven settings-assistant used that stay on the list (`img iframe embed
  *  video audio object link style script source`; its eleventh, `svg`, is judged by {@link SVG_TAGS} since 0.37.4), plus the document-level ones `remote-resources` removes too (`base` would send every
@@ -183,6 +189,9 @@ export interface LinkGuardOptions {
   /** An element with more attributes than this is removed with its subtree without being read (reading them is quadratic in Chromium).
    *  Default {@link DEFAULT_MAX_ATTRIBUTES} (1 000); `Infinity` switches the check off and gives the quadratic time back. */
   maxAttributes?: number | undefined;
+  /** A root in a live document with more `<object>` elements than this is emptied in one step, reported once (taking them one by one is quadratic in
+   *  Chromium; `leave-tree` limit 8). Default {@link DEFAULT_MAX_LIVE_OBJECTS} (1 000); `Infinity` switches the check off. */
+  maxObjects?: number | undefined;
   /** Who runs the removal of an element that holds a frame in the live document (`web/leave-tree`). Default:
    *  `setTimeout(remove, FRAME_REMOVAL_DELAY_MS)` of the element's window. */
   deferRemoval?: DeferRemoval | undefined;
@@ -254,11 +263,18 @@ export function neutralizeUnsafeLinksInTree(root: ParentNode, opts: LinkGuardOpt
 
   /** A local `<img>` the caller allowed: reduced to the attribute list, `srcset` kept only when every candidate is local. */
   const reduceImage = (el: Element, tag: string): void => {
+    // `name` and `id` go off an `<img>` that is out of its tree (see "An image with a name and an id"). A focused one stays: taking it out
+    // would fire `focusout` at ancestors.
+    const named = hasAttr(el, "name") && hasAttr(el, "id") && domGet<Element | null>(domGet<Document>(el, "ownerDocument"), "activeElement") !== el;
+    const parent = named ? parentOf(el) : null;
+    const next = parent === null ? null : domGet<Node | null>(el, "nextSibling");
+    if (parent !== null) domCall(parent, "removeChild", el);
     for (const a of attrsOf(el)) {
       const n = a.name.toLowerCase();
       if (!IMG_KEEP_ATTRS.has(n)) { dropAttr(el, a); report(tag, a.name, a.value); continue; }
       if (n === "srcset" && a.value.split(/[\s,]+/).some((t) => t !== "" && !localImage(t))) { dropAttr(el, a); report(tag, a.name, a.value); }
     }
+    if (parent !== null) domCall(parent, "insertBefore", el, next);
   };
 
   /** An `<svg>` whose whole subtree is shapes stays, reduced to plain attributes; any other element in it takes the whole `<svg>` out.
@@ -320,6 +336,9 @@ export function neutralizeUnsafeLinksInTree(root: ParentNode, opts: LinkGuardOpt
     }
     return false;
   };
+
+  const maxObjects = opts.maxObjects ?? DEFAULT_MAX_LIVE_OBJECTS;
+  if (emptiedForObjects(root, maxObjects)) { report("object", "", `more than ${String(maxObjects)} <object> elements in a live tree, all content removed`); return { removed }; }
 
   const stack: Element[] = [];
   const pushChildren = (parent: ParentNode): void => {

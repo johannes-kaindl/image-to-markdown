@@ -1,8 +1,8 @@
-// vendored from code-kit@0.119.0, src/ts/web/svg-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.123.0, src/ts/web/svg-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { CSS_RISKY, CSS_RISKY_PLAIN, DEFAULT_MAX_ATTRIBUTES, isLocalRef, normalizeUrlRef, trimUrlLikeBrowser } from "./safe-markdown";
 import { cssFragmentIds, decodeFragmentId, parseCssDeclarations, parseCssRules, type CssRule } from "./css-rules";
 import { errorMessage } from "./error-message";
-import { RASTER_COST_REFERENCE_WIDTH_PX, parseViewBoxSize, strokeEdgeRows, svgPathMeasure } from "./svg-size";
+import { RASTER_COST_REFERENCE_WIDTH_PX, SPARSE_SHAPE_MAX_ROWS, SPARSE_SHAPE_MAX_VERTICES, parseViewBoxSize, roundJoinCost, strokeEdgeRows, svgPathMeasure } from "./svg-size";
 
 /** Checks SVG text written by a model (or any untrusted source) BEFORE it is shown or stored. The guard REJECTS: it
  *  returns every problem it finds and never repairs, strips or rewrites the input. A silently cleaned SVG shows
@@ -124,8 +124,12 @@ export interface SvgGuardOptions {
  *  width, an upper bound of the pixel rows their edges cross. Both count every drawn instance (a `use`, a marker, a pattern).
  *  `edgeRows` is NOT part of `cost`: as `<img>` a filled zig-zag `<polygon>` over the full height of the picture took 29 / 64 / 138 ms for 2 000 / 5 000 /
  *  10 000 vertices (0.021 µs per row, linear), so within `maxBytes` (1 MB, about 90 000 such vertices) it stays near 1.1 s; drawn into a canvas it is nine
- *  times slower (576 ms for 5 000 at 600 px, 4 s at 2400), which `rasterRenderCost` charges. Measured 2026-12-09, chrome-headless-shell 153. */
-export type SvgGuardResult = { ok: true; svg: SVGSVGElement; cost: number; lineCost?: number; edgeRows?: number; bom?: true } | { ok: false; problems: SvgProblem[] };
+ *  times slower (576 ms for 5 000 at 600 px, 4 s at 2400), which `rasterRenderCost` charges. Measured 2026-12-09, chrome-headless-shell 153.
+ *  `sparseEdgeRows` (Welle 46) is the part of `edgeRows` from shapes that are cheap per row: drawn where they stand (not through a reference), no paint
+ *  server, no mask, filter, blend mode or `isolation` on the shape or around it, few vertices and short (`SPARSE_SHAPE_MAX_VERTICES`,
+ *  `SPARSE_SHAPE_MAX_ROWS` in `pure/svg-size`); `rasterRenderCost` weighs it lower.
+ *  `lineCost` also holds the extra for round joins and caps (`roundJoinCost`), which is part of `cost`. */
+export type SvgGuardResult = { ok: true; svg: SVGSVGElement; cost: number; lineCost?: number; edgeRows?: number; sparseEdgeRows?: number; bom?: true } | { ok: false; problems: SvgProblem[] };
 
 /** The weights of the render-cost model. Unit: about one microsecond of drawing time in Chromium at a picture width of
  *  `referenceWidthPx`, rounded UP from the measurement so the estimate errs on the side of rejecting.
@@ -160,6 +164,8 @@ export type SvgGuardResult = { ok: true; svg: SVGSVGElement; cost: number; lineC
  *    drop shadow = blur + 0.2. A CSS `filter: blur(Npx)` is counted like the SVG primitive at N px (30 px at viewBox 100:
  *    3.6 ms); how Chromium scales these pixels with the viewBox is NOT modelled (`blur(3px)` at viewBox 10: 3.8 ms each, 100
  *    elements at viewBox 10 368 ms against 35 ms at viewBox 600).
+ *  - Round joins and caps (Welle 46): a stroke with `stroke-linejoin` or `stroke-linecap` that may be `round` adds `roundJoinCost` (`pure/svg-size`), 0.2 per
+ *    vertex above 32 of one shape and pixel of stroke width. What the guard cannot read (`var()`) counts as round.
  *  - `feImage` 50: 46 µs per application, 1000 filtered elements 46 ms; a chain of 10 levels with 8 per level 13.4 s, 4 per
  *    level 0.5 s (Chromium's growth is polynomial; the estimate follows the nominal fan-out for `feImageLevels` levels).
  *  - Cheap and not counted: gradients with few or evenly spaced stops (0.14 ms per element, 4999 of them 0.7 s; but 4 000
@@ -256,6 +262,7 @@ export const SVG_RENDER_COST = {
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const XML_NS = "http://www.w3.org/XML/1998/namespace";
+const XHTML_NS = "http://www.w3.org/1999/xhtml";
 const DEFAULT_MAX_BYTES = 1_000_000;
 const DEFAULT_MAX_ELEMENTS = 5_000;
 const DEFAULT_MAX_DEPTH = 200;
@@ -466,7 +473,7 @@ function expandedCount(root: Element, byId: ReadonlyMap<string, Element>): numbe
 
 // ── Render cost ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-type Kind = "filter" | "mask" | "clip" | "paint" | "marker-start" | "marker-mid" | "marker-end" | "marker" | "dash" | "blend" | "animation" | "transform" | "scale" | "custom";
+type Kind = "filter" | "mask" | "clip" | "paint" | "marker-start" | "marker-mid" | "marker-end" | "marker" | "dash" | "blend" | "isolation" | "animation" | "transform" | "scale" | "custom";
 
 /** The properties the cost model reads. The vendor prefix is not part of the name; `--*` are custom properties (their
  *  values are what `var()` is replaced by). */
@@ -480,6 +487,7 @@ function kindOf(name: string): Kind | null {
     case "marker": case "marker-start": case "marker-mid": case "marker-end": return n;
     case "stroke-dasharray": return "dash";
     case "mix-blend-mode": return "blend";
+    case "isolation": return "isolation";
     case "animation": case "animation-name": return "animation";
     case "transform": return "transform";
     case "scale": return "scale";
@@ -496,6 +504,7 @@ function isRelevant(name: string, value: string, always = false): boolean {
   if (kind === "paint") return always || lc.includes("url(") || lc.includes("var(");
   if (kind === "dash") return true; // `none` matters too: it switches an inherited dash off
   if (kind === "blend") return lc.trim() !== "normal";
+  if (kind === "isolation") return lc.trim() !== "auto";
   if (kind === "transform" || kind === "scale") return lc.trim() !== "none";
   return true;
 }
@@ -810,6 +819,27 @@ interface StrokeDoc { sheet: boolean; sheetWidth: number; sheetMiter: number; an
 
 const STROKE_DECL = /(?:^|[;{\s])(stroke|stroke-width|stroke-miterlimit|vector-effect)\s*:\s*([^;}{]*)/gi;
 
+/** A CSS text that may set a round cap or join: any mention of `linecap` or `linejoin` that is not followed by a plain other value (`var()`, a list,
+ *  anything unread counts as round). Escapes and comments, which could hide the word, are refused before (`unsafe-css`). Linear. */
+const MAYBE_ROUND_CSS = /line(?:cap|join)(?!\s*:\s*(?:butt|square|miter|miter-clip|bevel|arcs)\s*(?:!\s*important\s*)?(?:[;}]|$))/i;
+const NOT_ROUND_VALUE = /^\s*(?:butt|square|miter|miter-clip|bevel|arcs|inherit|initial|unset|revert|revert-layer)\s*$/i;
+
+/** Whether the element itself may ask for round caps or joins (attribute or `style=`). */
+function declaresRound(el: Element): boolean {
+  for (const name of ["stroke-linecap", "stroke-linejoin"]) { const v = el.getAttribute(name); if (v !== null && !NOT_ROUND_VALUE.test(v)) return true; }
+  return MAYBE_ROUND_CSS.test(el.getAttribute("style") ?? "");
+}
+
+/** Which shapes may be drawn with round caps or joins: everything when a `<style>` may say so, what is drawn through a reference when anything in the
+ *  document does (it inherits from where it is used), else what says so itself or through an ancestor. Each element is read once. */
+function roundTest(all: Element[]): (el: Element, viaReference: boolean) => boolean {
+  const sheet = all.some((el) => el.namespaceURI === SVG_NS && el.localName === "style" && MAYBE_ROUND_CSS.test(el.textContent ?? ""));
+  const own = new Set(all.filter(declaresRound));
+  const inherited = new Set<Element>();
+  for (const el of all) { const parent = el.parentElement; if (own.has(el) || (parent !== null && inherited.has(parent))) inherited.add(el); } // document order: a parent comes first
+  return (el, viaReference) => sheet || inherited.has(el) || (viaReference && own.size > 0);
+}
+
 function strokeDecls(el: Element): Map<string, string> {
   const out = new Map<string, string>();
   for (const name of ["stroke", "stroke-width", "stroke-miterlimit", "vector-effect"]) { const v = el.getAttribute(name); if (v !== null) out.set(name, v); }
@@ -967,12 +997,14 @@ interface Effect {
   /** Dash period in user units; 0 switches a dash off. Of several declarations the smallest period counts. */
   dash?: number;
   blend: number;
+  /** `isolation` other than `auto`: the content is drawn into a layer of its own. */
+  isolated: boolean;
   /** Largest stretch of `transform`, and of the `scale` property, as upper bounds; both apply (0: not set). */
   bound: number;
   scaleBound: number;
   animated: boolean;
 }
-const newEffect = (): Effect => ({ filters: [], fnCost: 0, masks: [], clips: [], clipShapes: 0, inherit: {}, markers: {}, blend: 0, bound: 0, scaleBound: 0, animated: false });
+const newEffect = (): Effect => ({ filters: [], fnCost: 0, masks: [], clips: [], clipShapes: 0, inherit: {}, markers: {}, blend: 0, isolated: false, bound: 0, scaleBound: 0, animated: false });
 
 /** What a value reads as, once: `var()` expanded, lower-cased, and what is derived from it. One value is read once, however many elements carry it. */
 interface Read { value: string; lc: string; ids?: string[]; fn?: number; bound?: number; dash?: number; shapes?: { refused: string | null; shapes: number }; reported?: true }
@@ -1081,6 +1113,7 @@ function effectOf(decls: ReadonlyArray<readonly [string, string]>, reader: Reade
       case "transform": f.bound = Math.max(f.bound, rd.bound ??= transformBound(rd.value)); break;
       case "scale": f.scaleBound = Math.max(f.scaleBound, lc === "none" ? 1 : /^[\d.\s+eE-]+$/.test(lc) ? largest(numbers(lc).map(Math.abs)) : 1000); break;
       case "blend": f.blend = blendCost(rd.value); break;
+      case "isolation": f.isolated = true; break;
       case "dash": { const p = dashOf(rd, raw, reader.customs); f.dash = f.dash === undefined || f.dash === 0 ? p : p === 0 ? f.dash : Math.min(f.dash, p); break; }
       case "animation": f.animated = lc !== "none"; break;
       case "paint": if (lc !== "inherit" && lc !== "unset" && lc !== "revert") f[name.toLowerCase().endsWith("stroke") ? "stroke" : "fill"] = idsOf(); break;
@@ -1192,7 +1225,7 @@ function occurrences(counts: ReadonlyMap<string, number>): string[] {
 }
 
 /** Estimated drawing cost of the whole document, or `"cycle"`; pushes the problems the collection finds on the way. */
-interface CostParts { cost: number; lineCost: number; edgeRows: number }
+interface CostParts { cost: number; lineCost: number; edgeRows: number; sparseEdgeRows: number }
 
 function renderCost(root: Element, all: Element[], byId: ReadonlyMap<string, Element>, problems: SvgProblem[]): CostParts | number | "cycle" {
   const doc = root.ownerDocument;
@@ -1353,6 +1386,7 @@ function renderCost(root: Element, all: Element[], byId: ReadonlyMap<string, Ele
       fx.clipShapes = Math.max(fx.clipShapes, e.clipShapes);
       fx.fnCost = Math.max(fx.fnCost, e.fnCost);
       fx.blend = Math.max(fx.blend, e.blend);
+      if (e.isolated) fx.isolated = true;
       fx.bound = Math.max(fx.bound, e.bound);
       fx.scaleBound = Math.max(fx.scaleBound, e.scaleBound);
       if (e.animated) fx.animated = true;
@@ -1486,31 +1520,63 @@ function renderCost(root: Element, all: Element[], byId: ReadonlyMap<string, Ele
 
   if (findCycle(root, edges)) return "cycle";
   addExtra(root, styleCost);
-  const total = accumulate(root, (el, drawn) => ownCost(el, ctx, drawn) + (drawn ? (extra.get(el) ?? 0) : 0), (el) => edges.get(el) ?? [], C.feImageLevels, true);
-  if (total === "cycle") return total;
-  // The two parts a caller scales on its own (see `SvgGuardResult`), over the same graph and multiplicities, without the weights of the references.
-  const bare = (el: Element): CostEdge[] => (edges.get(el) ?? []).map((e) => ({ ...e, add: 0 }));
   const shape = (el: Element): boolean => el.namespaceURI === SVG_NS && SHAPES.has(el.localName) && el.localName !== "text";
-  const lineCost = accumulate(root, (el, drawn) => (drawn && shape(el) ? C.vertex * (ctx.vertices.get(el) ?? 0) : 0), bare, C.feImageLevels, true);
   const strokeDoc = strokeDocOf(all, Math.hypot(ctx.boxW, ctx.boxH));
+  const mayBeRound = roundTest(all);
   const minDash = Array.from(merged.values()).reduce((min, m) => ((m.dash ?? 0) > 0 && (min === 0 || (m.dash ?? 0) < min) ? (m.dash ?? 0) : min), 0);
-  const edgeRows = accumulate(root, (el, drawn) => {
-    if (!drawn || !shape(el)) return 0;
+  // What is drawn into a layer (a mask, a filter, a blend mode, `isolation`, on the element or around it) is not cheap per row: none of it is sparse.
+  const layered = new Set<Element>();
+  for (const el of all) { // document order: a parent comes first
+    const { fx } = merged.get(el) as Merged;
+    const parent = el.parentElement;
+    if (fx.masks.length > 0 || fx.filters.length > 0 || fx.fnCost > 0 || fx.blend > 0 || fx.isolated || (parent !== null && layered.has(parent))) layered.add(el);
+  }
+  /** What one drawn instance of a shape adds: its edge rows, the part of them that is sparse, and the extra for round joins and caps. */
+  const shapeParts = new Map<Element, { rows: number; sparse: number; round: number }>();
+  const geometryOf = (el: Element): { rows: number; sparse: number; round: number } => {
+    let g = shapeParts.get(el);
+    if (g !== undefined) return g;
     const via = referenced.has(el);
+    const m = merged.get(el) as Merged;
     const px = via ? Math.max(scaleOf.get(el) ?? ctx.scale, docPx) : scaleOf.get(el) ?? ctx.scale;
     const outline = shapeOutline(el, ctx);
     const stroke = strokeOf(el, strokeDoc, via);
-    if (stroke === null) return outline * px;
-    // `vector-effect: non-scaling-stroke` draws the width in screen pixels: in user units it is then width ÷ px, larger when px < 1
-    const width = strokeDoc.nonScaling ? Math.max(stroke.width, stroke.width / px) : stroke.width;
     // a dash: every piece has two caps (Fable review d1-nach, finding 2: a line of width 100 dashed "0.001 0.004" drew 4.7 s at 600 px, counted 0 caps);
     // the pieces are the dashed length ÷ the period (`pathLength` counts, Chromium dashes by it), for content behind a reference the shortest period anywhere
-    const period = via ? minDash : (merged.get(el)?.dash ?? 0);
+    const period = via ? minDash : (m.dash ?? 0);
     const pieces = period > 0 ? shapeLength(el, ctx) / period : 0;
-    return (outline + strokeEdgeRows(outline, strokeJoins(el) + 2 * pieces, width, stroke.miter, strokeDoc.diag)) * px;
-  }, bare, C.feImageLevels, true);
-  if (lineCost === "cycle" || edgeRows === "cycle") return "cycle";
-  return { cost: total, lineCost, edgeRows };
+    let rows = outline * px;
+    let round = 0;
+    if (stroke !== null) {
+      // `vector-effect: non-scaling-stroke` draws the width in screen pixels: in user units it is then width ÷ px, larger when px < 1
+      const width = strokeDoc.nonScaling ? Math.max(stroke.width, stroke.width / px) : stroke.width;
+      const joins = strokeJoins(el) + 2 * pieces;
+      rows = (outline + strokeEdgeRows(outline, joins, width, stroke.miter, strokeDoc.diag)) * px;
+      if (mayBeRound(el, via)) round = roundJoinCost(joins, width * px);
+    }
+    const plainPaint = (m.fill?.length ?? 0) === 0 && (m.stroke?.length ?? 0) === 0;
+    const sparse = !via && plainPaint && !layered.has(el) && (ctx.vertices.get(el) ?? 0) + 2 * pieces <= SPARSE_SHAPE_MAX_VERTICES && rows <= SPARSE_SHAPE_MAX_ROWS;
+    g = { rows, sparse: sparse ? rows : 0, round };
+    shapeParts.set(el, g);
+    return g;
+  };
+  const roundOf = (el: Element, drawn: boolean): number => (drawn && shape(el) ? geometryOf(el).round : 0);
+  const total = accumulate(root, (el, drawn) => ownCost(el, ctx, drawn) + (drawn ? (extra.get(el) ?? 0) : 0) + roundOf(el, drawn), (el) => edges.get(el) ?? [], C.feImageLevels, true);
+  if (total === "cycle") return total;
+  // The parts a caller scales on its own (see `SvgGuardResult`), over the same graph and multiplicities, without the weights of the references.
+  const bare = (el: Element): CostEdge[] => (edges.get(el) ?? []).map((e) => ({ ...e, add: 0 }));
+  const lineCost = accumulate(root, (el, drawn) => (drawn && shape(el) ? C.vertex * (ctx.vertices.get(el) ?? 0) : 0) + roundOf(el, drawn), bare, C.feImageLevels, true);
+  const edgeRows = accumulate(root, (el, drawn) => (drawn && shape(el) ? geometryOf(el).rows : 0), bare, C.feImageLevels, true);
+  const sparseEdgeRows = accumulate(root, (el, drawn) => (drawn && shape(el) ? geometryOf(el).sparse : 0), bare, C.feImageLevels, true);
+  if (lineCost === "cycle" || edgeRows === "cycle" || sparseEdgeRows === "cycle") return "cycle";
+  return { cost: total, lineCost, edgeRows, sparseEdgeRows };
+}
+
+/** Asked of the PROTOTYPE, with the element as receiver: a field of a form cannot stand in front of it (`web/leave-tree`, `domGet`; not imported, so that
+ *  a consumer of this module vendors nothing more for two reads). */
+function isXhtmlForm(el: Element): boolean {
+  const proto = Object.getPrototypeOf(el) as object;
+  return Reflect.get(proto, "localName", el) === "form" && Reflect.get(proto, "namespaceURI", el) === XHTML_NS;
 }
 
 /** One pass over every node of the document: processing instructions anywhere, comments and CDATA sections inside
@@ -1564,6 +1630,13 @@ export function checkSvg(input: string, options: SvgGuardOptions = {}): SvgGuard
   const root = doc.documentElement;
   if (doc.getElementsByTagName("parsererror").length > 0 || root === null) {
     return { ok: false, problems: [{ code: "parse-error", detail: "the text is not well-formed XML" }] };
+  }
+  // Before ANY property of an element is read (Welle 46): a `<form>` of the XHTML namespace is an HTMLFormElement in an XML document too, and a field
+  // named like a property of the form replaces it (`<h:input name="parentElement"/>`). Up to 0.121.0 a rect in such a form sent the walk up the parents
+  // in a circle for ever (Chromium 159), and `name="getAttribute"` made this function throw. A form is never allowed, so one is enough to refuse; the
+  // document itself cannot be covered this way (an XML document has no named properties, measured), so it is asked for its elements.
+  if (Array.from(doc.getElementsByTagName("*")).some(isXhtmlForm)) {
+    return { ok: false, problems: [{ code: "forbidden-element", element: "form", detail: `element in namespace "${XHTML_NS}" is not allowed` }] };
   }
   if (root.localName !== "svg" || root.namespaceURI !== SVG_NS) {
     return { ok: false, problems: [{ code: "not-svg", element: root.localName, detail: `root is <${root.localName}> in namespace "${root.namespaceURI ?? ""}", expected <svg> in ${SVG_NS} (xmlns missing?)` }] };
@@ -1642,7 +1715,7 @@ export function checkSvg(input: string, options: SvgGuardOptions = {}): SvgGuard
   else if (expanded > maxElements) problems.push({ code: "too-many-elements", detail: `${expanded} rendered instances (every <use> expanded) exceed the limit of ${maxElements}` });
 
   let cost = 0;
-  let parts: { lineCost: number; edgeRows: number } | null = null;
+  let parts: { lineCost: number; edgeRows: number; sparseEdgeRows: number } | null = null;
   // a <use> expansion past the element limit is refused already: the cost walk would only repeat the answer on a document built to be big
   if (expanded !== "cycle" && !(expanded > maxElements)) {
     let r: CostParts | number | "cycle";
@@ -1654,7 +1727,7 @@ export function checkSvg(input: string, options: SvgGuardOptions = {}): SvgGuard
     if (r === "cycle") problems.push({ code: "unsafe-markup", detail: "a reference (mask, clip-path, filter, marker or feImage) refers back to an element that contains it" });
     else {
       const c = typeof r === "number" ? r : r.cost;
-      if (typeof r !== "number") parts = { lineCost: r.lineCost, edgeRows: r.edgeRows };
+      if (typeof r !== "number") parts = { lineCost: r.lineCost, edgeRows: r.edgeRows, sparseEdgeRows: r.sparseEdgeRows };
       cost = c;
       // `!(c <= max)`: a NaN from absurd input is rejected, not waved through
       if (!(c <= maxRenderCost)) problems.push({ code: "too-costly", kind: "cost", cost: c, limit: maxRenderCost, detail: Number.isFinite(c) ? `estimated render cost ${String(Math.round(c))} exceeds the limit of ${String(maxRenderCost)} (about ${String(Math.round(c / 1000))} ms of Chromium drawing time at ${String(C.referenceWidthPx)} px width, limit ${String(Math.round(maxRenderCost / 1000))} ms)` : `estimated render cost unbounded exceeds the limit of ${String(maxRenderCost)}` });

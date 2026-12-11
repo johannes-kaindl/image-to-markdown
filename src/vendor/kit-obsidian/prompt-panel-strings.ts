@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/obsidian/prompt-panel-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/prompt-panel-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Texte des Auftrags-Fensters (`prompt-panel.ts`), Deutsch und Englisch vollständig, formatneutral.
 // Herkunft: svg-studio@0.1.4 `src/i18n/strings.ts` (`panelStrings()` und die Schlüssel `panel.*`, `run.aborted`, `run.start`, `accept.backupFailed`),
 // dort an das Format gebunden („Neues SVG“, „Panel“); hier ohne Format. Das Plugin überschreibt, was fachlich seins ist: Platzhalter, Beispiele,
@@ -36,8 +36,6 @@ export interface PromptPanelStrings {
   aborted: string;
   noEndpoint: string;
   openSettings: string;
-  emptyText: string;
-  examples: readonly string[];
   previewOf: (n: number) => string;
   previewNone: string;
   /** Überschrift der Vorschau, solange es noch keine Runde gibt und sie den Stand des Ziels zeigt. */
@@ -58,6 +56,8 @@ export interface PromptPanelStrings {
   noticeDone: (name: string) => string;
   /** Der Schnappschuss vor dem Überschreiben ist fehlgeschlagen; es wurde nichts geschrieben. */
   snapshotFailed: (path: string, reason: string) => string;
+  /** Nach einem Zurückholen nannte `deps.retarget` eine andere Datei: das Ziel bleibt, Übernehmen bricht ab. `path` ist die Datei des Ziels, `other` die genannte. */
+  retargetOtherFile: (path: string, other: string) => string;
 }
 
 export type PromptPanelStringsOverride = Partial<PromptPanelStrings> & { lang?: "en" | "de" };
@@ -87,8 +87,6 @@ export const PROMPT_PANEL_STRINGS_EN: PromptPanelStrings = {
   aborted: "Stopped.",
   noEndpoint: "No language model is set up yet.",
   openSettings: "Open settings",
-  emptyText: "Nothing created yet. Describe it in words.",
-  examples: [],
   previewOf: (n) => `Preview of round ${n}`,
   previewNone: "No preview yet.",
   previewBase: "Current state",
@@ -104,6 +102,7 @@ export const PROMPT_PANEL_STRINGS_EN: PromptPanelStrings = {
   statusWaiting: (name) => `${name}: result waiting`,
   noticeDone: (name) => `${name}: the result is ready. Open the window to review it.`,
   snapshotFailed: (path, reason) => `Could not back up ${path} first: ${reason}`,
+  retargetOtherFile: (path, other) => `After restoring, the target pointed to ${other} instead of ${path}. Bring ${path} to the front and restore the version again; your rounds stay. Or discard the rounds and open the window on the file you want.`,
 };
 
 export const PROMPT_PANEL_STRINGS_DE: PromptPanelStrings = {
@@ -131,8 +130,6 @@ export const PROMPT_PANEL_STRINGS_DE: PromptPanelStrings = {
   aborted: "Abgebrochen.",
   noEndpoint: "Noch kein Sprachmodell eingerichtet.",
   openSettings: "Einstellungen öffnen",
-  emptyText: "Noch nichts erzeugt. Beschreibe es in Worten.",
-  examples: [],
   previewOf: (n) => `Vorschau von Runde ${n}`,
   previewNone: "Noch keine Vorschau.",
   previewBase: "Aktueller Stand",
@@ -148,6 +145,7 @@ export const PROMPT_PANEL_STRINGS_DE: PromptPanelStrings = {
   statusWaiting: (name) => `${name}: Ergebnis wartet`,
   noticeDone: (name) => `${name}: Das Ergebnis liegt vor. Öffne das Fenster, um es zu prüfen.`,
   snapshotFailed: (path, reason) => `Die Sicherung von ${path} vorab ist fehlgeschlagen: ${reason}`,
+  retargetOtherFile: (path, other) => `Nach dem Zurückholen zeigte das Ziel auf ${other} statt auf ${path}. Hole ${path} nach vorn und hole den Stand noch einmal zurück; deine Runden bleiben. Oder verwirf die Runden und öffne das Fenster auf der gewünschten Datei.`,
 };
 
 /** Grundsprache (EN ohne Angabe), Feld für Feld von `override` überlagert; ein ausdrückliches `undefined` überschreibt nichts. */

@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Added
+
+- The help row in the settings has a new button *Request a feature*.
+
+### Changed
+
+- SVG files with a tiny viewBox are now sent to the model at least 512 px wide, and SVG files over 1 MB are rejected before they are read.
+- The model bar in the sidebar only offers models that can read images; models the LLM Endpoint Manager marks as unable to see are hidden there.
+
+### Fixed
+
+- A description that is just an autolink keeps its angle brackets.
+
 ## [0.41.0] — 2026-12-10
 
 ### Added

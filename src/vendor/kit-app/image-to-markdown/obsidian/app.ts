@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/apps/image-to-markdown/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/image-to-markdown/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { type App, type Plugin, WorkspaceLeaf, Notice, Editor, Menu, Platform, type TFile } from "obsidian";
 import { migrateVisionModel, defaultSettings, ImageToMarkdownSettings, ImageToMarkdownSettingTab, migrateEndpoints, fmMapFromSettings } from "./settings";
 import { mergeSettings } from "../../../kit/settings";
@@ -62,6 +62,12 @@ function streamHandlers(onToken: (t: string) => void, onReasoning: (t: string) =
 
 /** Breiten, in denen ein SVG noch einmal gerastert wird, wenn es in Originalgröße `too-costly` oder `too-large` ist (siehe `imageDataUrl`). */
 const SVG_FALLBACK_WIDTHS = [1024, 768] as const;
+/** Kleiner geht kein SVG an das Modell: ein Symbol mit viewBox 24×24 käme sonst als 24 px breites Bild an. */
+const SVG_MIN_WIDTH = 512;
+/** Fläche, die das Vergrößern höchstens belegt (2048×2048); ein sehr schmales, hohes SVG bleibt lieber klein. */
+const SVG_UPSCALE_MAX_PX = 4_194_304;
+/** Byte-Grenze von `checkSvg` (code-kit `web/svg-guard`, dort nicht exportiert; ein Test hält beide gleich), schon vor dem Lesen geprüft. */
+const SVG_MAX_BYTES = 1_000_000;
 
 export class ImageToMarkdownApp {
   settings!: ImageToMarkdownSettings;
@@ -125,6 +131,8 @@ export class ImageToMarkdownApp {
       pluginId: this.plugin.manifest.id,
       caller: ENDPOINT_CALLER,
       capability: "vision",
+      // Nur Modelle anbieten, die Bilder lesen: ausgeblendet wird, was der Endpoint Manager als „no“ führt; „unknown“ und Modelle ohne Eintrag bleiben (den Hinweis gibt die Fähigkeitszeile).
+      modelFilter: ({ info }) => info?.vision !== "no",
       mode: MODE,   // kein maxTokens: i2m sendet kein Budget, ein abgeschnittenes Transkript meldet finish_reason length
       // Claude (Anthropic-API) des LLM Endpoint Managers ist ausdrücklich wählbar, „Automatisch“ nimmt es nie: Bilder gehen sonst ohne Rückfrage an einen Cloud-Anbieter (Kit 0.73.0).
       transports: { anthropic: "explicit" },
@@ -334,6 +342,8 @@ export class ImageToMarkdownApp {
    *  Tinte auf Transparenz. Wirft, wenn es abgelehnt wird oder sich nicht rastern lässt. */
   private async imageDataUrl(path: string, ext: string): Promise<string> {
     if (ext.toLowerCase() !== "svg") return binaryToDataUrl(await this.app.vault.adapter.readBinary(path), ext);
+    const size = (await this.app.vault.adapter.stat(path))?.size;
+    if (size !== undefined && size > SVG_MAX_BYTES) throw new Error(t("core.svgNotRendered", `${size} bytes exceed the limit of ${SVG_MAX_BYTES}`));
     const text = await this.app.vault.adapter.read(path);
     // Erst in Originalgröße; ist das zu teuer oder zu groß, kleiner (die Höhe folgt dem Seitenverhältnis). Die Kosten wachsen mit der Fläche:
     // gemessen in chrome-headless-shell 159 ist ein Diagramm mit 300 Linien und 100 Beschriftungen bei 800×600 ein PNG, bei 1600×1200 `too-costly`.
@@ -342,6 +352,10 @@ export class ImageToMarkdownApp {
     for (const width of SVG_FALLBACK_WIDTHS) {
       if (png.ok || (png.kind !== "too-costly" && png.kind !== "too-large")) break;
       png = await rasterizeSvg(text, { format: "png", background: "#ffffff", width });
+    }
+    if (png.ok && png.width < SVG_MIN_WIDTH) {
+      const larger = await rasterizeSvg(text, { format: "png", background: "#ffffff", width: SVG_MIN_WIDTH, maxPx: SVG_UPSCALE_MAX_PX });
+      if (larger.ok) png = larger;
     }
     if (!png.ok) throw new Error(t("core.svgNotRendered", png.detail));
     return binaryToDataUrl(png.bytes, "png");

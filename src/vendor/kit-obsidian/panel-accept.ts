@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/obsidian/panel-accept.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/panel-accept.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: 3d-codeblocks `src/obsidian/panel-accept.ts:20-287` (Übernehmen im Prompt-Panel, Spec Modell per Prompt § 6.3/§ 5), dazu
 // `json-editor/src/obsidian/repair-flow.ts:70-76` (Anhangpfad nie überschreiben, Text und binär) — Kit-Kandidat aus der Extraktionsprüfung SVG Studio
 // (2026-11-02, Gegenleser K6). Das Format steckt in `AcceptSpec` (Zaun-Sprache, Berechnung, Prüfung, Haken vor dem Schreiben), die Texte in
@@ -476,9 +476,15 @@ function selectionScope(note: string, from: EditorPos, to: EditorPos): ProposalS
  *  zweiten Prüfung der Spanne im selben Zug: hat sie sich dazwischen geändert, `noteChanged`, nichts geschrieben. `compute` bekommt die Markierung, nicht die Notiz, und liefert den Text für
  *  die Spanne; Leerraum an den Rändern bewahrt der Aufrufer (`splitSelectionAffix`, code-kit `editor-span`). Lesemodus lehnt auch bei `readingMode: "append"` ab: eine Markierung im
  *  Lesemodus gibt es nicht (geprüft über alle Blätter und noch einmal im Schreibzug). `retarget`: die Spanne des geschriebenen Textes, er selbst als Fingerabdruck, die neue Zeilenzahl
- *  (die nächste Runde arbeitet auf ihm weiter); ein leeres Ergebnis löscht die Markierung und hat kein `retarget`. Grenzen: eine geschlossene Notiz mit gemischten Zeilenenden kommt durchgehend
- *  als CRLF zurück (wie bei `editAtomic`), ein einzelnes `\r` zählt hier nicht als Zeilenende (CodeMirror zählt es), und steht nach einer Zeile darüber ein anderes Vorkommen genau an der
- *  alten Stelle, gilt es als „an der Stelle“ (wie beim Block). */
+ *  (die nächste Runde arbeitet auf ihm weiter); ein leeres Ergebnis löscht die Markierung und hat kein `retarget`.
+ *
+ *  Grenzen, jede mit Grund:
+ *  - Eine geschlossene Notiz mit gemischten Zeilenenden kommt durchgehend als CRLF zurück. Grund: geschrieben wird über `editAtomic`, das eine Notiz in einer Form liest und schreibt; die Mischung zeilenweise zu bewahren, wäre
+ *    ein zweiter Schreibweg neben dem geprüften.
+ *  - Ein einzelnes `\r` zählt hier nicht als Zeilenende, CodeMirror zählt es. Gemessen in 1.15.1 (`pilot/auswahl-cr.ts`, 2026-12-10): der offene Editor liefert die Notiz mit `\n`, geschrieben wird an der markierten Stelle; ist die
+ *    Notiz inzwischen geschlossen, passen die Zeilen nicht und es kommt `selectionChanged`, nichts wird geschrieben. Grund, es dabei zu lassen: die Folge ist eine Ablehnung, nie ein Schreiben an falscher Stelle. Ein BOM stört weder offen
+ *    noch geschlossen (dieselbe Messung).
+ *  - Steht nach einer Zeile darüber ein anderes Vorkommen genau an der alten Stelle, gilt es als „an der Stelle“ (wie beim Block). Grund: der Fingerabdruck ist der markierte Text selbst; zwei gleiche Texte unterscheidet er nicht. */
 async function acceptIntoSelection(env: AcceptEnv, spec: AcceptSpec, t: SelectionTarget, heard: ChangeFeedback[]): Promise<AcceptOutcome> {
   const { strings, app } = env;
   if (onlyInReadingView(env, t.path)) return { ok: false, message: strings.noteInReadingView };

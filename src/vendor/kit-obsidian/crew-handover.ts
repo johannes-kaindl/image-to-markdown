@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.143.0, src/obsidian/crew-handover.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/crew-handover.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Die Übergabe-Hülle zur Crews-API von vault-crews (Welle 40, kw40d; Spec vault-crews „Plugin-API für vault-crews“ 2026-11-14, Abschnitt Kit-Bausteine; Vertrag `pure/vault-crews-source`).
 //
 // Ein erzeugendes Plugin (image-to-markdown als erster Konsument, später jedes, das Notizen anlegt) übergibt eine frisch geschriebene Notiz an die Crew, die der Nutzer in seiner Einstellung gewählt
