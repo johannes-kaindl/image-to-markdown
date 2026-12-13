@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.149.0, src/obsidian/non-utf8-linkers.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/obsidian/non-utf8-linkers.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: obsidian-kit selbst (Welle 44, Posten a2; Task „Verschieben schreibt verlinkende Nicht-UTF-8-Notizen neu und zerstört Umlaute“). Träger: `apps/vault-crews/obsidian/vault-port`
 // (Vorprüfung von `note.move`) und `obsidian/run-snapshot` (Vorprüfung beim Zurückschieben eines Zugs).
 //
@@ -10,6 +10,7 @@
 // kann fehlen; die Grenze ist die des Caches, den Obsidian auch zum Nachziehen nimmt. Die verschobene Datei selbst zählt nicht (ihr Vorabstand ist Sache des Schnappschusses).
 
 import type { App } from "obsidian";
+import { linkSourcesTo, type ResolvedLinks } from "../kit/link-sources";
 import { strictText } from "./file-snapshot";
 
 /**
@@ -17,11 +18,10 @@ import { strictText } from "./file-snapshot";
  * im Zweifel wird nicht verschoben. Eine Quelle, die es nicht mehr gibt (veralteter Cache), zählt nicht.
  */
 export async function nonUtf8Linkers(app: App, path: string): Promise<string[]> {
-  const resolved = (app.metadataCache as { resolvedLinks?: Record<string, Record<string, number>> } | undefined)?.resolvedLinks ?? {};
+  const resolved = (app.metadataCache as { resolvedLinks?: ResolvedLinks } | undefined)?.resolvedLinks;
   const adapter = app.vault.adapter;
   const bad: string[] = [];
-  for (const [source, targets] of Object.entries(resolved)) {
-    if (source === path || !Object.hasOwn(targets, path)) continue;
+  for (const source of linkSourcesTo(resolved, (target) => target === path, { skip: (s) => s === path }).keys()) {
     try {
       if (!(await adapter.exists(source))) continue;
       if (strictText(await adapter.readBinary(source)) === null) bad.push(source);

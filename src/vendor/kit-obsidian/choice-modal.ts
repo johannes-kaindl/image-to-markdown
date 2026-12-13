@@ -1,5 +1,6 @@
-// vendored from obsidian-kit@0.149.0, src/obsidian/choice-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/obsidian/choice-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, ButtonComponent, Modal } from "obsidian";
+import { applyDestructive } from "./confirm";
 
 export interface ChoiceOption<T extends string> {
   /** Was `askChoice` bei dieser Wahl liefert. */
@@ -8,6 +9,9 @@ export interface ChoiceOption<T extends string> {
   label: string;
   /** Hauptknopf (`setCta`). Höchstens einer je Dialog sinnvoll, das Kit erzwingt es nicht. */
   cta?: boolean;
+  /** Die Wahl zerstört etwas (Löschen, Überschreiben): der Knopf ist wie in `confirmAction` als zerstörend markiert (`applyDestructive`) und nie Hauptknopf (`cta` zählt dann nicht).
+   *  Vorausgewählt ist im Dialog nichts, Enter löst also keine Wahl aus. */
+  destructive?: boolean;
 }
 
 export interface ChoiceOptions<T extends string> {
@@ -22,6 +26,8 @@ export interface ChoiceOptions<T extends string> {
   /** Optionaler Körper-Hook: zeichnet eigenes DOM (Diff, Zusammenfassung, Liste) zwischen `message` und die Knopfzeile.
    *  Bekommt das `contentEl` des Dialogs und hängt seine Kinder dort an; Knöpfe, Esc und Auflösung bleiben beim Dialog. */
   render?: (contentEl: HTMLElement) => void;
+  /** Ein Abbruch schließt den offenen Dialog und zählt als `null` (wie `confirmAction`; koda-agent bricht die Schreibbestätigung so ab). */
+  signal?: AbortSignal;
 }
 
 /** Auswahl-Dialog mit drei und mehr Antworten (das Kit-`confirmAction` ist zweiwertig).
@@ -30,6 +36,7 @@ export interface ChoiceOptions<T extends string> {
  *  Knopf-Reihenfolge und Container folgen UI-STANDARD § 2: nativer `modal-button-container`, Abbrechen links, die Antworten rechts davon. */
 class ChoiceModal<T extends string> extends Modal {
   private done: ((value: T | null) => void) | null;
+  private readonly abort = (): void => { this.finish(null); };
 
   constructor(app: App, private readonly opts: ChoiceOptions<T>, done: (value: T | null) => void) {
     super(app);
@@ -49,8 +56,10 @@ class ChoiceModal<T extends string> extends Modal {
     }
     for (const option of this.opts.options) {
       const b = new ButtonComponent(btns).setButtonText(option.label).onClick(() => { this.finish(option.value); });
-      if (option.cta === true) b.setCta();
+      if (option.destructive === true) applyDestructive(b);
+      else if (option.cta === true) b.setCta();
     }
+    this.opts.signal?.addEventListener("abort", this.abort);
   }
 
   onClose(): void {
@@ -62,6 +71,7 @@ class ChoiceModal<T extends string> extends Modal {
     if (!this.done) return;
     const cb = this.done;
     this.done = null;
+    this.opts.signal?.removeEventListener("abort", this.abort);
     cb(value);
     this.close();
   }
@@ -70,6 +80,7 @@ class ChoiceModal<T extends string> extends Modal {
 /** Öffnet den Dialog; löst mit dem Wert der gewählten Option auf, mit `null` bei Esc, Klick daneben, Schließen oder dem Abbrechen-Knopf.
  *  @example const wahl = await askChoice(app, { title: "Wohin?", options: [{ value: "neu", label: "Neue Datei", cta: true }, { value: "ersetzen", label: "Ersetzen" }, { value: "anhaengen", label: "Anhängen" }] }); */
 export function askChoice<T extends string>(app: App, opts: ChoiceOptions<T>): Promise<T | null> {
+  if (opts.signal?.aborted === true) return Promise.resolve(null);
   return new Promise((resolve) => {
     new ChoiceModal<T>(app, opts, resolve).open();
   });

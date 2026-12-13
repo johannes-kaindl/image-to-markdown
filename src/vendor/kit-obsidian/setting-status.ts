@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.149.0, src/obsidian/setting-status.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/obsidian/setting-status.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { Setting } from "obsidian";
 import { buildStatus, paintStatus, type StatusPhase } from "./status-indicator";
 
@@ -13,6 +13,14 @@ export function kitTexts<T extends object>(base: { en: T; de: T }, override: (Pa
 /** Interner Helfer der Zeilen-Bausteine: `{name}` durch den Wert ersetzen; unbekannte Namen bleiben stehen. */
 export function fillText(text: string, values: Readonly<Record<string, string>>): string {
   return text.replace(/\{(\w+)\}/g, (all, name: string) => (Object.prototype.hasOwnProperty.call(values, name) ? values[name] ?? "" : all));
+}
+
+/** Interner Helfer der Zeilen-Bausteine: der Wert einer Einstellung für eine deklarative Definition. Obsidian zeichnet aus derselben Definition erneut; ein beim Bau mitgegebener Wert wäre danach veraltet.
+ *  Eine Funktion wird bei jedem Lesen gefragt; ein fester Wert folgt dem, was die Zeile selbst gespeichert hat (`wrote`). */
+export function heldValue<T extends string | number | boolean>(value: T | (() => T)): { read: () => T; wrote: (next: T) => void } {
+  if (typeof value === "function") return { read: value, wrote: () => {} };
+  let held: T = value;
+  return { read: () => held, wrote: (next) => { held = next; } };
 }
 
 export interface SettingStatusLine {

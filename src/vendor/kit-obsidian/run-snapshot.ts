@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.149.0, src/obsidian/run-snapshot.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/obsidian/run-snapshot.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: obsidian-transmute `src/obsidian/snapshot-io.ts:21` (`writeSnapshot`, `finalizeSnapshot`, `restoreSnapshot`, `rotateSnapshots`; bestes Exemplar), settings-assistant
 // `src/obsidian/snapshots.ts:34` (`beginSnapshot` mit `existed`, `pruneSnapshots` mit `protect`, `freeDirName`), vault-crews `src/obsidian/snapshot-store.ts:19` (`capture` je Schreibvorgang,
 // `captureMove`, `finalize`, GFS mit `keepNewest`). Divergenz-Lauf 2026-11-25, Task „Schnappschuss je Lauf mit Manifest und Rückholen“, gebaut Welle 39 (kw39c). Der reine Teil (Format,
@@ -47,6 +47,26 @@
 // Kit-GFS (`selectGfsRetention`, Vorgabe `DEFAULT_GFS_POLICY`) über alle Läufe des Plugins, neue und alte zusammen. Der jüngste Lauf bleibt immer (`keepNewest`), der eben
 // abgeschlossene auch (`protect`), dazu was der Träger über `keep` nennt. Ein Fehler beim Ausdünnen macht den Lauf nicht ungültig.
 //
+// ── Versiegelt (`seal`) ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// Mit `seal` liegen im Lauf-Ordner nur `manifest.sealed` und `files/<Nummer>.sealed`: kein Klartext, kein Pfad, kein Dateiname aus dem Vault (Spec pseudonymisierung-im-stapel §5).
+// - **Versiegelt wird JSON**, nie der nackte Text: Ein BOM steht so nicht am Anfang, wo ein `TextDecoder` im `open` des Aufrufers ihn abzöge.
+// - **Bindung:** Das versiegelte Manifest nennt Plugin, Lauf-Ordner und den SHA-256 jedes Vorabstands. Ein unter anderen Namen kopierter Lauf und vertauschte Vorabstände öffnen sich nicht.
+// - **Fail-closed:** Jedes Versiegelte wird VOR dem Schreiben probeweise geöffnet. Wirft `seal`, oder liefert `open` etwas anderes als den Text, wird nichts geschrieben und `capture` wirft.
+// - **Vertrag von `open`:** falscher oder vorgedrehter Schlüssel, beschädigte Daten: `null`. Gesperrt oder vorübergehend nicht möglich: `open` WIRFT. Nur das erste ist endgültig.
+// - **Nicht zu öffnen** (`open` liefert `null`, das geöffnete JSON ist kaputt oder die Bindung passt nicht): `listRuns` liefert nur Zeit und `sealed: true`, alles Lesende wirft `RunLockedError`,
+//   der Dialog bietet das Verwerfen an (`discardRun`).
+// - **Zustand unbekannt** (`open` wirft oder die Datei lässt sich nicht lesen): `listRuns` liefert zusätzlich `unavailable: true`, alles Lesende wirft `RunUnavailableError`; kein Verwerfen wird angeboten,
+//   und `pruneRuns` lässt den Lauf liegen (ebenso jeden versiegelten Lauf, wenn der Aufrufer kein `seal` mitgibt).
+// - **Stapel:** Wer viele Dateien schreibt, ruft `capture` EINMAL mit allen Pfaden vor dem ersten Schreiben, nie je Datei: Jeder Aufruf schreibt das ganze Manifest (gemessen an 1.15.1:
+//   je Datei bei 2000 Dateien 22 s, ein Aufruf mit 1000 Dateien 0,2 bis 1 s).
+// - **Außerhalb dieses Bausteins:** Obsidian selbst schreibt Pfade angelegter und umbenannter Dateien nach `.obsidian/workspace.json` (`lastOpenFiles`).
+// - **Ein Klartext-Manifest wird ignoriert.** Ein Aufrufer mit `seal` liest im Lauf-Baum nur `manifest.sealed`; ein Ordner nur mit `manifest.json` zählt als `unreadable`. Als Altlauf
+//   behandelt, könnte ein über Sync untergeschobenes Manifest beliebigen Inhalt als rückholbaren Lauf anbieten und die Versiegelung damit aushebeln. Aus demselben Grund gibt es
+//   `seal` nicht zusammen mit `legacy`. Wer auf `seal` umstellt, verwirft seine Klartext-Läufe vorher (sie werden weder gelesen noch ausgedünnt).
+// - **Nur Text:** `capture` und `captureMove` lehnen eine Datei ab, deren Bytes kein UTF-8 sind, bevor etwas geschrieben wird; `bareBinaryMoves` gibt es nicht (es legte eine Byte-Kopie in den Ordner).
+// - **Meldungen** (Würfe und `failed[].message`) nennen weder Pfad noch Inhalt; fremde Meldungen (Adapter, `seal`) werden ersetzt, nie als `cause` angehängt. Die Felder `path` und
+//   `linkerBlocked` tragen Pfade als Daten für die Oberfläche; der Aufrufer protokolliert sie nicht.
+//
 // ── Schreibwege ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // `io` liest und schreibt die Dateien des Laufs (nicht die Schnappschüsse). Die Vorgabe `vaultRunIo(app)` nimmt für Dateien im Vault-Index die Vault-API (`modify`, `create`,
 // `fileManager.renameFile` zieht Links nach, `fileManager.trashFile` folgt der Papierkorb-Einstellung) und für Dateien außerhalb des Index (`configDir`) den Adapter.
@@ -94,10 +114,11 @@ import { isVaultContentPath } from "../kit/vault-write-guard";
 import { nonUtf8Linkers } from "./non-utf8-linkers";
 import { errorMessage } from "../kit/error-message";
 import { ensureDir } from "../kit/ensure-dir";
-import { DEFAULT_GFS_POLICY, type GfsCalendar, type GfsPolicy, selectGfsRetention, stampedName } from "../kit/rotation";
+import { isRecord } from "../kit/is-record";
+import { DEFAULT_GFS_POLICY, type GfsCalendar, type GfsPolicy, selectGfsRetention, stampedName, timeFromStampedName } from "../kit/rotation";
 import { sha256Hex, sha256HexUtf8 } from "../kit/sha256";
 import {
-  type LegacyRunFormat, type RunManifest, type RunRestoreStep, RUN_MANIFEST_VERSION, finishRunManifest, isRestorable, isSafeRunPath, matchesStoredHash, parseRunManifest,
+  type LegacyRunFormat, type RunManifest, type RunRestoreStep, RUN_MANIFEST_VERSION, checkRunManifest, finishRunManifest, isRestorable, isSafeRunPath, matchesStoredHash, parseRunManifest,
   planRunRestore, readLegacyRunManifest, recordRunMove, runTextHash, serializeRunManifest,
 } from "../kit/run-manifest";
 import { RUN_TREE, strictText } from "./file-snapshot";
@@ -117,8 +138,35 @@ export interface RunLegacy {
   dir: string;
 }
 
+/** Versiegelung eines Laufs, etwa über den Umschlag aus code-kit (`key-envelope`) mit dem Schlüssel des Aufrufers. */
+export interface RunSeal {
+  seal(text: string): Promise<ArrayBuffer>;
+  /**
+   * `null`: mit diesem Schlüssel nie (mehr) zu öffnen (falscher oder vorgedrehter Schlüssel, beschädigte Daten). Der Lauf wird dann zum Verwerfen angeboten.
+   * Gesperrt oder vorübergehend nicht möglich (Plugin gesperrt, Schlüsselspeicher nicht erreichbar): `open` WIRFT. Nie `null` dafür, sonst verwirft der Nutzer einen heilen Lauf.
+   */
+  open(data: ArrayBuffer): Promise<string | null>;
+}
+
+/** Fehler eines versiegelten Laufs; die Meldung nennt weder Pfad noch Inhalt. */
+export class SealedRunError extends Error {
+  override name = "SealedRunError";
+}
+
+/** Der Lauf liegt versiegelt da und lässt sich nicht öffnen: ohne `seal`, mit einem anderen Schlüssel oder beschädigt. */
+export class RunLockedError extends SealedRunError {
+  override name = "RunLockedError";
+}
+
+/** Gerade nicht zu lesen (`open` warf oder die Datei ließ sich nicht lesen): über den Lauf ist nichts gesagt. Nie verwerfen; später erneut oder erst entsperren. */
+export class RunUnavailableError extends SealedRunError {
+  override name = "RunUnavailableError";
+}
+
 export interface RunSnapshotOptions {
   pluginId: string;
+  /** Vorabstände und Manifest nur versiegelt schreiben und nur über `open` lesen (Kopf dieses Moduls, „Versiegelt“). Nicht mit `legacy` oder `bareBinaryMoves`. */
+  seal?: RunSeal;
   legacy?: RunLegacy;
   io?: RunSnapshotIo;
   policy?: GfsPolicy;
@@ -143,6 +191,10 @@ export interface RunInfo {
   manifest: RunManifest;
   legacy: boolean;
   time: number;
+  /** Versiegelt und nicht zu öffnen: `manifest` ist dann ein Platzhalter ohne Einträge und ohne Herkunft, gültig sind nur `id` und `time`. Verwerfen mit `discardRun`. */
+  sealed?: true;
+  /** Nur zusammen mit `sealed`: gerade nicht zu lesen (`RunUnavailableError`). Ob der Lauf heil ist, ist unbekannt: nicht verwerfen. */
+  unavailable?: true;
 }
 
 export interface RunHandle {
@@ -209,6 +261,69 @@ function assertAsWritten(own: Written, manifest: RunManifest, whole: boolean, id
 function checkOptions(o: RunSnapshotOptions): void {
   if (!isValidPluginId(o.pluginId)) throw new Error(`not a safe plugin id: ${JSON.stringify(o.pluginId)}`);
   if (o.legacy && !isSafeRunPath(o.legacy.dir)) throw new Error(`not a safe legacy dir: ${JSON.stringify(o.legacy.dir)}`);
+  if (o.seal && o.legacy) throw new Error("seal cannot be combined with legacy: legacy runs are plain text");
+  if (o.seal && (o.bareBinaryMoves === true || o.holdBareMoves === true)) throw new Error("seal cannot be combined with bareBinaryMoves: moving a binary file keeps a plain byte copy");
+}
+
+const SEALED_MANIFEST = "manifest.sealed";
+/** Kennung eines Kit-Laufs; nur ein solcher Ordner kann versiegelt sein (und als Ganzes verworfen werden). */
+const KIT_RUN_ID = new RegExp(`^snapshots/${RUN_TREE}/[^/]+$`);
+
+/** Im versiegelten Lauf verlässt keine fremde Meldung den Baustein: sie kann Pfade oder Inhalt nennen. Ein Fehlercode (`ENOSPC`) bleibt. */
+function hushed(error: unknown, what: string): SealedRunError {
+  if (error instanceof SealedRunError) return error;
+  const code = (error as { code?: unknown } | null)?.code;
+  return new SealedRunError(`sealed run: ${what} failed${typeof code === "string" && /^[A-Z][A-Z0-9_]{1,30}$/.test(code) ? ` (${code})` : ""}`);
+}
+
+async function hush<T>(seal: RunSeal | undefined, what: string, f: () => Promise<T>): Promise<T> {
+  if (!seal) return f();
+  try { return await f(); } catch (error) { throw hushed(error, what); }
+}
+
+/** Versiegelt `text` und prüft, dass er sich wieder öffnen lässt, bevor der Aufrufer etwas schreibt. */
+async function sealChecked(seal: RunSeal, text: string): Promise<ArrayBuffer> {
+  let data: ArrayBuffer;
+  let back: string | null;
+  try {
+    data = await seal.seal(text);
+    back = await seal.open(data.slice(0));
+  } catch { throw new SealedRunError("sealed run: sealing failed; nothing was written"); }
+  if (back !== text) throw new SealedRunError("sealed run: the sealed data does not open again; nothing was written");
+  return data;
+}
+
+/** Das JSON einer versiegelten Datei; `undefined`, wenn sie fehlt, `open` `null` liefert oder der Klartext kein JSON ist. Scheitert das Lesen oder wirft `open`: `RunUnavailableError`. */
+async function openSealed(adapter: DataAdapter, seal: RunSeal, file: string): Promise<unknown> {
+  let text: string | null;
+  try {
+    if (!(await adapter.exists(file))) return undefined;
+    text = await seal.open(await adapter.readBinary(file));
+  } catch { throw new RunUnavailableError("sealed run: it cannot be read right now; try again later or unlock first"); }
+  if (text === null) return undefined;
+  try { return JSON.parse(text) as unknown; } catch { return undefined; }
+}
+
+/** Das geöffnete Manifest eines Laufs samt SHA-256 je Vorabstand; `null`, wenn es sich nicht öffnen lässt oder nicht zu diesem Plugin und Ordner gehört. Wirft wie `openSealed`. */
+async function openSealedRun(adapter: DataAdapter, seal: RunSeal, pluginId: string, dir: string): Promise<{ manifest: RunManifest; hashes: ReadonlyMap<string, string> } | null> {
+  const doc = await openSealed(adapter, seal, `${dir}/${SEALED_MANIFEST}`);
+  if (!isRecord(doc) || doc.plugin !== pluginId || doc.run !== dir.slice(dir.lastIndexOf("/") + 1) || !isRecord(doc.saved)) return null;
+  const manifest = checkRunManifest(doc.manifest);
+  if (!manifest) return null;
+  const hashes = new Map<string, string>();
+  for (const e of manifest.entries) {
+    if (e.saved === null) continue;
+    const hash = Object.prototype.hasOwnProperty.call(doc.saved, e.saved) ? doc.saved[e.saved] : undefined;
+    if (typeof hash !== "string") return null;
+    hashes.set(e.saved, hash);
+  }
+  return { manifest, hashes };
+}
+
+/** Der Text eines versiegelten Vorabstands (mit BOM, wenn die Datei einen trug); `null`, wenn er sich nicht öffnen lässt oder nicht der ist, den das Manifest nennt. Wirft wie `openSealed`. */
+async function readSealedPreImage(adapter: DataAdapter, seal: RunSeal, file: string, hash: string | undefined): Promise<string | null> {
+  const doc = await openSealed(adapter, seal, file);
+  return isRecord(doc) && typeof doc.text === "string" && sha256HexUtf8(doc.text) === hash ? doc.text : null;
 }
 
 async function exists(adapter: DataAdapter, path: string): Promise<boolean> {
@@ -348,9 +463,13 @@ export async function startRunSnapshot(
   let manifest: RunManifest = { version: RUN_MANIFEST_VERSION, at: "", origin: o.origin, entries: [] };
   if (o.meta !== undefined) manifest.meta = o.meta;
   const hashes = new Map<string, string>();
+  const seal = o.seal;
   const writeManifest = async (m: RunManifest): Promise<void> => {
     const text = serializeRunManifest(m);
-    await adapter.write(`${dir}/manifest.json`, text);
+    if (seal) {
+      const saved = Object.fromEntries(m.entries.flatMap((e) => (e.saved === null ? [] : [[e.saved, hashes.get(e.saved)]])));
+      await adapter.writeBinary(`${dir}/${SEALED_MANIFEST}`, await sealChecked(seal, JSON.stringify({ sealedRun: 1, plugin: o.pluginId, run: name, manifest: m, saved })));
+    } else await adapter.write(`${dir}/manifest.json`, text);
     writtenRuns(app).set(dir, { text, saved: hashes });
   };
   // Ordner und Manifest entstehen zusammen: Scheitert eines, bleibt kein Ordner liegen. Nur unter einer Reservierung von `dir` rufen.
@@ -408,22 +527,35 @@ export async function startRunSnapshot(
     }
   };
 
+  let sealedFiles = 0;
+  /** Vor jedem Schreiben: Ein versiegelter Lauf sichert nur Text, und die Ablehnung nennt keinen Namen. */
+  const requireSealable = async (paths: readonly string[]): Promise<void> => {
+    if (!seal) return;
+    for (const [i, path] of paths.entries()) {
+      if (isSafeRunPath(path) && (await binaryHash(adapter, path)) !== null) {
+        throw new SealedRunError(`sealed run: file ${i + 1} of ${paths.length} is not UTF-8 text and cannot be secured; nothing was written for this call`);
+      }
+    }
+  };
+  const preImage = (ref: string): Promise<string | null> => (seal ? readSealedPreImage(adapter, seal, `${dir}/${ref}`, hashes.get(ref)) : readPreImage(adapter, `${dir}/${ref}`));
   const seen = new Map<string, string | null>();
   const note = (path: string, text: string | null): void => { if (!seen.has(path)) seen.set(path, text); };
-  const save = async (path: string): Promise<string | null> => {
+  /** Sichert den Vorabstand. `text` (`null`: keine Datei) gehört erst nach dem Schreiben des Manifests in `secured()`. */
+  const save = async (path: string): Promise<{ saved: string | null; text: string | null }> => {
     if (!isSafeRunPath(path)) throw new Error(`not a safe path: ${JSON.stringify(path)}`);
     const data = await requireText(adapter, path);
     const text = await io.read(path);
-    if (text === null) { note(path, null); return null; }
+    if (text === null) return { saved: null, text };
     // `io.read` (vault.read) zieht einen BOM ab; der Vorabstand trägt ihn weiter, damit das Zurückholen die Bytes der Notiz wieder herstellt. Der Stand für Vergleiche bleibt der von `io.read`.
     const kept = data !== null && startsWithBom(data) && !text.startsWith(BOM) ? `${BOM}${text}` : text;
-    const saved = `files/${path}`;
+    // Versiegelt trägt der Name nur eine Nummer; sie zählt je Lauf weiter, kein Name wird ein zweites Mal beschrieben.
+    const saved = seal ? `files/${sealedFiles++}.sealed` : `files/${path}`;
     const target = `${dir}/${saved}`;
     await ensureDir(adapter, target.slice(0, target.lastIndexOf("/")));
-    await adapter.write(target, kept);
+    if (seal) await adapter.writeBinary(target, await sealChecked(seal, JSON.stringify({ text: kept })));
+    else await adapter.write(target, kept);
     hashes.set(saved, sha256HexUtf8(kept));
-    note(path, text);
-    return saved;
+    return { saved, text };
   };
 
   // Phase 2: je Pfad Text (`null`: fehlt) für `finishRunManifest`, dazu der Byte-Hash der Pfade, an denen der Lauf eine Binärdatei hinterlassen hat.
@@ -442,7 +574,7 @@ export async function startRunSnapshot(
       } else if (left.has(e.path)) after.set(e.path, given ?? null);
       else if (!e.existed) after.set(e.path, null);
       else if (e.saved !== null) {
-        const text = await readPreImage(adapter, `${dir}/${e.saved}`);
+        const text = await preImage(e.saved).catch(() => null);
         if (text !== null) after.set(e.path, stripBom(text));
       }
     }
@@ -468,34 +600,40 @@ export async function startRunSnapshot(
     id,
     manifest: () => manifest,
     secured: () => seen,
-    capture: (paths) => serial(async () => {
+    capture: (paths) => hush(seal, "securing", () => serial(async () => {
       if (paths.some((p) => manifest.entries.some((e) => e.path === p && e.existed && e.movedFrom !== undefined && e.saved === null))) throw new Error("only the move of this file is recorded; its content cannot be secured");
       const fresh = [...new Set(paths)].filter((p) => !known(p));
       if (fresh.length === 0) return;
       await securing(async () => {
+        await requireSealable(fresh);
         const entries = [];
+        const before: [string, string | null][] = [];
         for (const path of fresh) {
-          const saved = await save(path);
+          const { saved, text } = await save(path);
           entries.push({ path, existed: saved !== null, saved, afterHash: null });
+          before.push([path, text]);
         }
         await persist({ ...manifest, entries: [...manifest.entries, ...entries] });
+        for (const [path, text] of before) note(path, text);
       });
-    }),
-    captureMove: (from, to) => serial(() => securing(async () => {
+    })),
+    captureMove: (from, to) => hush(seal, "securing a move", () => serial(() => securing(async () => {
       if (!isSafeRunPath(to)) throw new Error(`not a safe path: ${JSON.stringify(to)}`);
       if (known(to)) throw new Error(`a run entry already sits at ${JSON.stringify(to)}; moving onto it is not recorded`);
       if (!isSafeRunPath(from)) throw new Error(`not a safe path: ${JSON.stringify(from)}`);
       const bare = o.holdBareMoves === true && (await binaryHash(adapter, from)) !== null;
-      const saved = known(from) || bare ? null : await save(from);
-      await persist(recordRunMove(manifest, from, to, saved));
+      if (!known(from) && !bare) await requireSealable([from]);
+      const before = known(from) || bare ? null : await save(from);
+      await persist(recordRunMove(manifest, from, to, before?.saved ?? null));
+      if (before) note(from, before.text);
       note(to, null);
-    })),
+    }))),
     discard: () => serial(async () => {
       if (removed) return;
       await adapter.rmdir(dir, true);
       removed = true;
     }),
-    finish: (left) => serial(async () => {
+    finish: (left) => hush(seal, "finishing", () => serial(async () => {
       if (removed) return { dropped: [] };
       if (manifest.entries.length === 0) {
         // Ein Lauf ohne Eintrag hat nichts bewirkt und nähme beim Ausdünnen einem echten den Platz. Lässt sich der Ordner nicht entfernen, gilt er wie jeder andere.
@@ -506,9 +644,9 @@ export async function startRunSnapshot(
       try {
         return { dropped: await pruneRuns(app, { ...o, protect: [id], now: new Date(Math.max(time, Date.now())) }) };
       } catch (error) {
-        return { dropped: [], pruneError: errorMessage(error) };
+        return { dropped: [], pruneError: seal ? hushed(error, "thinning").message : errorMessage(error) };
       }
-    }),
+    })),
   };
 }
 
@@ -558,7 +696,18 @@ export async function listRuns(app: App, o: RunSnapshotOptions): Promise<{ runs:
   };
   const kitDir = `${root}/snapshots/${RUN_TREE}`;
   for (const name of await folders(adapter, kitDir)) {
-    add(`snapshots/${RUN_TREE}/${name}`, parseRunManifest(await adapter.read(`${kitDir}/${name}/manifest.json`).catch(() => "")), false);
+    const id = `snapshots/${RUN_TREE}/${name}`;
+    const dir = `${kitDir}/${name}`;
+    if (await exists(adapter, `${dir}/${SEALED_MANIFEST}`)) {
+      let opened: Awaited<ReturnType<typeof openSealedRun>> = null;
+      let unknown = false;
+      if (o.seal) try { opened = await openSealedRun(adapter, o.seal, o.pluginId, dir); } catch { unknown = true; }
+      const time = opened ? NaN : (timeFromStampedName(name) ?? NaN);
+      if (opened) add(id, opened.manifest, false);
+      else if (Number.isFinite(time)) runs.push({ id, legacy: false, time, sealed: true, manifest: { version: RUN_MANIFEST_VERSION, at: new Date(time).toISOString(), origin: "", entries: [] }, ...(unknown ? { unavailable: true as const } : {}) });
+      else unreadable++;
+    } else if (o.seal) unreadable++; // ein Klartext-Manifest zählt für einen versiegelnden Aufrufer nicht (Kopf, „Versiegelt“)
+    else add(id, parseRunManifest(await adapter.read(`${dir}/manifest.json`).catch(() => "")), false);
   }
   if (o.legacy) {
     const legacyDir = `${root}/${o.legacy.dir}`;
@@ -581,9 +730,13 @@ export async function pruneRuns(
   // Ein Lauf, in dem eine Byte-Kopie liegt (`kept-….bak`: das Zurückschreiben scheiterte), hält die einzige Kopie der Bytes: er fällt nie.
   const holding: string[] = [];
   for (const r of runs) if ((await keptCopies(app.vault.adapter, `${root}/${r.id}`)).length > 0) holding.push(r.id);
-  const { drop } = selectGfsRetention(runs.map((r) => ({ name: r.id, time: r.time })), (o.now ?? new Date()).getTime(), {
-    policy: o.policy ?? DEFAULT_GFS_POLICY, calendar: o.calendar, keepNewest: true, protect: [...(o.protect ?? []), ...holding, ...(o.keep?.(runs) ?? [])],
-  });
+  const now = (o.now ?? new Date()).getTime();
+  // Unbekannt heißt behalten: ein Lauf, der gerade nicht zu lesen ist, und ohne `seal` jeder versiegelte, wird nie gestaffelt.
+  const known = runs.filter((r) => r.unavailable !== true && !(r.sealed === true && o.seal === undefined));
+  const protect = [...(o.protect ?? []), ...holding, ...(o.keep?.(runs) ?? [])];
+  // Lesbare und nicht zu öffnende Läufe (`sealed`) werden je für sich gestaffelt: Ein unlesbarer hielte sonst den Platz eines Tages, und der lesbare desselben Tages fiele.
+  const drop = [known.filter((r) => r.sealed !== true), known.filter((r) => r.sealed === true)].flatMap((group) =>
+    selectGfsRetention(group.map((r) => ({ name: r.id, time: r.time })), now, { policy: o.policy ?? DEFAULT_GFS_POLICY, calendar: o.calendar, keepNewest: true, protect }).drop);
   for (const id of drop) {
     await app.vault.adapter.rmdir(`${root}/${id}`, true);
     // Das Sitzungsgedächtnis bleibt: ein unter der alten Kennung neu untergeschobener Lauf weicht davon ab (Wurf), ein vom Sync unverändert zurückgebrachter nicht.
@@ -591,19 +744,40 @@ export async function pruneRuns(
   return drop;
 }
 
-/** Das Manifest, mit dem zurückgeholt wird: das geprüfte des Aufrufers (der Lauf muss noch da sein, sein Manifest wird nicht gelesen), sonst das auf der Platte. */
-async function manifestToRestore(app: App, o: RunSnapshotOptions & { id: string; checked?: CheckedRun }): Promise<RunManifest> {
+/** Das Manifest, mit dem zurückgeholt wird: das geprüfte des Aufrufers (der Lauf muss noch da sein, sein Manifest wird nicht gelesen), sonst das auf der Platte.
+ *  Dazu der Leser seiner Vorabstände. Ein versiegelter Lauf muss sich auch mit `checked` noch öffnen lassen: Ein inzwischen vorgedrehter Schlüssel wirkt sofort. */
+async function manifestToRestore(
+  app: App, o: RunSnapshotOptions & { id: string; checked?: CheckedRun },
+): Promise<{ manifest: RunManifest; preImage: (ref: string) => Promise<string | null> }> {
   checkOptions(o);
+  const adapter = app.vault.adapter;
+  const dir = `${pluginDir(app, o.pluginId)}/${o.id}`;
   const missing = new Error(`no readable run ${JSON.stringify(o.id)}`);
+  const checkedManifest = (): RunManifest => {
+    const manifest = parseRunManifest(serializeRunManifest((o.checked as CheckedRun).manifest));
+    if (!manifest) throw new Error(`not a safe manifest for run ${JSON.stringify(o.id)}`);
+    return manifest;
+  };
+  const sealedThere = KIT_RUN_ID.test(o.id) && isSafeRunPath(o.id) && (await exists(adapter, `${dir}/${SEALED_MANIFEST}`));
+  if (o.seal) {
+    if (!sealedThere) throw new SealedRunError("sealed run: no readable run");
+    const seal = o.seal;
+    const opened = await openSealedRun(adapter, seal, o.pluginId, dir);
+    if (!opened) throw new RunLockedError("sealed run: it cannot be opened");
+    return {
+      manifest: o.checked === undefined ? opened.manifest : checkedManifest(),
+      preImage: (ref) => readSealedPreImage(adapter, seal, `${dir}/${ref}`, opened.hashes.get(ref)),
+    };
+  }
+  if (sealedThere) throw new RunLockedError("sealed run: it cannot be opened without its seal");
+  const preImage = (ref: string): Promise<string | null> => readPreImage(adapter, `${dir}/${ref}`);
   if (o.checked === undefined) {
     const run = (await listRuns(app, o)).runs.find((r) => r.id === o.id);
     if (!run) throw missing;
-    return run.manifest;
+    return { manifest: run.manifest, preImage };
   }
-  if (!isSafeRunPath(o.id) || !(await exists(app.vault.adapter, `${pluginDir(app, o.pluginId)}/${o.id}/manifest.json`))) throw missing;
-  const manifest = parseRunManifest(serializeRunManifest(o.checked.manifest));
-  if (!manifest) throw new Error(`not a safe manifest for run ${JSON.stringify(o.id)}`);
-  return manifest;
+  if (!isSafeRunPath(o.id) || !(await exists(adapter, `${dir}/manifest.json`))) throw missing;
+  return { manifest: checkedManifest(), preImage };
 }
 
 /**
@@ -620,13 +794,17 @@ export function restorePathRule(app: App, o: { pluginId: string; id: string; all
  * Liest Manifest und Vorabstände eines Laufs EINMAL: der Stand, den ein Aufrufer prüft, zeigt und mit `checked` an `restoreRun` zurückgibt.
  * `allow`: Vorabstände nur für Einträge, deren Pfade (`path` und `movedFrom`) es alle zulässt. Ein fehlender oder nicht textlicher Vorabstand bleibt weg (`missing`).
  */
-export async function readCheckedRun(app: App, o: RunSnapshotOptions & { id: string; allow?: (path: string) => boolean }): Promise<CheckedRun> {
-  const manifest = await manifestToRestore(app, o);
+export function readCheckedRun(app: App, o: RunSnapshotOptions & { id: string; allow?: (path: string) => boolean }): Promise<CheckedRun> {
+  return hush(o.seal, "reading the run", () => checkedRun(app, o));
+}
+
+async function checkedRun(app: App, o: RunSnapshotOptions & { id: string; allow?: (path: string) => boolean }): Promise<CheckedRun> {
+  const { manifest, preImage } = await manifestToRestore(app, o);
   const saved = new Map<string, string>();
   const bom = new Set<string>();
   for (const e of manifest.entries) {
     if (e.saved === null || saved.has(e.saved) || (o.allow !== undefined && !pathsOf(e).every(o.allow))) continue;
-    const text = await readPreImage(app.vault.adapter, `${pluginDir(app, o.pluginId)}/${o.id}/${e.saved}`);
+    const text = await preImage(e.saved);
     if (text === null) continue;
     saved.set(e.saved, stripBom(text));
     if (text.startsWith(BOM)) bom.add(e.saved);
@@ -645,14 +823,21 @@ export async function readCheckedRun(app: App, o: RunSnapshotOptions & { id: str
  * **Nur Text, mit einer Ausnahme.** Eine Datei, deren Bytes kein UTF-8 sind, wird weder überschrieben noch verschoben (`failed`); ebenso ein Vorabstand, der kein UTF-8 ist.
  * Gelöscht wird sie nur, wenn der Lauf sie angelegt und ihren Byte-Hash eingetragen hat und ihre Bytes noch genau diese sind (`restore`); `force` gibt sie nicht frei.
  */
-export async function restoreRun(
-  app: App,
-  o: RunSnapshotOptions & {
-    id: string; only?: Iterable<string>; force?: Iterable<string>; dryRun?: boolean; stopOnError?: boolean;
-    allowPath?: (path: string) => boolean; checked?: CheckedRun; secured?: ReadonlyMap<string, string | null>;
-  },
-): Promise<RestoreRunResult> {
-  let manifest = await manifestToRestore(app, o);
+export function restoreRun(app: App, o: RestoreRunOptions): Promise<RestoreRunResult> {
+  return hush(o.seal, "restoring", () => restore(app, o));
+}
+
+type RestoreRunOptions = RunSnapshotOptions & {
+  id: string; only?: Iterable<string>; force?: Iterable<string>; dryRun?: boolean; stopOnError?: boolean;
+  allowPath?: (path: string) => boolean; checked?: CheckedRun; secured?: ReadonlyMap<string, string | null>;
+};
+
+async function restore(app: App, o: RestoreRunOptions): Promise<RestoreRunResult> {
+  const source = await manifestToRestore(app, o);
+  let manifest = source.manifest;
+  /** Die Meldung zu einem Eintrag: versiegelt ohne Pfad. */
+  const say = (message: string, sealed: string): string => (o.seal ? sealed : message);
+  const refuse = (message: string, sealed: string): Error => (o.seal ? new SealedRunError(sealed) : new Error(message));
   const io = o.io ?? vaultRunIo(app);
   const adapter = app.vault.adapter;
   const dir = `${pluginDir(app, o.pluginId)}/${o.id}`;
@@ -663,7 +848,7 @@ export async function restoreRun(
     const only = new Set(o.only);
     const have = new Set(manifest.entries.map((e) => e.path));
     const unknown = [...only].filter((p) => !have.has(p));
-    if (unknown.length > 0) throw new Error(`not in run ${o.id}: ${unknown.map((p) => JSON.stringify(p)).join(", ")}`);
+    if (unknown.length > 0) throw refuse(`not in run ${o.id}: ${unknown.map((p) => JSON.stringify(p)).join(", ")}`, "sealed run: a selected path is not in this run");
     manifest = { ...manifest, entries: manifest.entries.filter((e) => only.has(e.path)) };
   }
   const allow = restorePathRule(app, o);
@@ -672,7 +857,7 @@ export async function restoreRun(
     ...manifest,
     entries: manifest.entries.filter((e) => {
       const bad = pathsOf(e).find((p) => !allow(p));
-      if (bad !== undefined) locked.push({ path: e.path, message: `not allowed to restore ${JSON.stringify(bad)} (run ${JSON.stringify(o.id)})` });
+      if (bad !== undefined) locked.push({ path: e.path, message: say(`not allowed to restore ${JSON.stringify(bad)} (run ${JSON.stringify(o.id)})`, "not allowed to restore a path of this entry") });
       return bad === undefined;
     }),
   };
@@ -698,7 +883,7 @@ export async function restoreRun(
       continue;
     }
     if (e.saved !== null && !saved.has(e.saved)) {
-      const stored = o.checked ? o.checked.saved.get(e.saved) ?? null : await readPreImage(adapter, `${dir}/${e.saved}`);
+      const stored = o.checked ? o.checked.saved.get(e.saved) ?? null : await source.preImage(e.saved);
       if (stored === null) continue;
       const bom = o.checked ? o.checked.bom?.has(e.saved) === true : stored.startsWith(BOM);
       const raw = o.checked ? (bom ? `${BOM}${stored}` : stored) : stored;
@@ -708,8 +893,14 @@ export async function restoreRun(
     }
   }
   if (unreadable.size > 0) {
-    for (const [path, message] of unreadable) locked.push({ path, message: `could not read the current state (${message}); nothing done for this entry` });
+    for (const [path, message] of unreadable) locked.push({ path, message: say(`could not read the current state (${message}); nothing done for this entry`, "could not read the current state; nothing done for this entry") });
     manifest = { ...manifest, entries: manifest.entries.filter((e) => !unreadable.has(e.path)) };
+  }
+  // Versiegelt geschieht ohne den Vorabstand gar nichts vom Eintrag: sonst liefe ein Zug, und das Schreiben danach scheiterte.
+  if (o.seal) {
+    const closed = new Set(manifest.entries.filter((e) => e.saved !== null && !saved.has(e.saved)).map((e) => e.path));
+    for (const path of closed) locked.push({ path, message: "the saved version cannot be opened; nothing done for this entry" });
+    manifest = { ...manifest, entries: manifest.entries.filter((e) => !closed.has(e.path)) };
   }
   // Eine Binärdatei steht in `current` als Token ihres Byte-Hashes. Passt er genau auf den eingetragenen, sieht der Plan einen Text-Hash, der auf das Token passt
   // (`restore`); sonst bleibt der Byte-Hash stehen, den kein Text trifft (`changed`). Die Entscheidung fällt also auf den Bytes, der Plan bleibt der von code-kit.
@@ -753,7 +944,7 @@ export async function restoreRun(
         if (a.op !== "move") continue;
         const bad = await nonUtf8Linkers(app, a.from);
         if (bad.length === 0) continue;
-        result.failed.push({ path: step.path, message: linkerRefusal(a.from, bad) });
+        result.failed.push({ path: step.path, message: say(linkerRefusal(a.from, bad), "not moved back: a note that links to it is not UTF-8 text") });
         (result.linkerBlocked ??= []).push({ path: step.path, linkers: bad });
         break;
       }
@@ -768,7 +959,7 @@ export async function restoreRun(
   const expectedBytes = new Map(binaryAt);
   const still = async (path: string): Promise<void> => {
     const now = await readState(adapter, io, path);
-    if (now.state !== (expected.get(path) ?? null) || now.bytes !== (expectedBytes.get(path) ?? null)) throw new Error(`${path} changed after the restore plan was made`);
+    if (now.state !== (expected.get(path) ?? null) || now.bytes !== (expectedBytes.get(path) ?? null)) throw refuse(`${path} changed after the restore plan was made`, "the file changed after the restore plan was made");
   };
   // Obsidian zieht beim Verschieben die Verweise nach, auch in Dateien, deren Schritt noch aussteht. Übernommen wird als neuer erwarteter Stand nur, was unmittelbar vor dem Zug
   // dem erwarteten entsprach und sich danach ausschließlich in Verweisen auf die verschobene Datei unterscheidet (`isLinkRetarget`); alles andere bleibt eine fremde Änderung.
@@ -814,7 +1005,7 @@ export async function restoreRun(
             // `renameFile` liest jede Notiz mit Verweis auf die Datei als UTF-8 und schreibt sie beim Nachziehen neu; eine Nicht-UTF-8-Notiz verlöre dabei ihre Bytes (gemessen an 1.15.1).
             // Gesichert ist sie nicht (nur Text ist es), also wird gar nicht erst verschoben: der Eintrag steht in `failed`, mit den Pfaden.
             const bad = await nonUtf8Linkers(app, a.from);
-            if (bad.length > 0) throw new Error(linkerRefusal(a.from, bad));
+            if (bad.length > 0) throw refuse(linkerRefusal(a.from, bad), "not moved back: a note that links to it is not UTF-8 text");
             await still(a.from);
             await still(a.to);
             const linking = await linkingAsExpected(a.from, a.to);
@@ -827,7 +1018,7 @@ export async function restoreRun(
             expectedBytes.delete(a.from);
           } else if (a.op === "write") {
             const text = saved.get(a.saved);
-            if (text === undefined) throw new Error(`pre-image ${a.saved} is missing or not text`);
+            if (text === undefined) throw refuse(`pre-image ${a.saved} is missing or not text`, "the saved version is missing");
             await still(a.path);
             await io.write(a.path, withBom.has(a.saved) ? `${BOM}${text}` : text);
             expected.set(a.path, text);
@@ -841,7 +1032,7 @@ export async function restoreRun(
           ran.set(step.path, (ran.get(step.path) ?? 0) + 1);
         } catch (error) {
           broken.add(step.path);
-          result.failed.push({ path: step.path, message: errorMessage(error) });
+          result.failed.push({ path: step.path, message: o.seal ? hushed(error, "restoring this entry").message : errorMessage(error) });
           halted = o.stopOnError === true;
           break;
         }
@@ -863,12 +1054,23 @@ export function runTouches(run: RunInfo, path: string): boolean {
 }
 
 /** Der Vorabstand des Eintrags `path` (`entry.path`) im Lauf `id`; `null`, wenn der Lauf die Datei angelegt hat. Liest nur gelistete Läufe. Wirft bei unbekanntem Lauf oder Pfad und wenn der Vorabstand fehlt. */
-export async function readRunPreImage(app: App, o: RunSnapshotOptions & { id: string; path: string }): Promise<string | null> {
-  const { runs } = await listRuns(app, o);
-  const run = runs.find((r) => r.id === o.id);
-  if (!run) throw new Error(`no readable run ${JSON.stringify(o.id)}`);
-  const entry = run.manifest.entries.find((e) => e.path === o.path);
-  if (!entry) throw new Error(`not in run ${run.id}: ${JSON.stringify(o.path)}`);
-  if (entry.saved === null) return null;
-  return app.vault.adapter.read(`${pluginDir(app, o.pluginId)}/${run.id}/${entry.saved}`);
+export function readRunPreImage(app: App, o: RunSnapshotOptions & { id: string; path: string }): Promise<string | null> {
+  return hush(o.seal, "reading the run", async () => {
+    let manifest: RunManifest;
+    let preImage: ((ref: string) => Promise<string | null>) | null = null;
+    if (o.seal) ({ manifest, preImage } = await manifestToRestore(app, o));
+    else {
+      const run = (await listRuns(app, o)).runs.find((r) => r.id === o.id);
+      if (!run) throw new Error(`no readable run ${JSON.stringify(o.id)}`);
+      if (run.sealed) throw new RunLockedError("sealed run: it cannot be opened without its seal");
+      manifest = run.manifest;
+    }
+    const entry = manifest.entries.find((e) => e.path === o.path);
+    if (!entry) throw new Error(`not in run ${o.id}: ${JSON.stringify(o.path)}`);
+    if (entry.saved === null) return null;
+    if (!preImage) return app.vault.adapter.read(`${pluginDir(app, o.pluginId)}/${o.id}/${entry.saved}`);
+    const text = await preImage(entry.saved);
+    if (text === null) throw new SealedRunError("sealed run: the saved version cannot be opened");
+    return text;
+  });
 }

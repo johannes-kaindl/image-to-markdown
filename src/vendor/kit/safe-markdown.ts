@@ -1,4 +1,4 @@
-// vendored from code-kit@0.123.0, src/ts/pure/safe-markdown.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.124.0, src/ts/pure/safe-markdown.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus settings-assistant/src/core/chat-markdown.ts, 2026-10-09
 /** Neutralises Markdown from an untrusted source (a model answer) BEFORE it is handed to a
  *  Markdown renderer. Pure, no dependencies.
@@ -44,6 +44,8 @@
  *  URL-carrying arguments: only `\mmlToken` and `\style` loaded. NOT measured: inside Obsidian, on hover or click
  *  (`\toggle`, `\mathtip`, `\href`), and what `\class`, `\cssId` and `\data` set off in other plugins. Another MathJax version
  *  may bring another loading command. */
+
+import { decodeEntities } from "./decode-entities";
 
 const BACKTICK = /`/g;
 const TILDE_RUN = /~{3,}/g;
@@ -110,12 +112,6 @@ export const DOCUMENT_TAGS: ReadonlySet<string> = new Set(["iframe", "frame", "o
  *  (the DOM pass) passes its own list, e.g. with `capacitor` for iOS. */
 export const MARKDOWN_LOCAL_SCHEMES: readonly string[] = ["data", "app"];
 
-const ENTITIES: Record<string, string> = {
-  colon: ":", sol: "/", bsol: "\\", tab: "\t", newline: "\n", lpar: "(", rpar: ")", amp: "&", quot: '"', apos: "'",
-  lt: "<", gt: ">", period: ".", comma: ",", semi: ";", num: "#", percnt: "%", excl: "!", quest: "?", equals: "=",
-  lbrack: "[", rbrack: "]", lowbar: "_", hyphen: "-", dash: "-", plus: "+", ast: "*", commat: "@", dollar: "$",
-};
-
 /** Characters the browser drops or ignores inside a URL: controls, spaces, zero-width and line separators. */
 const IGNORED_IN_URL = new RegExp("[" + [[0, 0x20], [0x7f, 0x9f], [0x200b, 0x200f], [0x2028, 0x2029], [0xfeff, 0xfeff]]
   .map(([a, b]) => String.fromCharCode(a ?? 0) + "-" + String.fromCharCode(b ?? 0)).join("") + "]", "g");
@@ -145,24 +141,14 @@ export function trimUrlLikeBrowser(value: string): string {
   return value.slice(start, end).replace(TAB_LF_CR, "");
 }
 
-function codePoint(n: number): string {
-  try { return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : ""; } catch { return ""; }
-}
-
-/** HTML entities, decoded BEFORE any check (`&#104;ttps://` is `https://` to the renderer). */
-function decodeEntities(s: string): string {
-  // Any number of leading zeros, as the HTML parser reads them: `&#000000000104;` is `h` (until 0.121.0 only 8 digits).
-  return s.replace(/&(?:#0*(\d{1,8})|#x0*([0-9a-f]{1,6})|([a-z][a-z0-9]{1,10}));?/gi, (m, d: string | undefined, h: string | undefined, n: string | undefined) =>
-    d !== undefined ? codePoint(Number(d)) : h !== undefined ? codePoint(parseInt(h, 16)) : (ENTITIES[(n ?? "").toLowerCase()] ?? m));
-}
-
 /** True when `raw` is clearly local: relative, or one of `localSchemes` (default `data:` and `app:`).
  *  Everything with another scheme or a protocol-relative start counts as remote. Entities, Markdown backslash
  *  escapes, backslash-as-slash, tabs, newlines and control characters (the browser drops them inside a URL) are
  *  resolved first. `relativeOnly` (document tags): only a plain relative path is local. Exported in 0.18.0 for the
  *  DOM pass, so there is one classification. */
 export function isLocalRef(raw: string, markdown: boolean, relativeOnly = false, localSchemes: readonly string[] = MARKDOWN_LOCAL_SCHEMES): boolean {
-  let v = decodeEntities(raw);
+  // Entities are decoded BEFORE any check (`&#104;ttps://` is `https://` to the renderer).
+  let v = decodeEntities(raw, "html");
   if (markdown) v = v.replace(/\\([!-/:-@[-`{-~])/g, "$1");
 
   v = normalizeUrlRef(v.replace(/\\/g, "/"));
@@ -305,6 +291,11 @@ function matchParen(s: string, from: number): number {
     else if (c === ")" && --depth === 0) return p;
   }
   return -1;
+}
+
+/** The character of a CSS escape; `""` for 0 and beyond U+10FFFF. */
+function codePoint(n: number): string {
+  return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "";
 }
 
 const unquote = (v: string): string => v.trim().replace(/^(["'])([\s\S]*)\1$/, "$2");

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.149.0, src/obsidian/chat-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/obsidian/chat-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Ein Chat-Aufruf gegen `/v1/chat/completions` (OpenAI-kompatibel) — Streaming, Tool-Calls,
  *  Abbruch, Idle-Timeout, Fehlerbody, Fallback ohne Stream. Kein `obsidian`-Import: der Transport
  *  wird injiziert (`chat-transport.ts` liefert XHR und `requestUrl`), die Uhr ebenso. Damit ist
@@ -145,6 +145,10 @@ export interface ChatRequest {
    *  Ergebnis; `onToken` und `onReasoning` liefern weiter Anzeigetext, `content` ist bei `"json"` also NICHT die
    *  Verkettung der Token. */
   restoreContent?: "text" | "json";
+  /** Ersetzt in der Antwort geschützte Bindestriche (U+2011) und schmale geschützte Leerzeichen (U+202F) durch `-` und Leerzeichen (code-kit `normalizeModelChars`).
+   *  Für Antworten, die gelesen werden. Schreibt die App ein vorhandenes Dokument aus der Antwort zurück (Reparatur, Umschreiben, Patch), muss sie aus sein: sonst
+   *  ändern sich Zeichen des Nutzers still. Default: an, außer bei `restoreContent: "json"`. Wer aus JSON neuen Text schreibt (Tags, Pfade), setzt `true`. */
+  normalizeChars?: boolean;
 }
 
 export interface ToolCall { id: string; name: string; arguments: string }
@@ -184,6 +188,8 @@ export type ChatResult =
     partial: string;
     reasoning: string;
     status?: number;
+    /** Nur bei `timeout`: die abgelaufene Frist in Sekunden (auch gebrochen). */
+    timeoutSeconds?: number;
     /** Roher Fehlerkörper, gekürzt auf 2048 Zeichen. */
     body?: string;
     /** Wie im Erfolgszweig, soweit bis zum Fehler angekommen (`truncated`: was das Denken verbraucht hat). */
@@ -425,7 +431,7 @@ export function createChatClient(opts: ChatClientOptions): ChatClient {
     const back = (t: string): string => (session ? session.restore(t) : t);
     const backContent = (t: string): string => (session && req.restoreContent === "json" ? restoreInJson(session, t) : back(t));
     const redactions = session?.count ?? 0;
-    const fail = (kind: ChatErrorKind, detail: string, extra: { status?: number; body?: string } = {}): ChatResult =>
+    const fail = (kind: ChatErrorKind, detail: string, extra: { status?: number; body?: string; timeoutSeconds?: number } = {}): ChatResult =>
       ({ ok: false, kind, detail, partial: backContent(content), reasoning: back(reasoning), ...extra, ...(usage ? { usage } : {}), timing: timing(), redactions });
 
     if (req.signal?.aborted) return fail("aborted", "aborted before start");
@@ -474,7 +480,8 @@ export function createChatClient(opts: ChatClientOptions): ChatClient {
     let contentBack = session?.restorer();
     const reasoningBack = session?.restorer();
     // gpt-oss streut geschützte Bindestriche und schmale Leerzeichen ein; ersetzt wird je Chunk, vor der Rückwandlung der Platzhalter (der eigene Text bleibt unberührt).
-    const emitContent = (fromModel: string): void => { const c = normalizeModelChars(fromModel); if (c !== "") { content += c; const o = contentBack ? contentBack.push(c) : c; if (o !== "") req.onToken?.(o); } };
+    const normalize = req.normalizeChars ?? req.restoreContent !== "json";
+    const emitContent = (fromModel: string): void => { const c = normalize ? normalizeModelChars(fromModel) : fromModel; if (c !== "") { content += c; const o = contentBack ? contentBack.push(c) : c; if (o !== "") req.onToken?.(o); } };
     const emitReasoning = (r: string): void => { if (r !== "") { reasoning += r; const o = reasoningBack ? reasoningBack.push(r) : r; if (o !== "") req.onReasoning?.(o); } };
     const emit = (s: ThinkSplitResult): void => {
       if (s.resetContent) {
@@ -530,7 +537,7 @@ export function createChatClient(opts: ChatClientOptions): ChatClient {
       drainSplitter();
       if (namedErrorName(e) === "AbortError") {
         return timedOutAfter !== null
-          ? fail("timeout", `no data for ${timedOutAfter / 1000}s`)
+          ? fail("timeout", `no data for ${timedOutAfter / 1000}s`, { timeoutSeconds: timedOutAfter / 1000 })
           : fail("aborted", "aborted");
       }
       if (namedErrorName(e) === "StreamNetworkError" && opts.fallbackTransport && stream && raw === "") {

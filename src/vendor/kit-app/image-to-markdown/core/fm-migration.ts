@@ -1,6 +1,6 @@
-// vendored from obsidian-kit@0.149.0, src/apps/image-to-markdown/core/fm-migration.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/apps/image-to-markdown/core/fm-migration.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { FrontmatterMap } from "./frontmatter-map";
-import { locateFrontmatter } from "../../../kit/frontmatter";
+import { locateFrontmatter, quoteScalar } from "../../../kit/frontmatter";
 import { escapeRegExp } from "../../../kit/regexp-escape";
 
 export type MappingChange = { field: keyof FrontmatterMap; from: string; to: string };
@@ -24,6 +24,9 @@ function hasKey(block: string, key: string): boolean {
   return new RegExp(`^${kEsc(key)}:`, "m").test(block);
 }
 
+/** Die „Art“-Werte stehen so in der Notiz, wie `quoteScalar` sie schreibt; Altnotizen tragen den Rohwert. */
+const writtenAs = (line: string, value: string): boolean => line === value || line === quoteScalar(value);
+
 function lineValue(block: string, key: string): string | null {
   const m = new RegExp(`^${kEsc(key)}:[ \\t]*(.*)$`, "m").exec(block);
   return m ? (m[1] ?? "").trim() : null;
@@ -35,7 +38,7 @@ export function isI2mNote(content: string, oldMap: FrontmatterMap): boolean {
   if (!hasKey(block, oldMap.sourceImage) && !hasKey(block, oldMap.sourcePdf)) return false;
   const kind = lineValue(block, oldMap.kindKey);
   if (kind === null) return true; // Pre-0.13-Notizen ohne kind-Zeile gehören uns
-  return kind === oldMap.kindTranscript || kind === oldMap.kindDescription;
+  return writtenAs(kind, oldMap.kindTranscript) || writtenAs(kind, oldMap.kindDescription);
 }
 
 export interface MigrationResult { changed: boolean; next: string; conflict: boolean }
@@ -99,8 +102,8 @@ export function migrateNoteFrontmatter(content: string, oldMap: FrontmatterMap, 
       const vm = /^:[ \t]*(.*)$/.exec(rest);
       if (vm) {
         const val = (vm[1] ?? "").trim();
-        const nv = val === oldMap.kindTranscript ? newMap.kindTranscript
-                 : val === oldMap.kindDescription ? newMap.kindDescription
+        const nv = writtenAs(val, oldMap.kindTranscript) ? quoteScalar(newMap.kindTranscript)
+                 : writtenAs(val, oldMap.kindDescription) ? quoteScalar(newMap.kindDescription)
                  : val;
         if (nv !== val) rest = `: ${nv}`;
       }

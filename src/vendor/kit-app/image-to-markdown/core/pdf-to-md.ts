@@ -1,5 +1,6 @@
-// vendored from obsidian-kit@0.149.0, src/apps/image-to-markdown/core/pdf-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/apps/image-to-markdown/core/pdf-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { ImgToMdIO, replaceEmbed, transcriptNotePath, basenameNoExt, rewriteTranscript, overwriteTranscript, updateSource, type WriteResult } from "./img-to-md";
+import { quoteScalar } from "../../../kit/frontmatter";
 import { t } from "../../../kit/i18n";
 import { DEFAULT_FM_MAP, type FrontmatterMap } from "./frontmatter-map";
 
@@ -71,11 +72,10 @@ export function buildPdfNote(o: {
   pages: PdfPageTranscript[]; rangeFrom: number; rangeTo: number;
   separator: PdfPageSeparator; range?: { from: number; to: number };
 }, map: FrontmatterMap): string {
-  const esc = (s: string) => s.replace(/"/g, '\\"');
-  const fm = ["---", `${map.sourcePdf}: "[[${esc(o.pdfLink)}]]"`];
-  if (o.sourceName !== undefined) fm.push(`${map.sourceNote}: "[[${esc(o.sourceName)}]]"`);
-  fm.push(`${map.kindKey}: ${map.kindTranscript}`);
-  fm.push(`${map.created}: ${o.date}`, `${map.authorTranscribed}: "${esc(o.model)}"`, `${map.pages}: "${o.rangeFrom}-${o.rangeTo}"`, "---");
+  const fm = ["---", `${map.sourcePdf}: ${quoteScalar(`[[${o.pdfLink}]]`)}`];
+  if (o.sourceName !== undefined) fm.push(`${map.sourceNote}: ${quoteScalar(`[[${o.sourceName}]]`)}`);
+  fm.push(`${map.kindKey}: ${quoteScalar(map.kindTranscript)}`);
+  fm.push(`${map.created}: ${o.date}`, `${map.authorTranscribed}: ${quoteScalar(o.model)}`, `${map.pages}: "${o.rangeFrom}-${o.rangeTo}"`, "---");
   const frontmatter = fm.join("\n");
   const body = buildPdfBody(o.pages, o.separator, o.range);
   return `${frontmatter}\n![[${o.pdfLink}]]\n\n${body}\n`;

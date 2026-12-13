@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.149.0, src/obsidian/snapshot-browser.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/obsidian/snapshot-browser.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // „Stände dieser Datei“ (Welle 42, K-A, Design Runde A, F2 und F3): jedes schreibende Plugin zeigt die Stände, die es selbst gesichert hat, und holt sie ohne Dateimanager zurück.
 //
 // - **Liste:** die Stände je Datei (`listFileSnapshots`) als `version-list` im Modus `action` mit den Gruppen Heute / Tage / Wochen / Monate, darunter die Läufe aus `listRuns`, die den Pfad berühren (`runTouches`).
@@ -18,7 +18,7 @@ import { bytesEqual } from "../kit/bytes-equal";
 import { type FileStand, listFileSnapshots, readCurrentBytes, readCurrentText, readFileSnapshot, readFileSnapshotBytes, restoreFileSnapshot, type RestoreFileResult } from "./file-snapshot";
 import { renderRedline } from "./redline";
 import { restoreRunInteractive, type RunRestoreInteractiveOptions } from "./run-restore-modal";
-import { type RunInfo, type RunLegacy, type RunSnapshotIo, listRuns, readRunPreImage, runTouches } from "./run-snapshot";
+import { type RunInfo, type RunLegacy, type RunSeal, type RunSnapshotIo, listRuns, readRunPreImage, runTouches } from "./run-snapshot";
 import { type SnapshotBrowserStrings, type SnapshotBrowserStringsOverride, resolveSnapshotBrowserStrings } from "./snapshot-strings";
 import { buildVersionList } from "./version-list";
 
@@ -28,6 +28,8 @@ export interface SnapshotBrowserOptions {
   path: string;
   /** Altbestand der Läufe dieses Plugins (`run-snapshot`). */
   legacy?: RunLegacy;
+  /** Versiegelung der Läufe dieses Plugins (`run-snapshot`); ein Lauf, der sich nicht öffnen lässt, steht in der Liste aller Läufe als „nicht mehr lesbar“. */
+  seal?: RunSeal;
   /** Schreibwege des Trägers für das Zurückholen eines Laufs. */
   io?: RunSnapshotIo;
   /** Aufbewahrung beim Sichern vor einem Zurückholen. */
@@ -123,13 +125,13 @@ class SnapshotBrowserModal extends Modal {
     if (wanted === undefined) return this.showList();
     this.begin(false).body.createDiv({ text: this.s.loading, cls: "okit-snap-loading" });
     const mine = this.view;
-    const { pluginId, path, legacy } = this.o;
+    const { pluginId, path, legacy, seal } = this.o;
     try {
       if ("stand" in wanted) {
         const stand = (await listFileSnapshots(this.app, { pluginId, path })).stands.find((s) => s.id === wanted.stand);
         if (mine === this.view && stand) return this.showStand(stand);
       } else {
-        const run = (await listRuns(this.app, { pluginId, legacy })).runs.find((r) => r.id === wanted.run && runTouches(r, path));
+        const run = (await listRuns(this.app, { pluginId, legacy, seal })).runs.find((r) => r.id === wanted.run && runTouches(r, path));
         if (mine === this.view && run) return this.showRun(run);
       }
     } catch { /* die Liste liest selbst und zeigt die Meldung */ }
@@ -179,10 +181,10 @@ class SnapshotBrowserModal extends Modal {
 
   private async showList(): Promise<void> {
     const { body, alive } = this.begin(false);
-    const { pluginId, path, legacy } = this.o;
+    const { pluginId, path, legacy, seal } = this.o;
     await this.load(body, alive, async () => {
       const files = await listFileSnapshots(this.app, { pluginId, path });
-      const runs = await listRuns(this.app, { pluginId, legacy });
+      const runs = await listRuns(this.app, { pluginId, legacy, seal });
       return { stands: files.stands, runs: runs.runs.filter((r) => runTouches(r, path)) };
     }, ({ stands, runs }) => {
       if (stands.length === 0 && runs.length === 0) { this.note(body, this.s.empty, "okit-snap-empty"); return; }
@@ -277,20 +279,21 @@ class SnapshotBrowserModal extends Modal {
     body.createDiv({ text: `${this.when(run.time)} · ${this.originOf(run)}`, cls: "okit-snap-heading" });
     const list = body.createDiv({ cls: "okit-snap-files" });
     for (const e of run.manifest.entries) list.createDiv({ text: e.movedFrom === undefined ? e.path : `${e.movedFrom} → ${e.path}`, cls: "okit-snap-file" });
-    const { pluginId, path, legacy } = this.o;
+    const { pluginId, path, legacy, seal } = this.o;
     const want = path.normalize("NFC");
     const entry = run.manifest.entries.find((e) => e.path.normalize("NFC") === want) ?? run.manifest.entries.find((e) => e.movedFrom?.normalize("NFC") === want);
     const restore = (): void => {
       this.action(body, this.s.restoreRun, async () => {
         const { io, policy, calendar, allowPath, bareBinaryMoves, strings } = this.o;
-        const outcome = await restoreRunInteractive(this.app, { pluginId, legacy, io, policy, calendar, allowPath, bareBinaryMoves, id: run.id, now: this.o.now?.(), strings: { lang: strings?.lang, ...strings?.run } });
+        const outcome = await restoreRunInteractive(this.app, { pluginId, legacy, seal, io, policy, calendar, allowPath, bareBinaryMoves, id: run.id, now: this.o.now?.(), strings: { lang: strings?.lang, ...strings?.run } });
+        if (outcome.status === "sealed" && outcome.discarded) await this.showList();
         if (outcome.status !== "restored") return;
         this.o.onRestored?.(run.id);
         await this.showList();
       });
     };
     if (!entry) { restore(); return; }
-    await this.load(body, alive, async () => ({ old: await readRunPreImage(this.app, { pluginId, legacy, id: run.id, path: entry.path }), today: await readCurrentText(this.app, path) }), ({ old, today }) => {
+    await this.load(body, alive, async () => ({ old: await readRunPreImage(this.app, { pluginId, legacy, seal, id: run.id, path: entry.path }), today: await readCurrentText(this.app, path) }), ({ old, today }) => {
       if (old === null) this.note(body, entry.existed && entry.movedFrom !== undefined ? this.s.runMoved : this.s.runCreated);
       else if (!today.ok) this.note(body, today.reason === "not-text" ? this.s.notText : this.s.failed(today.message));
       else if (today.text === old) this.note(body, this.s.same);
@@ -368,7 +371,7 @@ class RunListModal extends Modal {
     const loading = body.createDiv({ text: this.s.loading, cls: "okit-snap-loading" });
     let runs: RunInfo[];
     try {
-      ({ runs } = await listRuns(this.app, { pluginId: this.o.pluginId, legacy: this.o.legacy }));
+      ({ runs } = await listRuns(this.app, { pluginId: this.o.pluginId, legacy: this.o.legacy, seal: this.o.seal }));
     } catch (error) {
       if (mine !== this.view) return;
       loading.remove();
@@ -382,8 +385,9 @@ class RunListModal extends Modal {
     const now = this.o.now?.() ?? new Date();
     buildVersionList(body, {
       mode: "action", minItems: 1,
-      items: runs.map((r) => ({ label: formatWhen(r.time, this.o.strings?.lang), meta: `${originLabel(r, this.o.runLabel, this.s)} · ${this.s.files(r.manifest.entries.length)}`, group: ageGroup(r.time, now, calendar, this.s) })),
-      onSelect: (i) => { const run = runs[i]; if (run) void this.restore(run); },
+      items: runs.map((r) => ({ label: formatWhen(r.time, this.o.strings?.lang), meta: r.sealed ? (r.unavailable ? this.s.sealedUnavailableRun : this.s.sealedRun) : `${originLabel(r, this.o.runLabel, this.s)} · ${this.s.files(r.manifest.entries.length)}`, group: ageGroup(r.time, now, calendar, this.s) })),
+      // Ein versiegelter Lauf bietet nichts als das Verwerfen: nur dem, der das `seal` hat und nicht bloß ansieht.
+      onSelect: (i) => { const run = runs[i]; if (run && !(run.sealed && (this.o.readOnly === true || this.o.seal === undefined))) void this.restore(run); },
     });
   }
 
@@ -391,8 +395,9 @@ class RunListModal extends Modal {
     if (this.busy) return;
     this.busy = true;
     try {
-      const { pluginId, legacy, io, policy, calendar, allowPath, bareBinaryMoves, strings, confirm } = this.o;
-      const outcome = await restoreRunInteractive(this.app, { pluginId, legacy, io, policy, calendar, allowPath, bareBinaryMoves, confirm, id: run.id, now: this.o.now?.(), strings: { lang: strings?.lang, ...strings?.run } });
+      const { pluginId, legacy, seal, io, policy, calendar, allowPath, bareBinaryMoves, strings, confirm } = this.o;
+      const outcome = await restoreRunInteractive(this.app, { pluginId, legacy, seal, io, policy, calendar, allowPath, bareBinaryMoves, confirm, id: run.id, now: this.o.now?.(), strings: { lang: strings?.lang, ...strings?.run } });
+      if (outcome.status === "sealed" && outcome.discarded) await this.show();
       if (outcome.status !== "restored") return;
       this.o.onRestored?.(run.id);
       await this.show();

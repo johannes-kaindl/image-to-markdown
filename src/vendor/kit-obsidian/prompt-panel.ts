@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.149.0, src/obsidian/prompt-panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/obsidian/prompt-panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Rahmen der Auftrags-Fenster (K9, Welle 36): zeichnet die acht Stationen eines Fensters, das einen Auftrag an ein Modell gibt, das Ergebnis zeigt und es auf Knopfdruck schreibt.
 // Herkunft: svg-studio@0.1.4 `src/obsidian/panel/shell.ts` (`buildPanelShell`, 628 Zeilen), verschoben und auf den Halter umgebaut; die Tests stammen aus `tests/obsidian/panel-shell.test.ts`
 // (17 Tests, von happy-dom auf das Fake-DOM des Kits umgeschrieben). Spec: Cockpit `_SDD/2026-11-15-auftrags-fenster-rahmen-design`, Plan `…-plan-etappe-1-3`.
@@ -425,7 +425,7 @@ export function measureEndFit(panelEl: HTMLElement, endEl: HTMLElement, env: End
   return { background, left, right, bottom, padBottom: Math.round(padBottom), stick };
 }
 
-export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement, host: PanelHost<S>, deps: PromptPanelDeps, slots: PromptPanelSlots<R, S>): PromptPanel {
+export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement, host: PanelHost<S> & { unloading?(): boolean }, deps: PromptPanelDeps, slots: PromptPanelSlots<R, S>): PromptPanel {
   const uid = ++frameSeq;
   const st = resolvePromptPanelStrings({ lang: deps.lang, ...deps.strings });
   const reviewStrings = { lang: deps.lang, ...deps.changeReview?.strings };
@@ -654,6 +654,11 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
     // Nach dem Lauf heißt der Block nicht mehr „Denkt nach …“ (wie im Chat-Fenster, `reasoningDone`), auch nach Abbruch und Fehler. „ok“ meldet der Halter noch im Lauf, die anderen Ausgänge erst mit dem Ende (Ereignis „run“).
     if (l.reasoning !== "" && (l.status.phase === "ok" || !host.running())) area.setReasoningSummary(st.reasoningDone);
     area.followTail();
+  }
+
+  /** Nach dem Lauf ohne Antworttext (das Ergebnis steht in Runde und Vorschau) braucht der Antwortbereich seine Mindesthöhe nicht: sonst klaffen rund 150 px über der Statuszeile (Welle 42, yijing-oracle). */
+  function paintSettled(): void {
+    area.rootEl.toggleClass("is-settled", !host.running() && host.live().answer === "");
   }
 
   function paintLive(): void {
@@ -1211,6 +1216,7 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
       case "live":
         syncStream();
         paintLive();
+        paintSettled();
         return;
       case "session": {
         // Das Feld folgt dem Halter nur hier und nur in einem Fall: ein eigener Lauf hat ein Ergebnis gebracht, das eine Runde ist, und der Halter hat den Entwurf geleert. Dieses Ereignis kommt noch im Lauf
@@ -1227,6 +1233,7 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
         return;
       case "run":
         syncStream();
+        paintSettled();
         renderControlsSlot();
         releaseAfterBusy();
         renderQueue();
@@ -1251,9 +1258,12 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
   renderAll();
   syncStream();
   paintLive();
+  paintSettled();
 
   return {
     async requestClose() {
+      // Wird das Plugin entladen, geht der Halter mit: „Behalten“ könnte nichts behalten, also keine Rückfrage (`createPromptPanelHost`, `unloading`).
+      if (host.unloading?.() === true) return;
       // Läuft ein Lauf, bleiben Lauf und Sitzung beim Halter, ohne Rückfrage.
       if (host.running()) return;
       // Schreibt Übernehmen noch, ist die Sitzung gleich eine andere (Runden leer, Ziel die neue Datei): erst abwarten, sonst merkte „Behalten“ die alten Runden.
@@ -1470,6 +1480,12 @@ export const PROMPT_PANEL_CSS = `
 .okit-prompt-panel-stream {
   min-height: 6em;
   max-height: 16em;
+}
+
+/* Nach dem Lauf steht das Ergebnis in Runde und Vorschau, der Rumpf ist leer: ohne Mindesthöhe nimmt der Bereich nur Denkblock und Statuszeile ein. Nicht schrumpfen, damit beide in einer vollen Spalte in der Box bleiben. */
+.okit-prompt-panel-stream.is-settled {
+  min-height: 0;
+  flex-shrink: 0;
 }
 
 /* Im Leerlauf (kein Lauf, kein Puffer) steht der Antwortbereich nur noch als Lesebereich im Baum: ein Pixel, unsichtbar, ohne Platz im Fluss (clip-path ist eine Store-Warnung, deshalb Deckkraft 0). Display none liesse die Ansage beim ersten Lauf unzuverlässig aus (aria-live). */

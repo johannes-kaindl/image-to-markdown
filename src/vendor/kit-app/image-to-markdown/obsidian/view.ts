@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.149.0, src/apps/image-to-markdown/obsidian/view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/apps/image-to-markdown/obsidian/view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Die Seitenleiste im Auftrags-Fenster des Kits (`buildPromptPanel`). Der Rahmen trägt Ziel, Modellzeile, Auftragsfeld, „Abbrechen“ und „Alle abbrechen“, Gedankenblock, Kopieren, Runden, Übernehmen,
 // Verwerfen, „Stände“ und Schließen; hier steht nur das Eigene: Verbindungsstatus, Preset, Modus, Bild-Auswahl, gescheiterte Karten, Vorschau je Karte und Kategorie/Tags. Ablauf und Sitzung: `./desk`.
 import { Component, ItemView, setIcon, type WorkspaceLeaf } from "obsidian";
@@ -12,6 +12,7 @@ import { splitList } from "../../../kit/split-list";
 import { activeRound } from "../../../kit/rounds";
 import type { HostQueueEntry } from "../../../kit/panel-host";
 import { t } from "../../../kit/i18n";
+import { baseName } from "../../../kit/rel-path";
 import { truncateMiddle } from "../core/img-to-md";
 import type { ImgItem } from "../core/img-to-md-state";
 import { cardById, cardStatus, setCardMeta, type ImgRound, type ImgSession } from "../core/session";
@@ -20,7 +21,6 @@ import type { ImgDesk, ImgToMdViewDeps } from "./desk";
 export const VIEW_TYPE_IMGMD = "image-to-markdown-view";
 export type { ImgToMdViewDeps, ViewMode } from "./desk";
 
-const basename = (link: string): string => link.split("/").pop() ?? link;
 
 export class ImgToMdView extends ItemView {
   private panel: PromptPanel | null = null;
@@ -241,13 +241,13 @@ export class ImgToMdView extends ItemView {
     cb.type = "checkbox";
     cb.checked = list.isSelected(item.link);
     cb.disabled = !item.supported;
-    cb.setAttribute("aria-label", basename(item.link));
+    cb.setAttribute("aria-label", baseName(item.link));
     cb.addEventListener("change", () => { list.toggle(item.link); this.panel?.refreshControls(); });
     if (item.kind === "pdf") {
       const r = item.range ?? { from: 1, to: item.pageCount ?? 1 };
       const max = item.pageCount ?? 1;
-      const name = row.createSpan({ cls: "img2md-name", text: basename(item.link) });
-      name.setAttribute("title", t("view.pdfPages", basename(item.link), max));
+      const name = row.createSpan({ cls: "img2md-name", text: baseName(item.link) });
+      name.setAttribute("title", t("view.pdfPages", baseName(item.link), max));
       const range = row.createSpan({ cls: "img2md-pdf-range" });
       range.createSpan({ cls: "img2md-pdf-lbl", text: t("view.pdfRangePrefix") });
       const from = range.createEl("input", { cls: "img2md-pdf-from" }); from.type = "number"; from.value = String(r.from);
@@ -264,7 +264,7 @@ export class ImgToMdView extends ItemView {
       // Beschreiben schickt nur ein Bild je Quelle (`describeStream`): bei mehreren Seiten wird das gesagt.
       if (this.deps.getMode() === "describe" && max > 1) row.createSpan({ cls: "img2md-pdf-lbl", text: t("view.pdfDescribeFirstPage") });
     } else {
-      row.createSpan({ cls: "img2md-name", text: item.supported ? basename(item.link) : t("view.unsupportedSuffix", basename(item.link)) });
+      row.createSpan({ cls: "img2md-name", text: item.supported ? baseName(item.link) : t("view.unsupportedSuffix", baseName(item.link)) });
     }
     if (item.selfSource) row.createSpan({ cls: "img2md-linked", text: t("view.thisFile") });
     else if (item.embed === false) row.createSpan({ cls: "img2md-linked", text: t("view.linked") });

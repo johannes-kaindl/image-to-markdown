@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.149.0, src/obsidian/dom-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/obsidian/dom-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { MarkdownRenderer, type App, type Component } from "obsidian";
 import { realClock, type ClockPort } from "./clock";
 import { neutralizeRemoteResourcesInTree, type RemovedResource, type RemoteResourcesOptions } from "../kit/remote-resources";
@@ -69,6 +69,12 @@ import { MAX_NAMED_REMOVALS, kidsOf, leaveTree, loadsOrFires, tagOf } from "../k
  * **Hält nicht (Grenze):** `video poster` und `feImage` laden 5 von 5, vorher wie nachher: der Abruf startet synchron in Obsidians `importNode` bzw. `appendChild`, vor jeder Zeile des Kits; ein `iframe src` 1 von 5.
  * Dagegen hilft nur die Regex-Schicht vor dem Parser. Nicht gemessen: der Weg über `createStableWriter` mit `raw`, `attachDomGuard` von Hand, iOS.
  * Wer `MarkdownRenderer.render` selbst ruft und den Wächter per `attachDomGuard` anhängt, ruft `flush()` ebenso direkt danach.
+ *
+ * **Wer mit Fremdtext ruft (Welle 47, am Code gelesen):** koda-agent `view.ts`, image-to-markdown `view.ts`, lingotuner `view.ts`, yijing-oracle `view.ts` (Modelltext) und anysource-sideloader `release-notes-modal.ts`
+ * (Release-Notes aus dem Katalog), alle unter `src/apps/`; jeder reicht den Text durch `neutralizeModelMarkdown`. Keiner braucht rohes HTML, deshalb keine Vorverarbeitung im Kit. Ein neuer Aufrufer tut dasselbe.
+ *
+ * **Grenze Einbettung:** `![[notiz]]`, deren Notiz `<svg><image href=http…>` trägt, lädt auch unter dem Wächter (1 von 1, Review Welle 46, Obsidian 1.15.1): die Einbettung rendert asynchron, nach dem `flush`.
+ * Aus Modelltext kommt sie nicht an, `neutralizeModelMarkdown` macht aus `![[…]]` Text; wer Vault-Text mit Einbettungen rendert, hat diese Grenze.
  *
  * ## Warum ein Observer und kein Durchgang nach `render()`
  *

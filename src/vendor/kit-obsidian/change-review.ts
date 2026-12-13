@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.149.0, src/obsidian/change-review.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/obsidian/change-review.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // „Änderungen prüfen“ vor dem Schreiben (Welle 42, K-B, Design Runde A, F4 und F5). Ein Modell schlägt Text vor; bevor er etwas überschreibt, nimmt der Nutzer jede Änderung an, lehnt sie ab
 // oder kommentiert sie, und abgelehnte Änderungen und Kommentare gehen als Rückmeldung in die nächste Runde. Herkunft: svg-studio `src/obsidian/panel/review.ts` (bestes Exemplar für „kommentieren,
 // damit das Modell nachschärft“: Vorgabe angenommen, Kommentar je Eintrag, Rückmeldung nur für Abgelehntes und Kommentiertes) auf dem Kit-Baustein `review-list`; Rechnen in code-kit `change-review`
@@ -342,7 +342,8 @@ export function createChangeReviewHook(app: App, opts: ChangeReviewHookOptions):
 /* ── Einstellungszeile ──────────────────────────────────────────────────────────────────────────────────────────────────────────────── */
 
 export interface ChangeReviewSettingOptions {
-  value: ChangeReviewMode;
+  /** Die gespeicherte Stellung. Als Funktion wird sie bei jedem Zeichnen neu gelesen. */
+  value: ChangeReviewMode | (() => ChangeReviewMode);
   /** Speichern; lehnt es ab, springt der Schalter zurück. */
   onChange: (mode: ChangeReviewMode) => void | Promise<void>;
   strings?: ChangeReviewStringsOverride;
@@ -354,10 +355,11 @@ const settingDesc = (s: ChangeReviewStrings, o: ChangeReviewSettingOptions): str
 
 function applySegment(setting: Setting, s: ChangeReviewStrings, o: ChangeReviewSettingOptions): Setting {
   setting.setName(s.settingName).setDesc(settingDesc(s, o));
-  let current = o.value;
+  const stored = typeof o.value === "function" ? o.value() : o.value;
+  let current = stored;
   const control = buildSegmentedControl<ChangeReviewMode>(setting.controlEl, {
     options: [{ value: "before-write", label: s.modeBeforeWrite }, { value: "in-note", label: s.modeInNote }],
-    value: o.value,
+    value: stored,
     ariaLabel: s.settingName,
     onChange: (mode) => {
       const previous = current;
@@ -373,8 +375,9 @@ export function buildChangeReviewSetting(containerEl: HTMLElement, opts: ChangeR
   return applySegment(new Setting(containerEl), resolveChangeReviewStrings(opts.strings), opts);
 }
 
-/** Dieselbe Zeile als deklarative Definition (Render-Hatch) für Tabs mit `getSettingDefinitions()`; Name und Beschreibung stehen auch an der Definition (Suche). */
-export function changeReviewSettingDefinition(opts: ChangeReviewSettingOptions): SettingDefinitionRender {
+/** Dieselbe Zeile als deklarative Definition (Render-Hatch) für Tabs mit `getSettingDefinitions()`; Name und Beschreibung stehen auch an der Definition (Suche).
+ *  `value` ist hier eine Funktion: Obsidian zeichnet aus derselben Definition erneut, ein mitgegebener Wert bliebe der von vor dem letzten Wechsel. */
+export function changeReviewSettingDefinition(opts: ChangeReviewSettingOptions & { value: () => ChangeReviewMode }): SettingDefinitionRender {
   const s = resolveChangeReviewStrings(opts.strings);
   return { name: s.settingName, desc: settingDesc(s, opts), render: (setting) => { applySegment(setting, s, opts); } };
 }

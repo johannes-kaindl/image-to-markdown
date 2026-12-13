@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.149.0, src/obsidian/open-note.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/obsidian/open-note.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** open-note — eine Notiz im Arbeitsbereich zeigen: Datei, Pfad oder Linktext, ein Aufruf (Welle 38, Divergenz-Lauf).
  *
  *  Vertrag: `openNote(app, target, opts?) → Promise<OpenNoteResult>`.
@@ -11,7 +11,7 @@
  *  Grenzen: öffnet nur Dateien, legt keine an (`createNote`), und nimmt bei einem mehrdeutigen Linktext die Datei, die Obsidian bei einem Klick nähme. Die Auflösung selbst ist `resolveLinkTarget` (`resolve-link.ts`, Welle 38, kw38c), `resolveTarget` unten ist nur noch deren Hülle für `TFile | string` (Nahttest `tests/open-note-resolve-naht.test.ts` hält die frühere eigene Fassung dagegen); die Suche nach der Hauptansicht ist `mainMarkdownView`.
  *
  *  Herkunft: koda-agent `src/obsidian/view.ts:334` (Modifikator aus dem Ereignis, bestes Exemplar), neurovim-obsidian `src/main.ts:330` (vorhandenes Blatt aufdecken statt verdoppeln), lingotuner `src/main.ts:171` und audio-interface `src/main.ts:345` (neuer Tab), vault-rag `src/main.ts:288` und weitere elf Stellen mit `getLeaf(false).openFile`, finance-ledger `src/views/LedgerPanel.ts:295` und weitere mit `openLinkText(pfad, "", false)`, local-image-generator `src/main.ts:1289` (Öffnen ist Komfort, ein Fehler darf das Ergebnis nicht entwerten). */
-import { Keymap, TFile, type App, type OpenViewState, type PaneType, type UserEvent, type WorkspaceLeaf } from "obsidian";
+import { Keymap, MarkdownView, TFile, type App, type OpenViewState, type PaneType, type UserEvent, type WorkspaceLeaf } from "obsidian";
 import { errorMessage } from "../kit/error-message";
 import { resolveLinkTarget } from "./resolve-link";
 
@@ -55,6 +55,17 @@ export function findOpenLeaf(app: App, file: TFile): WorkspaceLeaf | null {
     const shown = (leaf.view as { file?: TFile | null } | null)?.file?.path;
     const state = (leaf.getViewState().state as { file?: unknown } | undefined)?.file;
     if (shown === file.path || state === file.path) return leaf;
+  }
+  return null;
+}
+
+/** Die geladene Markdown-Ansicht, die `target` (Datei oder genauer Vault-Pfad) schon zeigt, sonst `null` (Welle 47, F14). Öffnet nichts und deckt nichts auf; wer das Blatt braucht, auch ein noch nicht geladenes, nimmt {@link findOpenLeaf}. Ein ungeladener Tab hat keinen Editor und zählt deshalb hier nicht. Bei mehreren gilt die Reihenfolge des Arbeitsbereichs.
+ *
+ *  Gesucht wird überall (Hauptbereich, Seitenleisten, Popouts). Träger: drawpad `obsidian/app.ts:242` (alle Blätter), transmute `obsidian/editor-io.ts:12` (`iterateRootLeaves`). Keine Option „nur Hauptbereich“: in Obsidian 1.15.1 läuft `iterateRootLeaves` nur über `rootSplit`, eine Notiz im Popout gälte so als nicht offen, und ein Grund, die Seitenleisten auszunehmen, steht bei transmute nicht. */
+export function openMarkdownView(app: Pick<App, "workspace">, target: TFile | string): MarkdownView | null {
+  const path = typeof target === "string" ? target : target.path;
+  for (const leaf of app.workspace.getLeavesOfType("markdown")) {
+    if (leaf.view instanceof MarkdownView && leaf.view.file?.path === path) return leaf.view;
   }
   return null;
 }

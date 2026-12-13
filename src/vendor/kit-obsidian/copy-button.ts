@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.149.0, src/obsidian/copy-button.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/obsidian/copy-button.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Kopier-Knopf mit Quittung: ein Symbolknopf, der einen Text in die Zwischenablage legt und dann kurz einen Haken zeigt.
 //
 // Warum es ihn gibt (Welle 33, Auftrag F, Paket 7): dieselbe Logik (`setIcon` copy/check, 1500 ms, `is-copied`, Tippfläche am Handy) stand dreimal im Bestand,
@@ -27,8 +27,9 @@ export const COPY_BUTTON_FLASH_MS = 1500;
 export interface CopyButtonOptions {
   /** `aria-label` des Knopfs (in der Sprache des Konsumenten). */
   label: string;
-  /** Der Text, der kopiert wird; eine Funktion wird bei jedem Klick frisch gelesen (der Text kann sich seit dem Bau geändert haben). */
-  text: string | (() => string);
+  /** Der Text, der kopiert wird; eine Funktion wird bei jedem Klick frisch gelesen (der Text kann sich seit dem Bau geändert haben) und bekommt das Ereignis:
+   *  json-editor kopiert bei Alt-Klick den Pfad statt des Werts (Welle 47, D4). */
+  text: string | ((event?: MouseEvent) => string);
   /** Zusatzklasse neben `okit-copy-button`: der Griff des Konsumenten für Tests, Treiber und eigene Regeln. */
   cls?: string;
   /** Läuft nach der Quittung, nur bei Erfolg. */
@@ -77,7 +78,7 @@ export function createCopyButton(parent: HTMLElement, o: CopyButtonOptions): Cop
   };
   el.addEventListener("click", (ev) => {
     if (o.stopClick === true) { ev.preventDefault(); ev.stopPropagation(); }
-    const value = typeof o.text === "function" ? o.text() : o.text;
+    const value = typeof o.text === "function" ? o.text(ev) : o.text;
     if (o.copy !== undefined) {
       o.copy(value).then((ok) => { if (ok) flash(); }).catch((e: unknown) => { o.onError?.(e); });
       return;

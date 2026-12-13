@@ -1,10 +1,11 @@
-// vendored from obsidian-kit@0.149.0, src/obsidian/endpoint-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/obsidian/endpoint-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, Setting, type App } from "obsidian";
 import { resolveModelChoice, type ModelHintKey } from "../kit/model-choice";
 import type { EndpointConfig } from "../kit/endpoint_config";
 import {
   LLM_ENDPOINT_MANAGER_PLUGIN_ID, isLlmEndpointManagerApi,
   type Capability, type EndpointChoice, type EndpointTransport, type ImportResult, type LlmEndpointManagerApi,
+  type ApiModelInfo,
 } from "../kit/endpoint-source";
 import { renderModelPicker } from "./model-picker";
 import { hydrateLocalEndpoints } from "./endpoint-secrets";
@@ -99,6 +100,15 @@ export interface EndpointSourceBaseStrings {
 /** Alle Texte — die Form für den Default (mit Modell-Zeile). */
 export interface EndpointSourceSectionStrings extends EndpointSourceBaseStrings, EndpointSourceModelStrings {}
 
+/** `false` heißt ausblenden. `info` ist die Beschreibung aus dem Endpoint-Manager, ohne Manager oder ohne Eintrag fehlt sie; was der Filter nicht weiß, sollte er behalten. Die gespeicherte Wahl ändert der Filter nicht. */
+export type ModelFilter = (model: { id: string; info?: ApiModelInfo }) => boolean;
+
+/** Wendet einen {@link ModelFilter} auf Modell-Ids an; `infos` sind die Beschreibungen des Endpunkts, dem die Ids gehören. Ohne Filter dieselbe Liste. */
+export function filterModelIds(ids: string[], infos: ApiModelInfo[] | undefined, keep: ModelFilter | undefined): string[] {
+  if (!keep) return ids;
+  return ids.filter((id) => { const info = infos?.find((m) => m.id === id); return keep(info ? { id, info } : { id }); });
+}
+
 interface EndpointSourceSectionBase {
   app: App;
   containerEl: HTMLElement;
@@ -111,6 +121,8 @@ interface EndpointSourceSectionBase {
    *  wählbaren (`transports`): sonst zeigte sie die Modelle eines Endpunkts, den „Automatisch“ nie nimmt. Fehlt die Option, gilt `transports`. */
   autoTransports?: EndpointTransport[];
   caller: string;
+  /** Blendet Modelle aus der Modell-Zeile aus ({@link ModelFilter}). */
+  modelFilter?: ModelFilter;
   choice(): EndpointChoice;
   setChoice(c: EndpointChoice): Promise<void>;
   local(): EndpointConfig[];
@@ -237,5 +249,6 @@ function renderModelRow(
       onRefresh: () => { void api.models(targetId, { force: true }).then(() => opts.rerender()).catch(() => opts.rerender()); },
     });
   };
-  void api.models(targetId).then((r) => { if ("error" in r) draw([], false); else draw(r, true); }).catch(() => draw([], false));
+  const described = (): ApiModelInfo[] | undefined => api.list(opts.transports ? { capability: opts.capability, transports: opts.transports } : { capability: opts.capability }).find((e) => e.id === targetId)?.models;
+  void api.models(targetId).then((r) => { if ("error" in r) draw([], false); else draw(opts.modelFilter ? filterModelIds(r, described(), opts.modelFilter) : r, true); }).catch(() => draw([], false));
 }

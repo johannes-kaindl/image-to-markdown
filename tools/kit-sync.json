@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.149.0"
+      "ref": "0.151.0"
     },
     "code-kit": {
-      "ref": "0.123.0"
+      "ref": "0.124.0"
     }
   },
   "targets": [
@@ -31,7 +31,10 @@
         "pseudonymizer-source",
         "vault-crews-source",
         "drawpad-provider",
-        "unknown-overrides"
+        "unknown-overrides",
+        "link-sources",
+        "image-generation-api",
+        "tasknotes-source"
       ],
       "rewrite": [
         [
@@ -112,7 +115,10 @@
         "svg-size",
         "prompt-override",
         "embed-prefix",
-        "llm-answer"
+        "llm-answer",
+        "crop",
+        "decode-entities",
+        "iso-date"
       ]
     },
     {

@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Fixed
+
+- A backslash or line break in a model, file or note name no longer breaks the frontmatter of transcript and description notes; a `$&` in a model name survives an overwrite.
+- Models the LLM Endpoint Manager marks as unable to see are now also hidden in the model list on the settings page, not only in the sidebar.
+
 ## [0.42.0] — 2026-12-11
 
 ### Security

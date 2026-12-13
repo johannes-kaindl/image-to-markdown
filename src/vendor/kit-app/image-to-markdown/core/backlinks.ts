@@ -1,5 +1,6 @@
-// vendored from obsidian-kit@0.149.0, src/apps/image-to-markdown/core/backlinks.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/apps/image-to-markdown/core/backlinks.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { FrontmatterMap } from "./frontmatter-map";
+import { linkSourcesTo } from "../../../kit/link-sources";
 
 /** Schmales Lookup-Interface (von der Obsidian-Schicht injiziert), damit die Kernlogik app-frei testbar ist. */
 export interface BacklinkLookup {
@@ -7,7 +8,7 @@ export interface BacklinkLookup {
   resolvedLinks: Record<string, Record<string, number>>;
   /** Frontmatter-Links einer Notiz (getFileCache(f).frontmatterLinks): { key, link }. */
   frontmatterLinks(notePath: string): { key: string; link: string }[];
-  /** Wikilink → Zielpfad relativ zur Notiz (getFirstLinkpathDest). null wenn unauflösbar. */
+  /** Wikilink → Zielpfad relativ zur Notiz (Kit `resolveLinkTarget`). null wenn unauflösbar. */
   resolveLink(link: string, fromPath: string): string | null;
   /** Frontmatter-Wert einer Notiz, oder null falls nicht vorhanden. */
   frontmatterValue(notePath: string, key: string): string | null;
@@ -32,10 +33,7 @@ export function findExistingDescription(lookup: BacklinkLookup, sourcePath: stri
  *  wantDescription=true: findet Beschreibungs-Notizen (kind === description). */
 function findByKind(lookup: BacklinkLookup, sourcePath: string, map: FrontmatterMap, wantDescription: boolean): string | null {
   const sourceKeys = [map.sourcePdf, map.sourceImage];
-  for (const notePath of Object.keys(lookup.resolvedLinks)) {
-    const targets = lookup.resolvedLinks[notePath];
-    if (!targets || !(sourcePath in targets)) continue;
-
+  for (const notePath of linkSourcesTo(lookup.resolvedLinks, (target) => target === sourcePath).keys()) {
     // Prüfe kind-Diskriminator
     const kindValue = lookup.frontmatterValue(notePath, map.kindKey);
     const isDescription = kindValue === map.kindDescription;

@@ -1,4 +1,4 @@
-// vendored from code-kit@0.123.0, src/ts/pure/svg-size.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.124.0, src/ts/pure/svg-size.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** svg-size — the size of an SVG picture as a browser reads it from the root's attributes, and how much more an estimate of the drawing cost weighs at
  *  another size. Pure: strings and numbers in, numbers out; no DOM, no `obsidian`.
  *

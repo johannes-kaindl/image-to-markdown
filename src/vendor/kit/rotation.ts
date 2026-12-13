@@ -1,4 +1,4 @@
-// vendored from code-kit@0.123.0, src/ts/pure/rotation.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.124.0, src/ts/pure/rotation.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Which of a set of timestamp-named directories have to go, so that the newest `keep`
  *  survive. Used for rotating backups, snapshots and any other write-once, keep-N store.
  *
@@ -22,6 +22,8 @@
  *  **A negative `keep`.** vault-rag deleted everything, transmute kept all but one
  *  (`slice(-1)`). It is a caller bug either way; it now reads as "keep at most none".
  */
+
+import { daysBetween, isCalendarDay } from "./iso-date";
 
 /** The entries to delete, oldest first, so that the newest `keep` of `names` survive.
  *  `names` is not modified. See the module header for the sorting precondition. */
@@ -329,8 +331,6 @@ export function isDayFile(name: string, extension = ".jsonl"): boolean {
   return name.length === 10 + extension.length && name.endsWith(extension) && DAY_STEM.test(name.slice(0, 10));
 }
 
-const MS_PER_DAY = 86_400_000;
-
 /** The names of the day files to delete, oldest first. `today` is a `YYYY-MM-DD` day the caller names (no `Date`, so the rule is testable without time travel).
  *  A file whose day is not a real calendar day is never removed by age (its age is not a number) but counts for size and can go by it, oldest name first.
  *  Files that are not day files are ignored; duplicates of a name are one decision. Today's file is never removed, even when it alone exceeds `maxBytes`. */
@@ -340,9 +340,8 @@ export function planRotation(files: readonly DayFile[], limits: DayFileLimits, t
     .map((f) => ({ name: f.name, bytes: f.bytes, day: f.name.slice(0, 10) }))
     .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
   const doomed = new Set<string>();
-  const todayMs = Date.parse(today);
   for (const f of dated) {
-    if (f.day !== today && Math.round((todayMs - Date.parse(f.day)) / MS_PER_DAY) > limits.keepDays) doomed.add(f.name);
+    if (f.day !== today && isCalendarDay(f.day) && isCalendarDay(today) && daysBetween(f.day, today) > limits.keepDays) doomed.add(f.name);
   }
   let total = dated.filter((f) => !doomed.has(f.name)).reduce((sum, f) => sum + f.bytes, 0);
   for (const f of dated) {

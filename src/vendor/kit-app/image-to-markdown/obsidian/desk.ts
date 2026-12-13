@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.149.0, src/apps/image-to-markdown/obsidian/desk.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/apps/image-to-markdown/obsidian/desk.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Der Ablauf hinter dem Auftrags-Fenster: eine Sitzung (`../core/session`) im Halter des Kits, Karten nacheinander über seine Warteschlange (E5/E6), Nachbessern, Schreibwege. Kein DOM: die Ansicht
 // (`./view`) zeichnet nur. Der Desk lebt so lange wie das Plugin; Lauf, Karten und Runden überleben deshalb das Schließen des Fensters.
 //
@@ -20,6 +20,7 @@ import { sameTarget, type Target } from "../../../kit/panel-session";
 import { errorMessage } from "../../../kit/error-message";
 import { getLang, t } from "../../../kit/i18n";
 import { isTruncated, type BackendId, type FamilyId, type ThinkingLevel } from "../../../kit/sampling-profiles";
+import { baseName } from "../../../kit/rel-path";
 import type { WriteResult } from "../core/img-to-md";
 import { ImgToMdState, partitionDoneCards, type ImgItem, type PdfGroup } from "../core/img-to-md-state";
 import { parseDescription } from "../core/describe";
@@ -72,7 +73,6 @@ export interface ImgDeskOptions {
 
 const NEW_TARGET: Target = { kind: "new" };
 
-const basename = (p: string): string => p.split("/").pop() ?? p;
 
 export class ImgDesk {
   readonly panelHost: PromptPanelHost<ImgSession>;
@@ -170,7 +170,7 @@ export class ImgDesk {
     for (const x of [target, offered]) {
       if (x?.kind !== "file" || moved(x.path) === x.path) continue;
       const path = moved(x.path);
-      Object.assign(x, { path, label: basename(path) });
+      Object.assign(x, { path, label: baseName(path) });
       hit = true;
     }
     if (!hit) return;
@@ -229,7 +229,7 @@ export class ImgDesk {
   // ── Ziel und Liste ─────────────────────────────────────────────────────────
 
   private targetFor(path: string): Target {
-    return { kind: "file", path, label: basename(path) };
+    return { kind: "file", path, label: baseName(path) };
   }
 
   /** Die Notiz, auf der die Sitzung steht. */
@@ -343,7 +343,7 @@ export class ImgDesk {
   cardLabel(cardId: number): string {
     const c = cardById(this.session(), cardId);
     if (!c) return "";
-    const name = basename(c.item.link);
+    const name = baseName(c.item.link);
     return c.page === undefined ? t("view.cardHead", c.index, c.total, name) : t("view.cardHeadPage", name, c.page, c.total);
   }
 

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.149.0, src/apps/image-to-markdown/core/img-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/apps/image-to-markdown/core/img-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { locateFrontmatter, quoteScalar, serializeFrontmatter, splitFrontmatter } from "../../../kit/frontmatter";
 import { baseName, splitFileName } from "../../../kit/rel-path";
 import { vaultDirname } from "../../../kit/vault-path";
@@ -94,15 +94,14 @@ export function buildTranscriptNote(
   o: { imageLink: string; sourceName?: string; date: string; model: string; transcript: string; truncated?: boolean },
   map: FrontmatterMap = DEFAULT_FM_MAP,
 ): string {
-  const esc = (s: string) => s.replace(/"/g, '\\"');   // YAML-Doppelquote-String — schützt vor Frontmatter-Bruch
-  const lines = ["---", `${map.sourceImage}: "[[${esc(o.imageLink)}]]"`];
-  if (o.sourceName !== undefined) lines.push(`${map.sourceNote}: "[[${esc(o.sourceName)}]]"`);
-  lines.push(`${map.kindKey}: ${map.kindTranscript}`);
+  const lines = ["---", `${map.sourceImage}: ${quoteScalar(`[[${o.imageLink}]]`)}`];
+  if (o.sourceName !== undefined) lines.push(`${map.sourceNote}: ${quoteScalar(`[[${o.sourceName}]]`)}`);
+  lines.push(`${map.kindKey}: ${quoteScalar(map.kindTranscript)}`);
   // NUR bei true. `truncated: false` waere eine Zusage, die keine Alt-Notiz einloest: der
   // Key existiert erst seit 0.23.0, davor geschriebene Notizen wissen nichts ueber ihre
   // Vollstaendigkeit. Abwesenheit heisst deshalb „vollstaendig ODER unbekannt".
   if (o.truncated === true) lines.push(`${map.truncated}: true`);
-  lines.push(`${map.created}: ${o.date}`, `${map.authorTranscribed}: "${esc(o.model)}"`, "---", `![[${o.imageLink}]]`, "", o.transcript, "");
+  lines.push(`${map.created}: ${o.date}`, `${map.authorTranscribed}: ${quoteScalar(o.model)}`, "---", `![[${o.imageLink}]]`, "", o.transcript, "");
   return lines.join("\n");
 }
 
@@ -114,13 +113,12 @@ export function buildDescriptionNote(
   o: { imageLink: string; sourceName?: string; date: string; model: string; category: string | null; tags: string[]; prose: string },
   map: FrontmatterMap = DEFAULT_FM_MAP,
 ): string {
-  const esc = (s: string) => s.replace(/"/g, '\\"');   // YAML-Doppelquote-String — schützt vor Frontmatter-Bruch
   // Quell-Key aus der Extension ableiten: der Beschreiben-Modus kann auch PDFs beschreiben →
   // source_pdf statt source_image (konsistent mit dem Transkript-Pfad via buildPdfNote).
   const sourceKey = classifySource(extOf(o.imageLink)) === "pdf" ? map.sourcePdf : map.sourceImage;
-  const lines = ["---", `${sourceKey}: "[[${esc(o.imageLink)}]]"`];
-  if (o.sourceName !== undefined) lines.push(`${map.sourceNote}: "[[${esc(o.sourceName)}]]"`);
-  lines.push(`${map.kindKey}: ${map.kindDescription}`);
+  const lines = ["---", `${sourceKey}: ${quoteScalar(`[[${o.imageLink}]]`)}`];
+  if (o.sourceName !== undefined) lines.push(`${map.sourceNote}: ${quoteScalar(`[[${o.sourceName}]]`)}`);
+  lines.push(`${map.kindKey}: ${quoteScalar(map.kindDescription)}`);
   // Kategorie und Tags kommen vom Modell: gequotet nach der Regel des Kits, sonst bricht `a]` oder `x: y` das ganze Frontmatter
   // (die Notiz gälte dann nicht mehr als vorhandene Beschreibung → Dubletten).
   if (o.category !== null) lines.push(`${map.category}: ${quoteScalar(o.category)}`);
@@ -128,7 +126,7 @@ export function buildDescriptionNote(
   // Bild-Embed oben im Body (wie die Transkript-Notiz) → die Beschreibungs-Notiz zeigt das Bild
   // („Karteikarte"). Die Prosa bleibt im Body, weil vault-rag nur den Body indexiert (der Chunker
   // strippt das Frontmatter) — eine Beschreibung nur im Frontmatter wäre nicht auffindbar.
-  lines.push(`${map.authorDescribed}: "${esc(o.model)}"`, `${map.created}: ${o.date}`, "---", `![[${o.imageLink}]]`, "", o.prose, "");
+  lines.push(`${map.authorDescribed}: ${quoteScalar(o.model)}`, `${map.created}: ${o.date}`, "---", `![[${o.imageLink}]]`, "", o.prose, "");
   return lines.join("\n");
 }
 
@@ -140,12 +138,13 @@ export function rewriteTranscript(
   o: { model: string; sourceLink: string; body: string; pages?: string; truncated?: boolean },
   map: FrontmatterMap = DEFAULT_FM_MAP,
 ): string {
-  const esc = (s: string) => s.replace(/"/g, '\\"');
   const kEsc = escapeRegExp;   // Key defensiv escapen (Regex-Metazeichen), code-kit regexp-escape
   const fm = locateFrontmatter(old);
   // Fallback nur theoretisch — Override wirkt ausschließlich auf unsere Transkript-Notizen, die immer Frontmatter haben.
-  let frontmatter = fm !== null ? fm.raw : `${map.authorTranscribed}: "${esc(o.model)}"`;
-  frontmatter = frontmatter.replace(new RegExp(`^${kEsc(map.authorTranscribed)}:.*$`, "m"), `${map.authorTranscribed}: "${esc(o.model)}"`);
+  // Als Funktion eingesetzt: ein `$&` im Modellnamen wäre sonst ein Ersetzungsmuster.
+  const author = `${map.authorTranscribed}: ${quoteScalar(o.model)}`;
+  let frontmatter = fm !== null ? fm.raw : author;
+  frontmatter = frontmatter.replace(new RegExp(`^${kEsc(map.authorTranscribed)}:.*$`, "m"), () => author);
   if (o.pages !== undefined) {
     const pagesRe = new RegExp(`^${kEsc(map.pages)}:.*$`, "m");
     frontmatter = pagesRe.test(frontmatter)

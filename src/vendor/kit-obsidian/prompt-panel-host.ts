@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.149.0, src/obsidian/prompt-panel-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/obsidian/prompt-panel-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Verdrahtung des Halters eines Auftrags-Fensters (K9, Welle 36): der Halter-Kern aus code-kit (`createPanelHost`, vendort aus `panel-host`) plus das, was ein Plugin im Obsidian-Raum
 // dazu braucht, wenn das Fenster zu ist: ein Eintrag in der Statusleiste und eine Meldung am Ende des Laufs. Der Kern bleibt ohne `obsidian`; hier hängt es dran.
 //
@@ -14,11 +14,13 @@
 // - **Warteschlange** (Welle 42): zwischen zwei Zielen endet für die Verdrahtung kein Lauf (der Halter bleibt `running`). Am Ende gilt: lieferte irgendein Ziel ein Ergebnis, wartet es (Eintrag und
 //   `noticeDone`, bei einem Abbruch ohne Meldung), auch wenn das letzte Ziel scheiterte; sonst die Regel oben.
 // - Sie schreibt nie: das Ergebnis eines Laufs ohne Rahmen wartet als Runde der Sitzung (Kern), bis ein Rahmen es zeigt und ein Mensch auf Übernehmen drückt.
+// - **Entladen:** `unloading()` wird beim Entladen des Plugins `true`, noch bevor Obsidian die Ansichten schließt; `requestClose` des Rahmens fragt dann nicht (Befund Welle 46: der Dialog
+//   „Verwerfen oder Behalten“ erschien beim Deaktivieren, „Behalten“ holte nichts zurück, weil der Halter mit dem Plugin geht).
 // - `destroy()` hängt den Eintrag ab und zerstört den Kern (Lauf abbrechen, Sitzung verwerfen, `onunload`).
 //
 // Einstellungszeile: `buildStatusBarSetting` (Kit) ruft in `onChange` `host.setStatusBarVisible(v)` und speichert.
 
-import { Notice, Platform, type Plugin } from "obsidian";
+import { Component, Notice, Platform, type Plugin } from "obsidian";
 import { createPanelHost, type HostEvent, type PanelHost, type PanelHostOptions } from "../kit/panel-host";
 import type { PanelSession } from "../kit/panel-session";
 import { resolvePromptPanelStrings, type PromptPanelStrings } from "./prompt-panel-strings";
@@ -40,6 +42,8 @@ export type PromptPanelHostOptions<S> = Omit<PanelHostOptions<S>, "strings"> & {
 export interface PromptPanelHost<S extends PanelSession<unknown>> extends PanelHost<S> {
   /** Der Schalter „Statusleiste“ wurde umgelegt: legt den Eintrag an oder hängt ihn ab (der gemerkte Text steht beim Einschalten wieder da). */
   setStatusBarVisible(on: boolean): void;
+  /** Das Plugin wird gerade entladen (oder ist es): `onClose` der Ansicht läuft dann ohne Halter, der etwas behalten könnte; `requestClose` des Rahmens fragt nicht. */
+  unloading(): boolean;
 }
 
 export function createPromptPanelHost<S extends PanelSession<unknown>>(o: PromptPanelHostOptions<S>, initial?: S): PromptPanelHost<S> {
@@ -53,6 +57,15 @@ export function createPromptPanelHost<S extends PanelSession<unknown>>(o: Prompt
   let wasRunning = false;
   let destroyed = false;
   let switchOn = o.statusBar();
+  // Entladen erkennen: Obsidians `Component.unload` entlädt erst die Kinder, dann die `register`-Aufräumer (darunter das Schließen der Ansichten) und ruft zuletzt `onunload` (1.15.1, gelesen).
+  // Ein Kind des Plugins ist deshalb der einzige Ort, der vor `onClose` läuft, egal ob der Halter vor oder nach `registerView` gebaut wurde.
+  let unloading = false;
+  // Ohne `addChild` (handgebaute Attrappen in Tests) gibt es keinen Lebenszyklus und nichts zu beobachten.
+  if (typeof o.plugin.addChild === "function") {
+    const unloadWatch = new Component();
+    unloadWatch.onunload = () => { unloading = true; };
+    o.plugin.addChild(unloadWatch);
+  }
 
   const open = (): void => { o.open(); };
   // Am Handy gibt es keine Statusleiste: kein Eintrag, die Meldung bleibt.
@@ -128,6 +141,7 @@ export function createPromptPanelHost<S extends PanelSession<unknown>>(o: Prompt
       };
     },
     listeners: () => frames,
+    unloading: () => unloading,
     setStatusBarVisible(on) {
       if (destroyed) return;
       switchOn = on;

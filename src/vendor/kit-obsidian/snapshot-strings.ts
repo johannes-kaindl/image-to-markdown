@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.149.0, src/obsidian/snapshot-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/obsidian/snapshot-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Texte (EN/DE) für das Zurückholen von Ständen: der Dialog je Lauf (`run-restore-modal`) und „Stände dieser Datei“ (`snapshot-browser`). Muster wie `redline-strings`:
  *  `strings: { lang: "de", title: "…" }` ist ein Teil-Merge über dem Default der Sprache; `state` wird je Eintrag zusammengeführt.
  *  Die Texte des Dialogs je Lauf stammen aus settings-assistant (`restore.*`), „seit dem Anwenden“ heißt hier „seit dem Lauf“. */
@@ -19,6 +19,12 @@ export interface RunRestoreStrings {
   /** Zusatz zur Zeile: der Lauf hat die Datei verschoben. */
   movesBack: (to: string) => string;
   nothing: string;
+  /** Ein versiegelter Lauf, der sich nicht öffnen lässt: Titel, Erklärung und Knopf der Frage. */
+  sealedTitle: string;
+  sealedBody: string;
+  sealedDiscard: string;
+  /** Versiegelter Lauf, der gerade nicht zu lesen ist (`RunUnavailableError`). */
+  sealedUnavailable: string;
   restored: (files: number, left: number) => string;
   failed: (message: string) => string;
 }
@@ -66,6 +72,10 @@ export interface SnapshotBrowserStrings {
   allRuns: string;
   runsCommand: string;
   noRuns: string;
+  /** Zeile eines versiegelten Laufs, der sich nicht öffnen lässt. */
+  sealedRun: string;
+  /** Lauf in der Liste, dessen Zustand unbekannt ist (`RunInfo.unavailable`). */
+  sealedUnavailableRun: string;
 }
 
 export type RunRestoreStringsOverride = Partial<Omit<RunRestoreStrings, "state">> & { lang?: "en" | "de"; state?: Partial<Record<RunRestoreRowState, string>> };
@@ -90,6 +100,10 @@ export const RUN_RESTORE_STRINGS_EN: RunRestoreStrings = {
   deletes: "created by this run — restoring deletes it",
   movesBack: (to) => `moves back to ${to}`,
   nothing: "Nothing to restore from this run.",
+  sealedTitle: "Run can no longer be read",
+  sealedBody: "This run is sealed and cannot be opened: the key has been replaced since, or its data is damaged. Discarding deletes the run for good.",
+  sealedDiscard: "Discard run",
+  sealedUnavailable: "This sealed run cannot be read right now: try again later, or unlock the plugin first. Nothing was discarded.",
   restored: (n, left) => (left === 0 ? `Restored ${n} file(s).` : `Restored ${n} file(s), ${left} left as they are.`),
   failed: (message) => `Restoring failed: ${message}`,
 };
@@ -113,6 +127,10 @@ export const RUN_RESTORE_STRINGS_DE: RunRestoreStrings = {
   deletes: "von diesem Lauf angelegt — Zurückholen löscht sie",
   movesBack: (to) => `wird nach ${to} zurückverschoben`,
   nothing: "Dieser Lauf enthält nichts zum Zurückholen.",
+  sealedTitle: "Lauf nicht mehr lesbar",
+  sealedBody: "Dieser Lauf ist versiegelt und lässt sich nicht öffnen: Der Schlüssel wurde seither vorgedreht, oder die Daten sind beschädigt. Verwerfen löscht den Lauf endgültig.",
+  sealedDiscard: "Lauf verwerfen",
+  sealedUnavailable: "Dieser versiegelte Lauf ist gerade nicht lesbar: später erneut versuchen oder erst das Plugin entsperren. Es wurde nichts verworfen.",
   restored: (n, left) => (left === 0 ? `${n} Datei(en) zurückgeholt.` : `${n} Datei(en) zurückgeholt, ${left} bleiben, wie sie sind.`),
   failed: (message) => `Zurückholen fehlgeschlagen: ${message}`,
 };
@@ -154,6 +172,8 @@ export const SNAPSHOT_BROWSER_STRINGS_EN: SnapshotBrowserStrings = {
   allRuns: "Saved runs",
   runsCommand: "Restore a run",
   noRuns: "No saved runs yet. One is saved before this plugin changes several files.",
+  sealedRun: "no longer readable",
+  sealedUnavailableRun: "not readable right now",
 };
 
 export const SNAPSHOT_BROWSER_STRINGS_DE: SnapshotBrowserStrings = {
@@ -193,6 +213,8 @@ export const SNAPSHOT_BROWSER_STRINGS_DE: SnapshotBrowserStrings = {
   allRuns: "Gesicherte Läufe",
   runsCommand: "Lauf zurückholen",
   noRuns: "Noch keine gesicherten Läufe. Einer wird gesichert, bevor dieses Plugin mehrere Dateien ändert.",
+  sealedRun: "nicht mehr lesbar",
+  sealedUnavailableRun: "gerade nicht lesbar",
 };
 
 export function resolveRunRestoreStrings(override?: RunRestoreStringsOverride): RunRestoreStrings {

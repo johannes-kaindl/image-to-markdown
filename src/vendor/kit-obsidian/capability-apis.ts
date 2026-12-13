@@ -1,10 +1,12 @@
-// vendored from obsidian-kit@0.149.0, src/obsidian/capability-apis.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/obsidian/capability-apis.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { IMAGE_GEN_PLUGIN_ID, isImageGenProviderApi, type ImageGenProviderApi } from "../kit/image-gen-provider";
 import { OCR_PLUGIN_ID, isOcrProviderApi, type OcrProviderApi } from "../kit/ocr-provider";
 import { DESCRIBE_PLUGIN_ID, isDescribeProviderApi, type DescribeProviderApi } from "../kit/describe-provider";
 import { PSEUDONYMIZER_PLUGIN_ID, isPseudonymizerApi, type PseudonymizerApi } from "../kit/pseudonymizer-source";
 import { VAULT_CREWS_PLUGIN_ID, isVaultCrewsApi, type VaultCrewsApi } from "../kit/vault-crews-source";
 import { DRAWPAD_PLUGIN_ID, isDrawPadApi, type DrawPadApi } from "../kit/drawpad-provider";
+import { isImageGenerationApi, type ImageGenerationApi } from "../kit/image-generation-api";
+import { TASKNOTES_PLUGIN_ID, isTaskNotesApi, type TaskNotesApi } from "../kit/tasknotes-source";
 import { readPluginApi } from "./plugin-api";
 
 /** Die Bildgenerierungs-API von `local-image-generator` oder `null` (Plugin fehlt, abgeschaltet, falsche Form oder Version). Frisch je Aufruf. */
@@ -38,4 +40,18 @@ export function readCrewsApi(app: unknown): VaultCrewsApi | null {
  *  Wer eine Skizze anfordert, liest sie nicht selbst, sondern ruft `requestSketch` (`obsidian/sketch-request`): dort steht, dass bei `null` das Kit dieselbe Fläche öffnet. */
 export function readDrawPadApi(app: unknown): DrawPadApi | null {
   return readPluginApi(app, DRAWPAD_PLUGIN_ID, isDrawPadApi);
+}
+
+/** Die volle Provider-API v1 von `local-image-generator` (status/generate/save/recheck); wann sie statt `readImageGenApi` gebraucht wird: `pure/image-generation-api`. */
+export function readImageGenerationApi(app: unknown): ImageGenerationApi | null {
+  return readPluginApi(app, IMAGE_GEN_PLUGIN_ID, isImageGenerationApi);
+}
+
+/** Das fremde Plugin TaskNotes (`pure/tasknotes-source`). Ein werfender Getter am fremden Objekt ist `null`, nie ein Absturz. */
+export function readTaskNotesApi(app: unknown): TaskNotesApi | null {
+  try {
+    return readPluginApi(app, TASKNOTES_PLUGIN_ID, isTaskNotesApi);
+  } catch {
+    return null;
+  }
 }
