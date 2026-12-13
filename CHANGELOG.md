@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+## [0.42.1] — 2026-12-13
+
 ### Fixed
 
 - A backslash or line break in a model, file or note name no longer breaks the frontmatter of transcript and description notes; a `$&` in a model name survives an overwrite.
