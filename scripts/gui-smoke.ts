@@ -197,7 +197,7 @@ async function mitClaudeManager<T>(cdp: Cdp, fn: (c: { claudeUrl: string; lokalU
 
 const PUNKTE = [
   "A1", "A2", "B1", "B2", "C1", "C2", "B3", "D1", "E1", "E2", "E3", "F1", "F2", "F3", "CL1", "CL2", "CL3",
-  "N1", "N2", "N3", "N4", "N5", "N6", "ML1", "ML2", "ML3", "ML4", "ML5", "ML6", "ML7", "ML8", "ML9", "LK1", "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8", "R1", "P1", "P1b", "P2", "P2b", "G1", "G2", "G3",
+  "N1", "N2", "N3", "N4", "N5", "N6", "ML1", "ML2", "ML3", "ML4", "ML5", "ML6", "ML7", "ML8", "ML9", "LK1", "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8", "V9", "R1", "P1", "P1b", "P2", "P2b", "G1", "G2", "G3",
 ] as const;
 type PunktName = (typeof PUNKTE)[number];
 
@@ -1594,6 +1594,63 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
         await cdp.evaluate(`app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].settings.ocrMethod = ${JSON.stringify(methode)}; return true;`).catch(() => undefined);
         await stelleVerbindungWieder(cdp, vor);
       }
+    },
+  },
+  {
+    key: "V9",
+    titel: "Anzeige: nach dem Lauf (Erfolg und Abbruch) heißt der Denkblock „Thoughts“, nicht mehr „Thinking…“ (Stub)",
+    async run(cdp) {
+      // Kit-Teil 6f3e9aa2/b25a9920 (obsidian-kit prompt-panel `reasoningDone`). Gegenprobe: ohne `setReasoningSummary` im vendorten Panel bleibt die Beschriftung „Thinking…“.
+      const arme: string[] = [];
+      let ok = true;
+      for (const abbruch of [false, true]) {
+        const stub = await startLlmStub({
+          models: ["google/gemma-4-e4b"],
+          // Abbruch-Arm: der Denktext kommt langsam in seinem eigenen Feld, abgebrochen wird MITTEN im Denken (vor dem ersten Antwortzeichen).
+          standard: { reasoning: "The user wants me to transcribe the image into Markdown. ".repeat(4), reasoningFeld: "reasoning_content", text: "Sauberer Text", laenge: 8, takt: abbruch ? 300 : 20, model: "google/gemma-4-e4b" },
+        });
+        const vor = await verbindungVorher(cdp);
+        const methode = await cdp.evaluate<string>(`return app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].settings.ocrMethod;`);
+        try {
+          await zeigeNotiz(cdp, NOTIZ.bilder);
+          await cdp.evaluate(`
+            const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
+            p.settings.ocrMethod = "vision";
+            p.settings.visionEndpoints = [{ url: ${JSON.stringify(stub.url)}, model: "google/gemma-4-e4b" }]; p.settings.choice = {};
+            p.llm.invalidate();
+            ${DESK}
+            leeren();
+            waehleEins();
+            window.__i2mLauf = lauf();
+            return true;
+          `);
+          let davor = "";
+          if (abbruch) {
+            const da = await pollUntil<{ name: string }>(cdp, `
+              const e = document.querySelector(${JSON.stringify(SIDEBAR + " .okit-stream-reasoning-label")});
+              return e ? { name: (e.textContent || "").trim() } : null;`, 20_000, 100);
+            if (da === null) return { ok: false, detail: "Abbruch-Arm: kein Denkblock (20 s)" };
+            davor = da.name;
+            await cdp.evaluate(`const view = app.workspace.getLeavesOfType(${JSON.stringify(VIEW_TYPE)})[0].view; view.desk.panelHost.abortAll(); return true;`);
+          }
+          const namen = await cdp.evaluate<string[]>(`
+            try { await window.__i2mLauf; } catch { /* abgebrochen */ }
+            await new Promise((r) => setTimeout(r, 300));
+            return [...document.querySelectorAll(${JSON.stringify(SIDEBAR + " .okit-stream-reasoning-label")})].map((e) => (e.textContent || "").trim());
+          `);
+          await haltePanelBild(cdp, abbruch ? "denkblock-nach-abbruch" : "denkblock-fertig", SIDEBAR);
+          // Im Abbruch-Arm muss vorher „Thinking…“ dagestanden haben, sonst misst er den Wechsel nicht.
+          const gut = namen.length > 0 && namen.every((n) => n === "Thoughts") && (!abbruch || davor.startsWith("Thinking"));
+          ok &&= gut;
+          arme.push(`${abbruch ? `Abbruch (davor ${JSON.stringify(davor)})` : "Erfolg"}: ${JSON.stringify(namen)}`);
+        } finally {
+          await cdp.evaluate(`delete window.__i2mLauf; return true;`).catch(() => undefined);
+          await stub.stop();
+          await cdp.evaluate(`app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].settings.ocrMethod = ${JSON.stringify(methode)}; return true;`).catch(() => undefined);
+          await stelleVerbindungWieder(cdp, vor);
+        }
+      }
+      return { ok, detail: arme.join(" · ") };
     },
   },
   // ── P: Pflichtpunkte (Welle 26, UI-STANDARD §8 / `tools/obsidian-cdp/pflichtpunkte.ts`) ─────────────────────────────────────
