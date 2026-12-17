@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.151.0, src/pure/tasknotes-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/pure/tasknotes-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Das fremde Plugin TaskNotes als Quelle (W47 F10): Form prüfen, Einstellungen und Statuskatalog lesen, Aufgabe anlegen. Gelesen mit `readTaskNotesApi`
  *  (`obsidian/capability-apis`), bei JEDEM Gebrauch frisch.
  *
@@ -8,8 +8,8 @@
  *  (`tasks.create`, `model.config`); 4.18.1 ist hier nicht installiert und ungemessen.
  *
  *  Bestes Exemplar mailstone `obsidian/tasknotes-bridge.ts` (Weg `tasks.create`) und calendar-notes `obsidian/tasknotes.ts` (Katalog: eine fremde Zeile verwirft alles).
- *  `hasCapability` wird nicht gefragt (mailstone 4.12.5: `"tasks.create"` war `false`, obwohl der Aufruf ging). Benannter Unterschied: koda-agent ruft die direkten
- *  Methoden (`listTasks`, `updateTask`, …) und behält seine eigene Formprüfung, dieser Vertrag deckt nur Lesen der Einstellungen und Anlegen. */
+ *  `hasCapability` wird nicht gefragt (mailstone 4.12.5: `"tasks.create"` war `false`, obwohl der Aufruf ging). Benannter Unterschied: `tasknotes-provider` ruft die direkten
+ *  Methoden (`listTasks`, `updateTask`, …) mit eigener Formprüfung, dieser Vertrag deckt nur Lesen der Einstellungen und Anlegen. */
 import { errorMessage } from "./error-message";
 import { isRecord } from "./is-record";
 

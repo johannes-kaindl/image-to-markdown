@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.151.0, src/obsidian/capability-apis.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/obsidian/capability-apis.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { IMAGE_GEN_PLUGIN_ID, isImageGenProviderApi, type ImageGenProviderApi } from "../kit/image-gen-provider";
 import { OCR_PLUGIN_ID, isOcrProviderApi, type OcrProviderApi } from "../kit/ocr-provider";
 import { DESCRIBE_PLUGIN_ID, isDescribeProviderApi, type DescribeProviderApi } from "../kit/describe-provider";
@@ -7,6 +7,7 @@ import { VAULT_CREWS_PLUGIN_ID, isVaultCrewsApi, type VaultCrewsApi } from "../k
 import { DRAWPAD_PLUGIN_ID, isDrawPadApi, type DrawPadApi } from "../kit/drawpad-provider";
 import { isImageGenerationApi, type ImageGenerationApi } from "../kit/image-generation-api";
 import { TASKNOTES_PLUGIN_ID, isTaskNotesApi, type TaskNotesApi } from "../kit/tasknotes-source";
+import { isTaskNotesDirectApi, type TaskNotesDirectApi } from "../kit/tasknotes-provider";
 import { readPluginApi } from "./plugin-api";
 
 /** Die Bildgenerierungs-API von `local-image-generator` oder `null` (Plugin fehlt, abgeschaltet, falsche Form oder Version). Frisch je Aufruf. */
@@ -51,6 +52,15 @@ export function readImageGenerationApi(app: unknown): ImageGenerationApi | null 
 export function readTaskNotesApi(app: unknown): TaskNotesApi | null {
   try {
     return readPluginApi(app, TASKNOTES_PLUGIN_ID, isTaskNotesApi);
+  } catch {
+    return null;
+  }
+}
+
+/** Dasselbe Plugin über seine direkten Methoden (`pure/tasknotes-provider`), mit derselben Zusage: nie ein Wurf. */
+export function readTaskNotesDirectApi(app: unknown): TaskNotesDirectApi | null {
+  try {
+    return readPluginApi(app, TASKNOTES_PLUGIN_ID, isTaskNotesDirectApi);
   } catch {
     return null;
   }

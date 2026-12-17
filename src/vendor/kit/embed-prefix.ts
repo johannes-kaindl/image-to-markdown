@@ -1,4 +1,4 @@
-// vendored from code-kit@0.124.0, src/ts/pure/embed-prefix.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.129.2, src/ts/pure/embed-prefix.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** The role of a text sent to an embedding model, and the prefix a model family wants for each role.
  *
  *  Several embedding families are trained with a short prefix in front of the text, a different one for the question and for the text it is matched against

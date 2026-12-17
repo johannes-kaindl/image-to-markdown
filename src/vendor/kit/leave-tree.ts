@@ -1,4 +1,4 @@
-// vendored from code-kit@0.124.0, src/ts/web/leave-tree.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.129.2, src/ts/web/leave-tree.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Takes an element out of a DOM tree — at once where that is safe, a moment later where the element holds a frame
  *  the host is still asking about. Written here for `web/remote-resources` and `web/link-guard` (code-kit, 2026-11-15);
  *  both passes drop elements through {@link defuseAndDrop} and so through {@link leaveTree}, and one element is handled once whichever pass
@@ -182,7 +182,8 @@ export function emptiedForObjects(root: ParentNode, max: number = DEFAULT_MAX_LI
   const doc = nodeTypeOf(root) === 9 ? (root as Document) : domGet<Document | null>(root, "ownerDocument");
   if (doc === null || domGet<Window | null>(doc, "defaultView") === null || !domGet<boolean>(root, "isConnected")) return false;
   if (queryAll(root, "object").length <= max) return false;
-  domCall(nodeTypeOf(root) === 9 ? domGet<Element>(root, "body") : root, "replaceChildren");
+  // A document is emptied below its document element: `head` loads too, and a document need not have a `body`.
+  domCall(nodeTypeOf(root) === 9 ? domGet<Element>(root, "documentElement") : root, "replaceChildren");
   return true;
 }
 

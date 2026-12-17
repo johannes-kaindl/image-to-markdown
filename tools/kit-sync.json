@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.151.0"
+      "ref": "0.159.2"
     },
     "code-kit": {
-      "ref": "0.124.0"
+      "ref": "0.129.2"
     }
   },
   "targets": [
@@ -34,7 +34,11 @@
         "unknown-overrides",
         "link-sources",
         "image-generation-api",
-        "tasknotes-source"
+        "tasknotes-source",
+        "output-target",
+        "shared-settings",
+        "tasknotes-provider",
+        "tool-provider"
       ],
       "rewrite": [
         [
@@ -118,7 +122,13 @@
         "llm-answer",
         "crop",
         "decode-entities",
-        "iso-date"
+        "iso-date",
+        "filename-template",
+        "frontmatter-field",
+        "list-summary",
+        "loopback",
+        "string-list",
+        "validate-input"
       ]
     },
     {
@@ -137,20 +147,6 @@
           "../pure/",
           "./"
         ]
-      ]
-    },
-    {
-      "dir": "src/vendor/kit-obsidian",
-      "source": "obsidian-kit",
-      "from": "src/obsidian",
-      "modules": [
-        "chat-transport",
-        "clock",
-        "folder-suggest",
-        "settings_walker",
-        "setting-body-host",
-        "help-setting",
-        "shortcuts-bridge"
       ]
     },
     {
@@ -228,7 +224,21 @@
         "crew-picker-setting",
         "rasterize-svg",
         "system-prompt-setting",
-        "non-utf8-linkers"
+        "non-utf8-linkers",
+        "desktop-require",
+        "guarded-write",
+        "pdf-render",
+        "replace-file-safely",
+        "request",
+        "safe-redirect-request",
+        "shared-settings",
+        "chat-transport",
+        "clock",
+        "folder-suggest",
+        "settings_walker",
+        "setting-body-host",
+        "help-setting",
+        "shortcuts-bridge"
       ],
       "rewrite": [
         [
@@ -330,6 +340,15 @@
         ]
       ],
       "vendorJson": false
+    },
+    {
+      "dir": "src/vendor/kit/pdf",
+      "source": "obsidian-kit",
+      "from": "src/pure/pdf",
+      "modules": [
+        "text-layer"
+      ],
+      "vendorJson": "src/vendor/kit"
     }
   ]
 }

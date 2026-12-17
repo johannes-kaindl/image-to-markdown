@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.151.0, src/obsidian/review-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/obsidian/review-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Prüfliste: Karten für Änderungen und Kommentare mit Annehmen, Ablehnen, Kommentar, Antworten und Erledigt — der Prüfen-Tab von
  * Diachronic, aber ohne Wissen über CriticMarkup, Notizen oder Editor. Der Baustein bekommt fertige Einträge und meldet Aktionen.
@@ -146,6 +146,10 @@ export interface ReviewCandidate {
   owner?: { options: readonly ReviewCandidateOwner[]; value: string };
   /** „auch: …“, etwa weitere Schreibweisen desselben Eintrags. */
   also?: readonly string[];
+  /** Mehrfachauswahl: gesetzt (`true`/`false`) zeigt die Karte ein Kästchen; ein Wechsel geht an `onSelect`. */
+  selected?: boolean;
+  /** Beschriftung des Kästchens (Pflicht mit `selected`; `aria-label` nennt dazu den Wert). */
+  selectLabel?: string;
 }
 
 export type ReviewItem = ReviewChange | ReviewComment | ReviewCandidate;
@@ -192,6 +196,8 @@ export interface ReviewListOptions {
   colorByAuthor?: boolean;
   onAction(action: ReviewAction, id: string): void | Promise<void>;
   onBulk(action: "accept-all" | "reject-all"): void | Promise<void>;
+  /** Kandidatenkarte mit `selected`: das Kästchen wurde umgeschaltet. */
+  onSelect?(id: string, selected: boolean): void;
   /** Vorgabe `true`: jede Änderungskarte hat den Knopf „Kommentar“. `false` (Welle 42, transmute): ohne ihn, wo ein Kommentar nichts steuert (Treffer einer Regel). */
   commentable?: boolean;
   /** Vorgabe `true`: der Rumpf einer Änderungskarte springt (`jump`). `false`: er ist nur Text. */
@@ -315,6 +321,14 @@ export function buildReviewList(parent: HTMLElement, opts: ReviewListOptions): H
       if (!t) throw new Error("buildReviewList: strings.candidate fehlt (nötig für Kandidatenkarten)");
       if (item.places.length === 0) throw new Error(`buildReviewList: der Kandidat ${item.id} hat keine Stelle`);
       const card = list.createDiv({ cls: "okit-review-card is-candidate", attr: { "data-id": item.id } });
+      if (item.selected !== undefined) {
+        const label = card.createEl("label", { cls: "okit-review-select" });
+        const box = label.createEl("input", { attr: { type: "checkbox", "aria-label": `${item.selectLabel ?? ""}: ${item.found}` } });
+        box.checked = item.selected;
+        box.addEventListener("change", () => { choose(() => opts.onSelect?.(item.id, box.checked)); });
+        label.createSpan({ text: item.selectLabel ?? "" });
+        choosers.push({ lock: (on) => { box.disabled = on; } });
+      }
       const body = card.createDiv({ cls: "okit-review-body" });
       const meta = body.createDiv({ cls: "okit-review-meta" });
       meta.createSpan({ cls: "okit-review-found", text: item.found });
@@ -672,6 +686,7 @@ export const REVIEW_LIST_CSS = `
   gap: var(--size-4-2);
 }
 
+.okit-review-select { display: flex; align-items: center; gap: var(--size-4-2); min-height: var(--size-4-12); }
 .okit-review-owner-select {
   flex: 1 1 auto;
   min-height: calc(var(--size-4-10) + var(--size-4-1));

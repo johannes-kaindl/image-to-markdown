@@ -1,4 +1,4 @@
-// vendored from code-kit@0.124.0, src/ts/pure/decode-entities.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.129.2, src/ts/pure/decode-entities.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Turns character references (`&amp;`, `&#228;`, `&#xE4;`) back into characters, read as **XML** or as a **browser** reads HTML.
  *
  *  Origin: four decoders for one job: svg-studio `src/core/elements.ts` (XML), health-vitals `src/core/xml-tokenizer.ts` (five names, no numeric
@@ -9,8 +9,8 @@
  *  - `"xml"` (default): what an XML document means. The five predefined names, case sensitive, and numeric references; the `;` is required;
  *    a reference to something that is not a character (0, a surrogate, above U+10FFFF) stays as written.
  *  - `"html"`: what a browser could make of it, for a **check** that must not be fooled (`&#104ttps://` is `https://`). The names that give an
- *    ASCII character, their case ignored; the `;` is optional; 0 and code points above U+10FFFF vanish (a browser writes U+FFFD; dropping them
- *    lets a check read more, never less), a surrogate becomes that lone code unit. It reads more than a browser does on purpose: a real browser
+ *    ASCII character, their case ignored; the `;` is optional; 0, a surrogate and code points above U+10FFFF become U+FFFD, as the HTML
+ *    specification says (dropping them made `fi&#0;le:` read as `file:`). It reads more than a browser does on purpose: a real browser
  *    resolves only a few legacy names without `;`, and `&hyphen;`/`&dash;` are U+2010 there, not `-`.
  *
  *  Not an HTML entity decoder for display: `&nbsp;`, `&uuml;` and the rest of HTML's two thousand names stay as written in both modes.
@@ -39,8 +39,7 @@ export function decodeEntities(text: string, mode: EntityMode = "xml"): string {
     if (!html && semi === "") return whole;
     if (name !== undefined) return (html ? HTML_NAMES.get(name.toLowerCase()) : XML_NAMES.get(name)) ?? whole;
     const code = dec !== undefined ? Number(dec) : parseInt(hex ?? "", 16);
-    if (code === 0 || code > 0x10ffff) return html ? "" : whole;
-    if (!html && code >= 0xd800 && code <= 0xdfff) return whole;
+    if (code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return html ? "\ufffd" : whole;
     return String.fromCodePoint(code);
   });
 }

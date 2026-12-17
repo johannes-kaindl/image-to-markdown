@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.151.0, src/obsidian/snapshot-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/obsidian/snapshot-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Texte (EN/DE) für das Zurückholen von Ständen: der Dialog je Lauf (`run-restore-modal`) und „Stände dieser Datei“ (`snapshot-browser`). Muster wie `redline-strings`:
  *  `strings: { lang: "de", title: "…" }` ist ein Teil-Merge über dem Default der Sprache; `state` wird je Eintrag zusammengeführt.
  *  Die Texte des Dialogs je Lauf stammen aus settings-assistant (`restore.*`), „seit dem Anwenden“ heißt hier „seit dem Lauf“. */
@@ -72,6 +72,12 @@ export interface SnapshotBrowserStrings {
   allRuns: string;
   runsCommand: string;
   noRuns: string;
+  /** Nur `openRunList` mit `discardable`: Knopf je Lauf, Knopf für alle und die beiden Fragen davor. */
+  discard: string;
+  discardAll: string;
+  discardTitle: string;
+  discardAllTitle: string;
+  discardBody: string;
   /** Zeile eines versiegelten Laufs, der sich nicht öffnen lässt. */
   sealedRun: string;
   /** Lauf in der Liste, dessen Zustand unbekannt ist (`RunInfo.unavailable`). */
@@ -172,6 +178,11 @@ export const SNAPSHOT_BROWSER_STRINGS_EN: SnapshotBrowserStrings = {
   allRuns: "Saved runs",
   runsCommand: "Restore a run",
   noRuns: "No saved runs yet. One is saved before this plugin changes several files.",
+  discard: "Discard",
+  discardAll: "Discard all runs",
+  discardTitle: "Discard this run?",
+  discardAllTitle: "Discard all runs?",
+  discardBody: "The saved state from before the run is deleted for good. The notes stay as they are; the run can no longer be restored.",
   sealedRun: "no longer readable",
   sealedUnavailableRun: "not readable right now",
 };
@@ -213,6 +224,11 @@ export const SNAPSHOT_BROWSER_STRINGS_DE: SnapshotBrowserStrings = {
   allRuns: "Gesicherte Läufe",
   runsCommand: "Lauf zurückholen",
   noRuns: "Noch keine gesicherten Läufe. Einer wird gesichert, bevor dieses Plugin mehrere Dateien ändert.",
+  discard: "Verwerfen",
+  discardAll: "Alle Läufe verwerfen",
+  discardTitle: "Diesen Lauf verwerfen?",
+  discardAllTitle: "Alle Läufe verwerfen?",
+  discardBody: "Der gesicherte Stand von vor dem Lauf wird endgültig gelöscht. Die Notizen bleiben, wie sie sind; der Lauf lässt sich nicht mehr zurückholen.",
   sealedRun: "nicht mehr lesbar",
   sealedUnavailableRun: "gerade nicht lesbar",
 };

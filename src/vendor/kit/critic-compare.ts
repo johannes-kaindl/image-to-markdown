@@ -1,4 +1,4 @@
-// vendored from code-kit@0.124.0, src/ts/pure/critic-compare.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.129.2, src/ts/pure/critic-compare.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Compare a text against its base and write the differences into the base as CriticMarkup — `markChanges(base, current)`.
  *
  *  Origin: born here for Diachronic (a Markdown review plugin), no ancestor in any repo (measured 2026-10-18 and again 2026-10-21).
@@ -55,7 +55,51 @@ interface Prepared {
   units: Span[];
 }
 
-const LINK_RE = /!?\[\[[^\]\n]*\]\]|!?\[[^\]\n]*\]\([^)\n]*\)/g;
+/** The next position at or behind `from` that holds `a` or a line break (`text.length` for none). The callers ask with growing `from`, so the answer is kept and
+ *  each character is read once. */
+function nextStop(text: string, a: string): (from: number) => number {
+  let at = -1;
+  return (from) => {
+    if (from > at) {
+      at = from;
+      while (at < text.length && text[at] !== a && text[at] !== "\n") at++;
+    }
+    return at;
+  };
+}
+
+/** Wikilinks, embeds, Markdown links and images: the matches of `!?\[\[[^\]\n]*\]\]|!?\[[^\]\n]*\]\([^)\n]*\)`, leftmost and without overlap. Scanned by hand because
+ *  the expression reads to the next `]` from EVERY `[` (31.7 s for 100 000 of them, and the text comes from a model). */
+function linkSpans(text: string): Span[] {
+  const wikiStop = nextStop(text, "]");
+  const labelStop = nextStop(text, "]");
+  const targetStop = nextStop(text, ")");
+  const out: Span[] = [];
+  let pos = 0;
+  while (pos < text.length) {
+    const open = text[pos] === "!" ? pos + 1 : pos;
+    let end = -1;
+    if (text[open] === "[") {
+      if (text[open + 1] === "[") {
+        const at = wikiStop(open + 2);
+        if (text[at] === "]" && text[at + 1] === "]") end = at + 2;
+      }
+      if (end < 0) {
+        const at = labelStop(open + 1);
+        if (text[at] === "]" && text[at + 1] === "(") {
+          const close = targetStop(at + 2);
+          if (text[close] === ")") end = close + 1;
+        }
+      }
+    }
+    if (end < 0) pos++;
+    else {
+      out.push([pos, end]);
+      pos = end;
+    }
+  }
+  return out;
+}
 
 function overlaps(a: Span, b: Span): boolean { return a[0] < b[1] && b[0] < a[1]; }
 
@@ -72,8 +116,7 @@ function prepare(text: string): Prepared {
   const parsed = parseCritic(text, { skipFrontmatter: false });
   const { fenced, inline } = codeSpans(text);
   const units: Span[] = [...inline];
-  for (const m of text.matchAll(LINK_RE)) {
-    const s: Span = [m.index, m.index + m[0].length];
+  for (const s of linkSpans(text)) {
     if (!fenced.some((f) => overlaps(f, s))) units.push(s);
   }
   const cands: Span[] = [...parsed.marks.map((m): Span => [m.start, m.end]), ...units];

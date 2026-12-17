@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.151.0, src/obsidian/run-restore-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/obsidian/run-restore-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Dialog „Lauf zurückholen“ (Welle 42, K-A, Design Runde A, F2). Herkunft: settings-assistant `src/obsidian/restore-modal.ts` (hier im Kit unter `src/apps/settings-assistant/`, bestes Exemplar laut Spec),
 // gehoben mit dem Ablauf aus `apply-service.ts`/`snapshots.ts` (Sicherungslauf davor, `force` nur für angehakte geänderte Dateien, beim ersten Fehler anhalten).
 //
@@ -232,6 +232,8 @@ export async function restoreRunInteractive(app: App, o: RunRestoreInteractiveOp
     const recording: RunSnapshotIo = {
       read: (path) => io.read(path),
       write: (path, text) => { tried.add(path); return io.write(path, text); },
+      ...(io.create ? { // Erst nach dem Anlegen als angefasst zählen: scheitert es an einer fremden Datei, gehört deren Inhalt nicht dem Zurückholen (sonst räumte ein Zurückholen des Sicherungslaufs sie weg).
+      create: async (path: string, text: string) => { await io.create?.(path, text); tried.add(path); } } : {}),
       remove: (path) => { tried.add(path); return io.remove(path); },
       rename: (from, to) => { tried.add(from); tried.add(to); return io.rename(from, to); },
     };

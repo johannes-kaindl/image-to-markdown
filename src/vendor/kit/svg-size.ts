@@ -1,10 +1,14 @@
-// vendored from code-kit@0.124.0, src/ts/pure/svg-size.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.129.2, src/ts/pure/svg-size.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** svg-size — the size of an SVG picture as a browser reads it from the root's attributes, and how much more an estimate of the drawing cost weighs at
  *  another size. Pure: strings and numbers in, numbers out; no DOM, no `obsidian`.
  *
  *  Origin: obsidian-kit `src/obsidian/rasterize-svg.ts` (Welle 40, kw40f and kw40f-fixes `0053db4`), lifted here in Welle 44 (Linie d) because the functions
  *  are pure and the rule "obsidian-free goes to code-kit" applies; `rasterizeSvg` keeps the DOM part. `RASTER_COST_REFERENCE_WIDTH_PX` is the width the
- *  weights of `web/svg-guard` were measured at (`SVG_RENDER_COST.referenceWidthPx` reads it from here, so the two cannot drift). */
+ *  weights of `web/svg-guard` were measured at (`SVG_RENDER_COST.referenceWidthPx` reads it from here, so the two cannot drift).
+ *
+ *  Limit of `HAIRLINE_PX` (0.25): it holds for a target up to 2400 px wide at a device pixel ratio of 1. A larger target or a ratio of 2 moves the border
+ *  below the accepted widths (measured 2026-12-13 in the W47 review, 40 000 points on one line, canvas at 2400 px: a stroke of 0.25 took 104 ms, one of
+ *  0.26 took 26.5 s and is `too-costly`). */
 
 /** The picture width (px) the render-cost estimate of `checkSvg` holds for. */
 export const RASTER_COST_REFERENCE_WIDTH_PX = 600;
@@ -43,6 +47,65 @@ export const ROUND_JOIN_MAX_PX = RASTER_COST_REFERENCE_WIDTH_PX;
 export function roundJoinCost(vertices: number, widthPx: number): number {
   const width = widthPx >= 0 ? Math.min(widthPx, ROUND_JOIN_MAX_PX) : ROUND_JOIN_MAX_PX;
   return ROUND_JOIN_COST_PER_PX * Math.max(vertices - ROUND_JOIN_FREE, 0) * width;
+}
+
+/** Cost of two segments of ONE shape that cross or lie on each other (Welle 47): Chromium's work then grows with the square of the vertices, whatever
+ *  the join. MEASURED 2026-12-13, chrome-headless-shell, `<img>` 600 x 400, one polyline with a stroke 6 px wide: 20 000 / 40 000 random points in a
+ *  box of 5 units (every pair meets) 1.0 / 7.0 s, over 300 units (three in ten meet) 0.56 / 2.1 s; on one slanted line 1.5 / 7.0 s; a fan through one
+ *  point 1.5 / 7.2 s: 0.005 to 0.009 µs per meeting pair. Cheap for comparison: time series, saws and serpentines (40 000 points, 0.1 s), and any
+ *  stroke of one pixel or less (48 to 90 ms). */
+export const STROKE_MEETING_COST = 0.01;
+/** The same for a shape that is only filled: 40 000 random points 0.35 s, 80 000 2.1 s. */
+export const FILL_MEETING_COST = 0.003;
+/** Shapes with fewer vertices are not looked at: 5 000 random points take 58 ms. */
+export const MEETING_MIN_VERTICES = 1_000;
+/** A meeting estimate below this (20 ms) is left out: icons, drawings and pen strokes keep the estimate they had. */
+export const MEETING_FREE_COST = 20_000;
+/** A stroke thinner than this, in pixels at the reference width, is a hairline even on a canvas four times as large. */
+export const HAIRLINE_PX = 0.25;
+const MEETING_SAMPLES = 20_000;
+
+/** How many pairs of segments (`[x0, y0, x1, y1, …]`, not neighbours in the list) cross, or come closer than `reach`: estimated from a sample of
+ *  MEETING_SAMPLES pairs, drawn by a generator seeded with the coordinates, so that one document always gives one answer. A pair that cannot be
+ *  computed (coordinates beyond the range of a double) counts. Time: linear in the segments. */
+export function meetingPairs(segments: ArrayLike<number>, reach: number): number {
+  const n = Math.floor(segments.length / 4);
+  if (n < 3) return 0;
+  let seed = 0x811c9dc5;
+  for (let i = 0; i < n * 4; i++) seed = Math.imul(seed ^ Math.round((segments[i] ?? 0) * 64), 0x01000193);
+  const random = (): number => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), seed | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const at = (k: number): number => segments[k] ?? 0;
+  const turn = (px: number, py: number, qx: number, qy: number, x: number, y: number): number => (qx - px) * (y - py) - (qy - py) * (x - px);
+  const near = (x: number, y: number, px: number, py: number, qx: number, qy: number): boolean => {
+    const dx = qx - px, dy = qy - py;
+    const len = dx * dx + dy * dy;
+    const t = len > 0 ? Math.min(1, Math.max(0, ((x - px) * dx + (y - py) * dy) / len)) : 0;
+    const ex = x - px - t * dx, ey = y - py - t * dy;
+    return !(ex * ex + ey * ey >= reach * reach);
+  };
+  let met = 0, taken = 0;
+  while (taken < MEETING_SAMPLES) {
+    const i = Math.floor(random() * n), j = Math.floor(random() * n);
+    if (Math.abs(i - j) < 2) { if (n < 5) break; continue; }
+    taken++;
+    const a = i * 4, b = j * 4;
+    const ax = at(a), ay = at(a + 1), bx = at(a + 2), by = at(a + 3), cx = at(b), cy = at(b + 1), dx = at(b + 2), dy = at(b + 3);
+    if ((turn(ax, ay, bx, by, cx, cy) * turn(ax, ay, bx, by, dx, dy) < 0 && turn(cx, cy, dx, dy, ax, ay) * turn(cx, cy, dx, dy, bx, by) < 0)
+      || (reach > 0 && (near(cx, cy, ax, ay, bx, by) || near(dx, dy, ax, ay, bx, by) || near(ax, ay, cx, cy, dx, dy) || near(bx, by, cx, cy, dx, dy)))) met++;
+  }
+  return taken === 0 ? 0 : (met / taken) * (((n - 1) * (n - 2)) / 2);
+}
+
+/** What the segments of one shape add to its drawing cost: nothing below MEETING_FREE_COST. `reach` is the stroke width in user units, 0 for a shape
+ *  without a stroke (or a hairline). Used by `checkSvg` and by the sketch writer, so that the two count alike. */
+export function meetingCost(segments: ArrayLike<number>, reach: number): number {
+  const cost = (reach > 0 ? STROKE_MEETING_COST : FILL_MEETING_COST) * meetingPairs(segments, reach);
+  return cost >= MEETING_FREE_COST ? cost : 0;
 }
 
 /** An SVG length as pixels (CSS: 96 per inch). A percentage, `em`, `ex` and anything unreadable are `null` (they depend on the surroundings); so are 0,
@@ -137,13 +200,58 @@ function pathArgs(text: string, arc: boolean): { values: number[]; clean: boolea
   return { values, clean: !/[^\s,]/.test(text.slice(pos)) };
 }
 
+/** An arc's polygon has one chord per this much sweep. */
+const ARC_PIECE = Math.PI / 8;
+
+/** The straight pieces of one arc command for the meeting estimate, appended to `out`: chords along the ellipse, one per 22.5 degrees begun (at most 16),
+ *  from the endpoint form to the centre form as SVG 1.1 F.6.5 and F.6.6 (radii without sign, enlarged when they do not reach, turned by `degrees`).
+ *  One straight piece where the browser draws a line (a radius of 0, equal ends) and where a number is beyond a double. W47 SG1: with the chord alone,
+ *  nearly full circles with a tiny chord hardly met and drew for seconds (12 000: 2 s, 30 000: 16 s). Why 16 and not 8: with 8, 7 500 circles of radius
+ *  100 one stroke width apart still passed and drew 2.5 s; with 16 the largest accepted arc pictures drew at most 1.0 s. */
+function arcSegments(out: number[], x0: number, y0: number, x1: number, y1: number, radiusX: number, radiusY: number, degrees: number, large: boolean, sweep: boolean): void {
+  let rx = Math.abs(radiusX), ry = Math.abs(radiusY);
+  const phi = ((degrees % 360) * Math.PI) / 180;
+  const cos = Math.cos(phi), sin = Math.sin(phi);
+  // the start in the frame of the ellipse, from the middle of the chord, in radii (so that no square of a large radius overflows)
+  const hx = (x0 - x1) / 2, hy = (y0 - y1) / 2;
+  let u = (cos * hx + sin * hy) / rx, v = (cos * hy - sin * hx) / ry;
+  let s = Math.hypot(u, v);
+  if (!(rx > 0 && ry > 0 && s > 0 && Number.isFinite(s))) { out.push(x0, y0, x1, y1); return; }
+  if (s > 1) { rx *= s; ry *= s; u /= s; v /= s; s = 1; }
+  const side = (large === sweep ? -1 : 1) * Math.sqrt(Math.max(0, 1 - s * s));
+  const cu = side * (v / s), cv = -side * (u / s); // the centre in the same frame, in radii
+  const start = Math.atan2(v - cv, u - cu);
+  let delta = Math.atan2(-v - cv, -u - cu) - start;
+  if (!sweep && delta > 0) delta -= 2 * Math.PI;
+  else if (sweep && delta < 0) delta += 2 * Math.PI;
+  const mx = cos * rx * cu - sin * ry * cv + (x0 + x1) / 2;
+  const my = sin * rx * cu + cos * ry * cv + (y0 + y1) / 2;
+  const n = Math.max(1, Math.ceil(Math.abs(delta) / ARC_PIECE - 1e-9));
+  let px = x0, py = y0;
+  for (let k = 1; k <= n; k++) {
+    let x = x1, y = y1;
+    if (k < n) {
+      const t = start + (delta * k) / n;
+      const ex = rx * Math.cos(t), ey = ry * Math.sin(t);
+      x = mx + cos * ex - sin * ey;
+      y = my + sin * ex + cos * ey;
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    }
+    out.push(px, py, x, y);
+    px = x; py = y;
+  }
+}
+
 /** Length of the outline of path data (`d`) in user units, as an upper bound, and the number of its vertices (every segment end, every `M` and `Z`; the
  *  joins and caps a stroke can draw). Curves count by their control polygon (a smooth `S` or `T` by the reflected control point), arcs by a full ellipse
  *  and the chord. What cannot be read completely (a command short of values, text that is no value) counts `missing` per value left, at least once,
  *  never 0: the guard passes the picture's diagonal. Also the upper bound of the pixel rows the path's edges cross, once multiplied by the pixels per user
  *  unit. Used by `checkSvg` (`web/svg-guard`, `edgeRows`) and by the sketch writer (`pure/sketch-svg`), so that the two count alike. Moved here from
- *  svg-guard in Welle 44 (Linie d, after the Fable review d1). */
-export function svgPathMeasure(d: string, missing = 0): { length: number; vertices: number } {
+ *  svg-guard in Welle 44 (Linie d, after the Fable review d1).
+ *
+ *  `segments`, when given, receives the straight pieces for `meetingCost`: a line as it is, a curve by its control polygon, an arc by chords along its
+ *  ellipse (`arcSegments`). It changes neither `length` nor `vertices`. */
+export function svgPathMeasure(d: string, missing = 0, segments?: number[]): { length: number; vertices: number } {
   let total = 0, vertices = 0;
   let cx = 0, cy = 0, sx = 0, sy = 0;
   // The control point an `s` or `t` reflects: the last one of the previous segment if that was of the same kind (`c`/`s` or `q`/`t`), else the current point
@@ -151,9 +259,10 @@ export function svgPathMeasure(d: string, missing = 0): { length: number; vertic
   // outline of 1 800 instead of 12 000 000 (54 s in a canvas at 2400 px).
   let kind: "c" | "q" | null = null;
   let kx = 0, ky = 0;
-  const hop = (x: number, y: number): void => { total += Math.hypot(x - cx, y - cy); cx = x; cy = y; vertices++; };
+  const move = (x: number, y: number): void => { total += Math.hypot(x - cx, y - cy); cx = x; cy = y; vertices++; };
+  const hop = (x: number, y: number): void => { segments?.push(cx, cy, x, y); move(x, y); };
   /** Length of the control polygon through the given points from the current point, which ends at the last one (one vertex, the end). */
-  const poly = (...p: number[]): void => { for (let k = 0; k + 1 < p.length; k += 2) { total += Math.hypot((p[k] ?? 0) - cx, (p[k + 1] ?? 0) - cy); cx = p[k] ?? 0; cy = p[k + 1] ?? 0; } vertices++; };
+  const poly = (...p: number[]): void => { for (let k = 0; k + 1 < p.length; k += 2) { segments?.push(cx, cy, p[k] ?? 0, p[k + 1] ?? 0); total += Math.hypot((p[k] ?? 0) - cx, (p[k + 1] ?? 0) - cy); cx = p[k] ?? 0; cy = p[k + 1] ?? 0; } vertices++; };
   for (const seg of d.split(/(?=[MmLlHhVvCcSsQqTtAaZz])/)) { // not at the e of 1e5
     const cmd = seg.charAt(0);
     if (!/[A-Za-z]/.test(cmd)) { if (/[^\s,]/.test(seg)) total += missing; continue; }
@@ -174,7 +283,13 @@ export function svgPathMeasure(d: string, missing = 0): { length: number; vertic
       else if (lower === "s" && i + 3 < a.length) { const [rx, ry] = reflected("c"); const p = [X(a[i]), Y(a[i + 1]), X(a[i + 2]), Y(a[i + 3])]; kx = p[0] ?? 0; ky = p[1] ?? 0; poly(rx, ry, ...p); kind = "c"; i += 4; }
       else if (lower === "q" && i + 3 < a.length) { const p = [X(a[i]), Y(a[i + 1]), X(a[i + 2]), Y(a[i + 3])]; kx = p[0] ?? 0; ky = p[1] ?? 0; poly(...p); kind = "q"; i += 4; }
       else if (lower === "t" && i + 1 < a.length) { const [rx, ry] = reflected("q"); const ex = X(a[i]), ey = Y(a[i + 1]); kx = rx; ky = ry; poly(rx, ry, ex, ey); kind = "q"; i += 2; }
-      else if (lower === "a" && i + 6 < a.length) { const ex = X(a[i + 5]), ey = Y(a[i + 6]); total += 2 * Math.PI * Math.max(Math.abs(a[i] ?? 0), Math.abs(a[i + 1] ?? 0)); hop(ex, ey); i += 7; }
+      else if (lower === "a" && i + 6 < a.length) {
+        const ex = X(a[i + 5]), ey = Y(a[i + 6]);
+        total += 2 * Math.PI * Math.max(Math.abs(a[i] ?? 0), Math.abs(a[i + 1] ?? 0));
+        if (segments) arcSegments(segments, cx, cy, ex, ey, a[i] ?? 0, a[i + 1] ?? 0, a[i + 2] ?? 0, a[i + 3] === 1, a[i + 4] === 1);
+        move(ex, ey);
+        i += 7;
+      }
       else if (lower === "z" && i === 0) { hop(sx, sy); i += 1; if (a.length === 0) break; }
       else break;
     }

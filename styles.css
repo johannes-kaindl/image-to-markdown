@@ -1,4 +1,4 @@
-/* Image to Markdown — styles. Kopie der Kit-Konstante IMAGE_TO_MARKDOWN_CSS (obsidian-kit 0.151.0, src/apps/image-to-markdown/css.ts); nicht hier ändern, sondern im Kit, dann `npm run styles`. */
+/* Image to Markdown — styles. Kopie der Kit-Konstante IMAGE_TO_MARKDOWN_CSS (obsidian-kit 0.159.2, src/apps/image-to-markdown/css.ts); nicht hier ändern, sondern im Kit, dann `npm run styles`. */
 
 /* Host-Abstand im Hauptbereich auf dem Handy (0.76.0, Befund der Realprobe am iPhone: 215 px leere Fläche zwischen Senden und Tastatur). Die schwebende Navigationsleiste liegt über dem unteren Rand und braucht Platz
    (--navbar-height plus die echte Safe-Area); bei offener Tastatur verkleinert Obsidian den App-Container selbst und die Leiste ist weg, dann braucht der Host nichts. Zwei Fallen: Obsidian setzt bei offener Tastatur
@@ -873,6 +873,7 @@
   gap: var(--size-4-2);
 }
 
+.okit-review-select { display: flex; align-items: center; gap: var(--size-4-2); min-height: var(--size-4-12); }
 .okit-review-owner-select {
   flex: 1 1 auto;
   min-height: calc(var(--size-4-10) + var(--size-4-1));
@@ -1170,6 +1171,16 @@ textarea.okit-prompt-field { resize: vertical; min-height: calc(var(--size-4-12)
 .setting-group .okit-setting-body:not(.setting-item) > .okit-collapsible.is-collapsed:last-child > .okit-collapsible-header { border-bottom: 0; }
 
 .okit-overview-warning .okit-status { font-size: var(--font-ui-medium); color: var(--text-normal); }
+.okit-overview-jump { cursor: var(--cursor-link); }
+.okit-overview-jump:focus-visible { box-shadow: 0 0 0 2px var(--background-modifier-border-focus); border-radius: var(--radius-s); }
+.okit-overview-jump .setting-item-control { flex: 0 0 auto; gap: var(--size-4-2); }
+.okit-overview-value { color: var(--text-muted); font-size: var(--font-ui-small); max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.okit-overview-chevron { display: flex; color: var(--text-muted); }
+.okit-overview-jump .okit-status-label { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; white-space: nowrap; }
+.setting-item.okit-overview-jump { align-items: center; }
+.is-phone .modal .setting-item.okit-overview-jump { flex-direction: row; align-items: center; }
+.is-phone .modal .setting-item.okit-overview-jump .setting-item-info { flex: 1 1 0; min-width: 0; }
+.is-phone .modal .setting-item.okit-overview-jump .setting-item-control { width: auto; justify-content: flex-end; }
 
 .okit-setting-status-host { flex-wrap: wrap; }
 .okit-setting-status-host > .setting-item-info { flex: 1 1 0; }

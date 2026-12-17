@@ -1,9 +1,10 @@
-// vendored from obsidian-kit@0.151.0, src/apps/image-to-markdown/obsidian/guarded-write.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-// Die Schreibwege der App in bestehende Notizen (Design Runde A): vor jedem Überschreiben ein Stand, geschrieben wird nur über genau dem Text, der gesichert ist. Eine einzelne Notiz bekommt einen Stand je Datei
-// (Kit `file-snapshot`), die Frontmatter-Migration über viele Notizen ist ein Lauf (Kit `run-snapshot`), der als Ganzes zurückgeholt wird. Scheitert die Sicherung, wird nicht geschrieben.
+// vendored from obsidian-kit@0.159.2, src/apps/image-to-markdown/obsidian/guarded-write.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// Die Schreibwege der App in bestehende Notizen (Design Runde A): vor jedem Überschreiben ein Stand, geschrieben wird nur über genau dem Text, der gesichert ist. Eine einzelne Notiz geht über den Kit-Schreiber
+// (`obsidian/guarded-write`), die Frontmatter-Migration über viele Notizen ist ein Lauf (Kit `run-snapshot`), der als Ganzes zurückgeholt wird. Scheitert die Sicherung, wird nicht geschrieben.
 
 import type { App } from "obsidian";
-import { readCurrentText, snapshotFile } from "../../../kit-obsidian/file-snapshot";
+import { readCurrentText } from "../../../kit-obsidian/file-snapshot";
+import { editNoteGuarded, replaceNoteGuarded, type GuardedWriteResult } from "../../../kit-obsidian/guarded-write";
 import { type RunHandle, startRunSnapshot } from "../../../kit-obsidian/run-snapshot";
 import { obsidianWritePorts } from "../../../kit-obsidian/write-ports";
 import { plainNoteText, sameNoteText, swapNote } from "../../../kit/note-edit";
@@ -14,9 +15,6 @@ import type { NotePlan } from "../core/fm-migration";
 /** Herkunft des Laufs der Frontmatter-Migration (steht im Manifest). */
 export const MIGRATION_RUN_ORIGIN = "frontmatter-migration";
 
-/** So oft liest `editNoteText` neu, wenn sich die Notiz zwischen Lesen und Schreiben ändert. */
-const EDIT_TRIES = 3;
-
 /** Der heutige Text einer Notiz im Vault (aus dem Quell-Editor, wenn sie offen ist). Wirft, wenn es sie nicht gibt oder sie kein Text ist. */
 export async function currentNoteText(app: App, path: string): Promise<string> {
   const now = await readCurrentText(app, path);
@@ -25,32 +23,23 @@ export async function currentNoteText(app: App, path: string): Promise<string> {
   return now.text;
 }
 
-/** Sichert `current` und tauscht ihn gegen `next`. `false`: die Notiz trägt inzwischen etwas anderes, nichts geschrieben. */
-async function secureAndSwap(app: App, pluginId: string, path: string, current: string, next: string): Promise<boolean> {
-  const saved = await snapshotFile(app, { pluginId, path, content: current });
-  if (!saved.ok) throw new Error(t("write.noStand", saved.message));
-  const r = await swapNote(obsidianWritePorts(app), path, current, next);
-  if (r.kind === "error") throw new Error(errorMessage(r.error));
-  return r.kind !== "stale";
+/** Der Kit-Schreiber meldet Werte; die Aufrufer der App erwarten den übersetzten Wurf. */
+function unwrap(r: GuardedWriteResult): void {
+  if (r.ok) return;
+  if (r.reason === "changed") throw new Error(t("write.changed"));
+  if (r.reason === "gone") throw new Error(t("write.gone"));
+  if (r.reason === "no-stand") throw new Error(t("write.noStand", r.message));
+  throw new Error(r.message);
 }
 
 /** Ersetzt die Notiz durch `next`, wenn sie noch `expected` enthält; sonst wirft es und schreibt nichts (der Vorschlag ist gegen einen anderen Text geprüft). */
 export async function replaceNoteText(app: App, pluginId: string, path: string, next: string, expected: string): Promise<void> {
-  const current = await currentNoteText(app, path);
-  if (!sameNoteText(current, expected)) throw new Error(t("write.changed"));
-  if (sameNoteText(current, next)) return;
-  if (!(await secureAndSwap(app, pluginId, path, current, next))) throw new Error(t("write.changed"));
+  unwrap(await replaceNoteGuarded(app, { pluginId, path, next, expected }));
 }
 
 /** Wendet `edit` auf den heutigen Text an; für Änderungen, die sich auf jedem Stand wiederholen lassen (Einbettung ersetzen). */
 export async function editNoteText(app: App, pluginId: string, path: string, edit: (current: string) => string): Promise<void> {
-  for (let tries = 0; tries < EDIT_TRIES; tries++) {
-    const current = await currentNoteText(app, path);
-    const next = edit(current);
-    if (next === current) return;
-    if (await secureAndSwap(app, pluginId, path, current, next)) return;
-  }
-  throw new Error(t("write.changed"));
+  unwrap(await editNoteGuarded(app, { pluginId, path, edit }));
 }
 
 /** Schreibt die geplante Frontmatter-Migration als EINEN Lauf. Eine Notiz, die sich seit der Planung geändert hat oder sich nicht sichern lässt, bleibt und zählt als `failed`.

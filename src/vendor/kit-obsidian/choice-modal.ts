@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.151.0, src/obsidian/choice-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/obsidian/choice-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, ButtonComponent, Modal } from "obsidian";
 import { applyDestructive } from "./confirm";
 
@@ -10,7 +10,8 @@ export interface ChoiceOption<T extends string> {
   /** Hauptknopf (`setCta`). Höchstens einer je Dialog sinnvoll, das Kit erzwingt es nicht. */
   cta?: boolean;
   /** Die Wahl zerstört etwas (Löschen, Überschreiben): der Knopf ist wie in `confirmAction` als zerstörend markiert (`applyDestructive`) und nie Hauptknopf (`cta` zählt dann nicht).
-   *  Vorausgewählt ist im Dialog nichts, Enter löst also keine Wahl aus. */
+   *  Obsidian setzt beim Öffnen den Fokus auf den ersten Knopf (gemessen 1.15.1, Pilot `dialog-bausteine`). Ist das ein zerstörender, nimmt der Dialog den Fokus zurück, Enter löst
+   *  dann nichts aus. Sonst wählt Enter den ersten Knopf, mit `cancelLabel` also Abbrechen. */
   destructive?: boolean;
 }
 
@@ -37,10 +38,17 @@ export interface ChoiceOptions<T extends string> {
 class ChoiceModal<T extends string> extends Modal {
   private done: ((value: T | null) => void) | null;
   private readonly abort = (): void => { this.finish(null); };
+  private destructive: HTMLElement[] = [];
 
   constructor(app: App, private readonly opts: ChoiceOptions<T>, done: (value: T | null) => void) {
     super(app);
     this.done = done;
+  }
+
+  /** Obsidian fokussiert in `open()` den ersten Knopf: ein zerstörender darf nicht das sein, was Enter trifft. */
+  open(): void {
+    super.open();
+    for (const el of this.destructive) el.blur();
   }
 
   onOpen(): void {
@@ -56,7 +64,7 @@ class ChoiceModal<T extends string> extends Modal {
     }
     for (const option of this.opts.options) {
       const b = new ButtonComponent(btns).setButtonText(option.label).onClick(() => { this.finish(option.value); });
-      if (option.destructive === true) applyDestructive(b);
+      if (option.destructive === true) this.destructive.push(applyDestructive(b).buttonEl);
       else if (option.cta === true) b.setCta();
     }
     this.opts.signal?.addEventListener("abort", this.abort);

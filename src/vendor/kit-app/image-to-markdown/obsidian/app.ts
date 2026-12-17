@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.151.0, src/apps/image-to-markdown/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/apps/image-to-markdown/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { type App, type Plugin, WorkspaceLeaf, Notice, Editor, Menu, Platform, type TFile } from "obsidian";
 import { migrateVisionModel, defaultSettings, ImageToMarkdownSettings, ImageToMarkdownSettingTab, migrateEndpoints, fmMapFromSettings } from "./settings";
 import { mergeSettings } from "../../../kit/settings";
@@ -28,7 +28,7 @@ import { buildRefineMessages } from "../core/refine";
 import { t, getLang } from "../../../kit/i18n";
 import { binaryToDataUrl } from "../../../kit/data-url";
 import { localDate } from "../../../kit/local-stamp";
-import { createPdfRenderer, type PdfEngine, type PdfRenderer } from "./pdf-render";
+import { createPdfRenderer, type PdfEngine, type PdfRenderer } from "../../../kit-obsidian/pdf-render";
 import { writePdfTranscript, countNonWhitespace, PDF_TEXTLAYER_MIN_CHARS } from "../core/pdf-to-md";
 import { MIGRATION_RUN_ORIGIN, currentNoteText, editNoteText, replaceNoteText, runMigrationWrites } from "./guarded-write";
 import { CHANGE_REVIEW_DEFAULT, changeFeedbackText, createChangeReviewHook, openChangeReview } from "../../../kit-obsidian/change-review";

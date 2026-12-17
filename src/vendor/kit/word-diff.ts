@@ -1,4 +1,4 @@
-// vendored from code-kit@0.124.0, src/ts/pure/word-diff.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.129.2, src/ts/pure/word-diff.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Word-level diff with offsets — the question `diff.ts` cannot answer, because a paragraph is one line there.
  *
  *  Origin: born here for Diachronic (a Markdown review plugin), no ancestor in any repo. Measured 2026-10-18 and again
@@ -165,6 +165,13 @@ export function wordDiffSegments(oldText: string, newText: string, changes: read
   }
   push("same", oldText.slice(pos));
   return out;
+}
+
+/** {@link diffWords} and {@link wordDiffSegments} in one call: the pieces of the comparison, and `exact` (false above the cell cap) so the
+ *  caller can say that the comparison is coarse. Origin (Welle 48, C22): diachronic `diffSegments` and svg-studio `wordSegments`. */
+export function diffWordSegments(oldText: string, newText: string, opts: DiffWordsOptions = {}): { segments: DiffSegment[]; exact: boolean } {
+  const { changes, exact } = diffWords(oldText, newText, opts);
+  return { segments: wordDiffSegments(oldText, newText, changes), exact };
 }
 
 /** The text with the new side taken for change `k` when `take[k]` is not `false` (a missing entry takes it), the old side

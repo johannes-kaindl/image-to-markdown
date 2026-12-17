@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.151.0, src/apps/image-to-markdown/core/pdf-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/apps/image-to-markdown/core/pdf-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { ImgToMdIO, replaceEmbed, transcriptNotePath, basenameNoExt, rewriteTranscript, overwriteTranscript, updateSource, type WriteResult } from "./img-to-md";
 import { quoteScalar } from "../../../kit/frontmatter";
 import { t } from "../../../kit/i18n";
@@ -12,14 +12,6 @@ export const PDF_TEXTLAYER_MIN_CHARS = 200;
 
 /** Nicht-Whitespace-Zeichen zählen (Schwellen-Check für den Text-Layer). Reine Funktion. */
 export function countNonWhitespace(s: string): number { return s.replace(/\s/g, "").length; }
-
-/** Rekonstruiert Lauftext aus pdf.js-Text-Items: Strings fügen, Zeilenumbruch bei hasEOL, Zeilen
- *  rechts-trimmen, ≥3 Newlines → Absatz, Gesamt-trim. Mehrspalten = best-effort (Item-Reihenfolge). Rein. */
-export function reconstructPdfText(items: { str: string; hasEOL?: boolean }[]): string {
-  let out = "";
-  for (const it of items) { out += it.str ?? ""; if (it.hasEOL) out += "\n"; }
-  return out.replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
-}
 
 /** Wie Seiten in der zusammengeführten Notiz getrennt werden. `comment` (Default) ist im
  *  Lesemodus unsichtbar und stört weder Outline noch Linter; `heading` injiziert ## Seite N. */

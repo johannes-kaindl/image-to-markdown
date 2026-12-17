@@ -1,4 +1,4 @@
-// vendored from code-kit@0.124.0, src/ts/pure/safe-markdown.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.129.2, src/ts/pure/safe-markdown.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus settings-assistant/src/core/chat-markdown.ts, 2026-10-09
 /** Neutralises Markdown from an untrusted source (a model answer) BEFORE it is handed to a
  *  Markdown renderer. Pure, no dependencies.
@@ -41,9 +41,11 @@
  *  purpose: that needs the formula boundaries exactly as Obsidian reads them, and a definition in one formula acts in
  *  the next. The price: a harmless `\newcommand` costs the answer its formulas, and so does an answer that only talks
  *  about `\def`. Measured 2026-12-11 in headless Chromium with that bundle, every command and environment it registers with
- *  URL-carrying arguments: only `\mmlToken` and `\style` loaded. NOT measured: inside Obsidian, on hover or click
- *  (`\toggle`, `\mathtip`, `\href`), and what `\class`, `\cssId` and `\data` set off in other plugins. Another MathJax version
- *  may bring another loading command. */
+ *  URL-carrying arguments: only `\mmlToken` and `\style` loaded. Measured 2026-12-13 in Obsidian 1.15.1 (Reading view, request log, hover and click on `\toggle`,
+ *  `\mathtip`, `\texttip`, `\href`, `\class`, `\cssId`, `\data`): no request, so none of them is a trigger. `\href` with `http:`, `file:` or a relative target
+ *  makes a link that a click follows, which is a link like any other (they stay); `javascript:`, `data:`, `app:` and `obsidian:` targets get none. `\class` and `\cssId`
+ *  keep only `mjx-` names, so no class of Obsidian can be put on a formula; `\data` keeps any `data-…` attribute (`data-href`, `data-src`), on which the core did
+ *  nothing; what another plugin does with them is NOT measured. Another MathJax version may bring another loading command. */
 
 import { decodeEntities } from "./decode-entities";
 

@@ -1,4 +1,4 @@
-// vendored from code-kit@0.124.0, src/ts/pure/critic-markup.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.129.2, src/ts/pure/critic-markup.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** CriticMarkup — read, resolve and build the five marks of the open review format (`{++add++}`, `{--del--}`,
  *  `{~~old~>new~~}`, `{==highlight==}`, `{>>comment<<}`) in a Markdown text.
  *
@@ -83,7 +83,8 @@ export function codeSpans(text: string, from = 0): { fenced: Array<[number, numb
   const inline: Span[] = [];
   let at = from;
   for (const [bs, be] of [...fenced, [text.length, text.length] as Span]) {
-    inline.push(...inlineCode(text, at, bs));
+    // No spread into push: beyond about 125,000 arguments the call overflows the stack.
+    for (const span of inlineCode(text, at, bs)) inline.push(span);
     at = be;
   }
   return { fenced, inline };

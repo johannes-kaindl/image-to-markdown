@@ -1,4 +1,4 @@
-// vendored from code-kit@0.124.0, src/ts/pure/embeddings-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.129.2, src/ts/pure/embeddings-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus vault-rag/src/embedder.ts (nur embed()), 2026-10-11 (Änderungen: Transport injiziert statt requestUrl, Frist und Abbruch neu, Embedder-Interface; Anfrage, Batchgröße 32 und die beiden Fehlertexte unverändert)
 /** Client for `POST <endpoint>/v1/embeddings` (OpenAI-compatible: Ollama, LM Studio, llama.cpp), over an injected transport.
  *
@@ -70,6 +70,8 @@ export interface EmbeddingClientOptions {
   endpoint: string;
   model: string;
   apiKey?: string;
+  /** The endpoint's opt-in to send the key over `http:` beyond this machine (`EndpointConfig.allowInsecureHttp`); only the literal `true` counts. */
+  allowInsecureHttp?: boolean;
   transport: EmbedTransport;
   /** Texts per request. Default 32 (measured on the real endpoint: 1 text 3.62 s, 32 texts 4.68 s — the call dominates). */
   batchSize?: number;
@@ -93,6 +95,8 @@ export function createEmbeddingClient(opts: EmbeddingClientOptions): Embedder {
 
   /** One request, raced against the abort signal and the per-request limit. */
   function request(batch: string[], signal: AbortSignal | undefined): Promise<{ status: number; json: unknown }> {
+    // Built before the timer and the abort listener exist: a refused key throws here and leaves nothing standing.
+    const headers = { "Content-Type": "application/json", ...authHeaders(apiKey, { url, allowInsecureHttp: opts.allowInsecureHttp }) };
     const ctl = new AbortController();
     return new Promise((resolve, reject) => {
       let timer: number | undefined;
@@ -113,7 +117,7 @@ export function createEmbeddingClient(opts: EmbeddingClientOptions): Embedder {
       transport({
         url,
         method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders(apiKey) },
+        headers,
         body: JSON.stringify({ model, input: batch }),
         signal: ctl.signal,
       }).then(

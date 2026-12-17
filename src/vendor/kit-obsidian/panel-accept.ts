@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.151.0, src/obsidian/panel-accept.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/obsidian/panel-accept.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: 3d-codeblocks `src/obsidian/panel-accept.ts:20-287` (Übernehmen im Prompt-Panel, Spec Modell per Prompt § 6.3/§ 5), dazu
 // `json-editor/src/obsidian/repair-flow.ts:70-76` (Anhangpfad nie überschreiben, Text und binär) — Kit-Kandidat aus der Extraktionsprüfung SVG Studio
 // (2026-11-02, Gegenleser K6). Das Format steckt in `AcceptSpec` (Zaun-Sprache, Berechnung, Prüfung, Haken vor dem Schreiben), die Texte in
@@ -289,6 +289,30 @@ export async function readBlockText(ports: WritePorts, t: BlockTarget, lang: str
   try {
     const found = await locateBlock(ports, t, lang);
     return "fence" in found ? found.fence.body : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Der Text eines Panel-Ziels JETZT (jede Runde setzt auf dem aktuellen Text auf, nicht auf einem gespeicherten): ein Block über Fingerabdruck und
+ *  Wiederfinden ({@link readBlockText}), eine Datei aus `buffer(path)` (eigene Ansicht mit ungespeichertem Stand), sonst von der Platte. `null`: das
+ *  Ziel hat keinen Text (neu, Markierung, Anzeige) oder ist weg bzw. verändert. Wirft nie.
+ *
+ *  Träger: svg-studio `obsidian/read-target.ts` (Vorlage, fängt Würfe) und three-d-codeblocks `obsidian/accept.ts` (liest den Puffer seiner
+ *  `.shapes`-Ansicht: mit Grund, deshalb der Haken). Angeglichen ohne Grund zur Abweichung: die 3D-Fassung konnte werfen. `ports` nur für Aufrufer,
+ *  die ihre Schreib-Ports selbst halten (Vorgabe `obsidianWritePorts(app)`). */
+export async function readTargetText(
+  app: App,
+  target: Target,
+  fenceLang: string,
+  options: { ports?: WritePorts; buffer?: (path: string) => string | null | undefined } = {},
+): Promise<string | null> {
+  try {
+    if (target.kind === "block") return await readBlockText(options.ports ?? obsidianWritePorts(app), target, fenceLang);
+    if (target.kind !== "file") return null;
+    const file = app.vault.getAbstractFileByPath(target.path);
+    if (!(file instanceof TFile)) return null;
+    return options.buffer?.(target.path) ?? (await app.vault.read(file));
   } catch {
     return null;
   }

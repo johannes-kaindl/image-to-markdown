@@ -1,8 +1,8 @@
-// vendored from code-kit@0.124.0, src/ts/web/svg-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.129.2, src/ts/web/svg-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { CSS_RISKY, CSS_RISKY_PLAIN, DEFAULT_MAX_ATTRIBUTES, isLocalRef, normalizeUrlRef, trimUrlLikeBrowser } from "./safe-markdown";
 import { cssFragmentIds, decodeFragmentId, parseCssDeclarations, parseCssRules, type CssRule } from "./css-rules";
 import { errorMessage } from "./error-message";
-import { RASTER_COST_REFERENCE_WIDTH_PX, SPARSE_SHAPE_MAX_ROWS, SPARSE_SHAPE_MAX_VERTICES, parseViewBoxSize, roundJoinCost, strokeEdgeRows, svgPathMeasure } from "./svg-size";
+import { HAIRLINE_PX, MEETING_MIN_VERTICES, meetingCost, RASTER_COST_REFERENCE_WIDTH_PX, SPARSE_SHAPE_MAX_ROWS, SPARSE_SHAPE_MAX_VERTICES, parseViewBoxSize, roundJoinCost, strokeEdgeRows, svgPathMeasure } from "./svg-size";
 
 /** Checks SVG text written by a model (or any untrusted source) BEFORE it is shown or stored. The guard REJECTS: it
  *  returns every problem it finds and never repairs, strips or rewrites the input. A silently cleaned SVG shows
@@ -901,6 +901,18 @@ function strokeJoins(el: Element): number {
   }
 }
 
+/** The straight pieces of a shape, `[x0, y0, x1, y1, …]` in user units (a curve by its control polygon, an arc by chords along its ellipse); only shapes with many vertices have them. */
+function segmentsOf(el: Element): number[] {
+  const out: number[] = [];
+  if (el.localName === "path") svgPathMeasure(el.getAttribute("d") ?? "", 0, out);
+  else {
+    const p = numbers(el.getAttribute("points"));
+    for (let i = 2; i + 1 < p.length; i += 2) out.push(p[i - 2] ?? 0, p[i - 1] ?? 0, p[i] ?? 0, p[i + 1] ?? 0);
+    if (el.localName === "polygon" && p.length >= 4) out.push(p.at(-2) ?? 0, p.at(-1) ?? 0, p[0] ?? 0, p[1] ?? 0);
+  }
+  return out;
+}
+
 /** Length of the outline of a shape in user units (an upper bound; `pathLength` counts if it is larger, Chromium dashes by it); 0 for what is not a shape. */
 function shapeLength(el: Element, ctx: Context): number {
   return Math.max(shapeOutline(el, ctx), numbers(el.getAttribute("pathLength"))[0] ?? 0);
@@ -1531,9 +1543,10 @@ function renderCost(root: Element, all: Element[], byId: ReadonlyMap<string, Ele
     const parent = el.parentElement;
     if (fx.masks.length > 0 || fx.filters.length > 0 || fx.fnCost > 0 || fx.blend > 0 || fx.isolated || (parent !== null && layered.has(parent))) layered.add(el);
   }
-  /** What one drawn instance of a shape adds: its edge rows, the part of them that is sparse, and the extra for round joins and caps. */
-  const shapeParts = new Map<Element, { rows: number; sparse: number; round: number }>();
-  const geometryOf = (el: Element): { rows: number; sparse: number; round: number } => {
+  /** What one drawn instance of a shape adds: its edge rows, the part of them that is sparse, and the extra that does not grow with the size of the picture
+   *  (`fixed`: round joins and caps, or segments that meet). */
+  const shapeParts = new Map<Element, { rows: number; sparse: number; fixed: number }>();
+  const geometryOf = (el: Element): { rows: number; sparse: number; fixed: number } => {
     let g = shapeParts.get(el);
     if (g !== undefined) return g;
     const via = referenced.has(el);
@@ -1546,26 +1559,30 @@ function renderCost(root: Element, all: Element[], byId: ReadonlyMap<string, Ele
     const period = via ? minDash : (m.dash ?? 0);
     const pieces = period > 0 ? shapeLength(el, ctx) / period : 0;
     let rows = outline * px;
-    let round = 0;
+    let fixed = 0;
+    let reach = 0;
     if (stroke !== null) {
       // `vector-effect: non-scaling-stroke` draws the width in screen pixels: in user units it is then width ÷ px, larger when px < 1
       const width = strokeDoc.nonScaling ? Math.max(stroke.width, stroke.width / px) : stroke.width;
       const joins = strokeJoins(el) + 2 * pieces;
       rows = (outline + strokeEdgeRows(outline, joins, width, stroke.miter, strokeDoc.diag)) * px;
-      if (mayBeRound(el, via)) round = roundJoinCost(joins, width * px);
+      if (mayBeRound(el, via)) fixed = roundJoinCost(joins, width * px);
+      if (!(width * px <= HAIRLINE_PX)) reach = width;
     }
+    // the larger of the two, not the sum: round joins and meeting segments are two estimates of the same drawing
+    if ((ctx.vertices.get(el) ?? 0) >= MEETING_MIN_VERTICES) fixed = Math.max(fixed, meetingCost(segmentsOf(el), reach));
     const plainPaint = (m.fill?.length ?? 0) === 0 && (m.stroke?.length ?? 0) === 0;
     const sparse = !via && plainPaint && !layered.has(el) && (ctx.vertices.get(el) ?? 0) + 2 * pieces <= SPARSE_SHAPE_MAX_VERTICES && rows <= SPARSE_SHAPE_MAX_ROWS;
-    g = { rows, sparse: sparse ? rows : 0, round };
+    g = { rows, sparse: sparse ? rows : 0, fixed };
     shapeParts.set(el, g);
     return g;
   };
-  const roundOf = (el: Element, drawn: boolean): number => (drawn && shape(el) ? geometryOf(el).round : 0);
-  const total = accumulate(root, (el, drawn) => ownCost(el, ctx, drawn) + (drawn ? (extra.get(el) ?? 0) : 0) + roundOf(el, drawn), (el) => edges.get(el) ?? [], C.feImageLevels, true);
+  const fixedOf = (el: Element, drawn: boolean): number => (drawn && shape(el) ? geometryOf(el).fixed : 0);
+  const total = accumulate(root, (el, drawn) => ownCost(el, ctx, drawn) + (drawn ? (extra.get(el) ?? 0) : 0) + fixedOf(el, drawn), (el) => edges.get(el) ?? [], C.feImageLevels, true);
   if (total === "cycle") return total;
   // The parts a caller scales on its own (see `SvgGuardResult`), over the same graph and multiplicities, without the weights of the references.
   const bare = (el: Element): CostEdge[] => (edges.get(el) ?? []).map((e) => ({ ...e, add: 0 }));
-  const lineCost = accumulate(root, (el, drawn) => (drawn && shape(el) ? C.vertex * (ctx.vertices.get(el) ?? 0) : 0) + roundOf(el, drawn), bare, C.feImageLevels, true);
+  const lineCost = accumulate(root, (el, drawn) => (drawn && shape(el) ? C.vertex * (ctx.vertices.get(el) ?? 0) : 0) + fixedOf(el, drawn), bare, C.feImageLevels, true);
   const edgeRows = accumulate(root, (el, drawn) => (drawn && shape(el) ? geometryOf(el).rows : 0), bare, C.feImageLevels, true);
   const sparseEdgeRows = accumulate(root, (el, drawn) => (drawn && shape(el) ? geometryOf(el).sparse : 0), bare, C.feImageLevels, true);
   if (lineCost === "cycle" || edgeRows === "cycle" || sparseEdgeRows === "cycle") return "cycle";

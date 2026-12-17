@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.151.0, src/apps/image-to-markdown/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/apps/image-to-markdown/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, PluginSettingTab, Setting, setIcon, Notice, type Plugin, type SettingDefinitionItem } from "obsidian";
 import type { LlmConnection } from "../../../kit-obsidian/llm-connection";
 import { VisionClient } from "../core/vision-client";
@@ -181,7 +181,7 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
   private async visionOf(model: string): Promise<VisionProbe> {
     const r = await this.owner.llm.resolve();
     if (modelVision(model, r.models) === "no") return "no";
-    return new VisionClient(r.config?.url ?? "", r.config?.apiKey).visionProbe(model);
+    return new VisionClient(r.config?.url ?? "", r.config?.apiKey, r.config?.allowInsecureHttp).visionProbe(model);
   }
 
   // ── Die eine Wahrheit ──────────────────────────────────────────────────────

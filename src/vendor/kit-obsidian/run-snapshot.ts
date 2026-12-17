@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.151.0, src/obsidian/run-snapshot.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/obsidian/run-snapshot.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: obsidian-transmute `src/obsidian/snapshot-io.ts:21` (`writeSnapshot`, `finalizeSnapshot`, `restoreSnapshot`, `rotateSnapshots`; bestes Exemplar), settings-assistant
 // `src/obsidian/snapshots.ts:34` (`beginSnapshot` mit `existed`, `pruneSnapshots` mit `protect`, `freeDirName`), vault-crews `src/obsidian/snapshot-store.ts:19` (`capture` je Schreibvorgang,
 // `captureMove`, `finalize`, GFS mit `keepNewest`). Divergenz-Lauf 2026-11-25, Task „Schnappschuss je Lauf mit Manifest und Rückholen“, gebaut Welle 39 (kw39c). Der reine Teil (Format,
@@ -123,11 +123,15 @@ import {
 } from "../kit/run-manifest";
 import { RUN_TREE, strictText } from "./file-snapshot";
 import { reservePath } from "./path-reservation";
+import { existsOrPrev, readBytesOrPrev, readTextOrPrev, replaceBytesSafely } from "./replace-file-safely";
 
 /** Wie die Dateien eines Laufs gelesen und geschrieben werden. `read` liefert `null`, wenn es die Datei nicht gibt. */
 export interface RunSnapshotIo {
   read(path: string): Promise<string | null>;
   write(path: string, text: string): Promise<void>;
+  /** Legt eine Datei an, die es nicht gibt, und wirft, wenn doch eine da ist (seit Welle 47). `restoreRun` nimmt das statt `write`, wenn am Ort laut Nachprüfung nichts liegt: eine Datei, die zwischen
+   *  Nachprüfung und Schreiben entsteht, wird so nicht überschrieben. Ohne die Methode schreibt `restoreRun` wie bisher mit `write`; wer `vaultRunIo` umhüllt, reicht sie weiter. */
+  create?(path: string, text: string): Promise<void>;
   remove(path: string): Promise<void>;
   rename(from: string, to: string): Promise<void>;
 }
@@ -297,8 +301,9 @@ async function sealChecked(seal: RunSeal, text: string): Promise<ArrayBuffer> {
 async function openSealed(adapter: DataAdapter, seal: RunSeal, file: string): Promise<unknown> {
   let text: string | null;
   try {
-    if (!(await adapter.exists(file))) return undefined;
-    text = await seal.open(await adapter.readBinary(file));
+    const data = await readBytesOrPrev(adapter, file);
+    if (data === null) return undefined;
+    text = await seal.open(data);
   } catch { throw new RunUnavailableError("sealed run: it cannot be read right now; try again later or unlock first"); }
   if (text === null) return undefined;
   try { return JSON.parse(text) as unknown; } catch { return undefined; }
@@ -328,6 +333,10 @@ async function readSealedPreImage(adapter: DataAdapter, seal: RunSeal, file: str
 
 async function exists(adapter: DataAdapter, path: string): Promise<boolean> {
   try { return await adapter.exists(path); } catch { return false; }
+}
+
+async function hasManifest(adapter: DataAdapter, path: string): Promise<boolean> {
+  try { return await existsOrPrev(adapter, path); } catch { return false; }
 }
 
 /** Wirft, wenn unter `path` eine Datei liegt, deren Bytes kein UTF-8 sind. Gelesen wird die Platte, nicht `io`: ein Text-Leseweg liefert schon Ersatzzeichen, und die zurückzuschreiben zerstörte die Datei. Ein Lesefehler wirft ebenfalls. */
@@ -424,6 +433,13 @@ export function vaultRunIo(app: App): RunSnapshotIo {
       if (path.startsWith(`${app.vault.configDir}/`)) await adapter.write(path, text);
       else await app.vault.create(path, text);
     },
+    async create(path, text) {
+      if (parentOf(path) !== "") await ensureDir(adapter, parentOf(path));
+      if (!path.startsWith(`${app.vault.configDir}/`)) { await app.vault.create(path, text); return; }
+      // Unter `configDir` führt Obsidian keinen Index und der Adapter kennt kein „nur anlegen“: geprüft, dann geschrieben.
+      if (await exists(adapter, path)) throw new Error("File already exists.");
+      await adapter.write(path, text);
+    },
     async remove(path) {
       const f = fileAt(path);
       if (f) { await app.fileManager.trashFile(f); return; }
@@ -447,6 +463,12 @@ function readPreImage(adapter: DataAdapter, file: string): Promise<string | null
   return requireText(adapter, file).then((data) => (data === null ? null : strictText(data))).catch(() => null);
 }
 
+/** Das Manifest wird über `.tmp` und `.prev` ersetzt, nie in place: `adapter.write` kürzt das Ziel zuerst, ein Abbruch ließe eine halbe Datei und damit einen unlesbaren Lauf. */
+async function replaceManifest(adapter: DataAdapter, path: string, bytes: Uint8Array): Promise<void> {
+  const written = await replaceBytesSafely(adapter, path, bytes);
+  if (!written.ok) throw Object.assign(new Error(written.message), written.errorCode === undefined ? {} : { code: written.errorCode });
+}
+
 /** Startet einen Lauf: legt den Ordner an (zwei gleichzeitige Aufrufe bekommen verschiedene) und schreibt das leere Manifest. */
 export async function startRunSnapshot(
   app: App,
@@ -468,8 +490,9 @@ export async function startRunSnapshot(
     const text = serializeRunManifest(m);
     if (seal) {
       const saved = Object.fromEntries(m.entries.flatMap((e) => (e.saved === null ? [] : [[e.saved, hashes.get(e.saved)]])));
-      await adapter.writeBinary(`${dir}/${SEALED_MANIFEST}`, await sealChecked(seal, JSON.stringify({ sealedRun: 1, plugin: o.pluginId, run: name, manifest: m, saved })));
-    } else await adapter.write(`${dir}/manifest.json`, text);
+      const sealed = await sealChecked(seal, JSON.stringify({ sealedRun: 1, plugin: o.pluginId, run: name, manifest: m, saved }));
+      await replaceManifest(adapter, `${dir}/${SEALED_MANIFEST}`, new Uint8Array(sealed));
+    } else await replaceManifest(adapter, `${dir}/manifest.json`, new TextEncoder().encode(text));
     writtenRuns(app).set(dir, { text, saved: hashes });
   };
   // Ordner und Manifest entstehen zusammen: Scheitert eines, bleibt kein Ordner liegen. Nur unter einer Reservierung von `dir` rufen.
@@ -677,7 +700,9 @@ export async function discardRun(app: App, o: RunSnapshotOptions & { id: string 
   if (kept.length === 0) { await adapter.rmdir(dir, true); return { kept }; }
   const keep = new Set(kept);
   const listing = await adapter.list(dir);
-  for (const f of listing.files) if (!keep.has(f)) await adapter.remove(f);
+  // Nebendateien des Manifests zuerst, das Manifest zuletzt: bricht das Löschen ab, taucht der Lauf nicht mit einem älteren Manifest wieder auf.
+  const rank = (f: string): number => /\/manifest\.json\.(tmp|prev)$/.test(f) ? 0 : f.endsWith("/manifest.json") ? 2 : 1;
+  for (const f of [...listing.files].sort((a, b) => rank(a) - rank(b))) if (!keep.has(f)) await adapter.remove(f);
   for (const d of listing.folders) await adapter.rmdir(d, true);
   return { kept };
 }
@@ -698,7 +723,7 @@ export async function listRuns(app: App, o: RunSnapshotOptions): Promise<{ runs:
   for (const name of await folders(adapter, kitDir)) {
     const id = `snapshots/${RUN_TREE}/${name}`;
     const dir = `${kitDir}/${name}`;
-    if (await exists(adapter, `${dir}/${SEALED_MANIFEST}`)) {
+    if (await hasManifest(adapter, `${dir}/${SEALED_MANIFEST}`)) {
       let opened: Awaited<ReturnType<typeof openSealedRun>> = null;
       let unknown = false;
       if (o.seal) try { opened = await openSealedRun(adapter, o.seal, o.pluginId, dir); } catch { unknown = true; }
@@ -707,7 +732,7 @@ export async function listRuns(app: App, o: RunSnapshotOptions): Promise<{ runs:
       else if (Number.isFinite(time)) runs.push({ id, legacy: false, time, sealed: true, manifest: { version: RUN_MANIFEST_VERSION, at: new Date(time).toISOString(), origin: "", entries: [] }, ...(unknown ? { unavailable: true as const } : {}) });
       else unreadable++;
     } else if (o.seal) unreadable++; // ein Klartext-Manifest zählt für einen versiegelnden Aufrufer nicht (Kopf, „Versiegelt“)
-    else add(id, parseRunManifest(await adapter.read(`${dir}/manifest.json`).catch(() => "")), false);
+    else add(id, parseRunManifest((await readTextOrPrev(adapter, `${dir}/manifest.json`).catch(() => null)) ?? ""), false);
   }
   if (o.legacy) {
     const legacyDir = `${root}/${o.legacy.dir}`;
@@ -758,7 +783,7 @@ async function manifestToRestore(
     if (!manifest) throw new Error(`not a safe manifest for run ${JSON.stringify(o.id)}`);
     return manifest;
   };
-  const sealedThere = KIT_RUN_ID.test(o.id) && isSafeRunPath(o.id) && (await exists(adapter, `${dir}/${SEALED_MANIFEST}`));
+  const sealedThere = KIT_RUN_ID.test(o.id) && isSafeRunPath(o.id) && (await hasManifest(adapter, `${dir}/${SEALED_MANIFEST}`));
   if (o.seal) {
     if (!sealedThere) throw new SealedRunError("sealed run: no readable run");
     const seal = o.seal;
@@ -776,7 +801,7 @@ async function manifestToRestore(
     if (!run) throw missing;
     return { manifest: run.manifest, preImage };
   }
-  if (!isSafeRunPath(o.id) || !(await exists(adapter, `${dir}/manifest.json`))) throw missing;
+  if (!isSafeRunPath(o.id) || !(await hasManifest(adapter, `${dir}/manifest.json`))) throw missing;
   return { manifest: checkedManifest(), preImage };
 }
 
@@ -1020,7 +1045,10 @@ async function restore(app: App, o: RestoreRunOptions): Promise<RestoreRunResult
             const text = saved.get(a.saved);
             if (text === undefined) throw refuse(`pre-image ${a.saved} is missing or not text`, "the saved version is missing");
             await still(a.path);
-            await io.write(a.path, withBom.has(a.saved) ? `${BOM}${text}` : text);
+            const content = withBom.has(a.saved) ? `${BOM}${text}` : text;
+            // Liegt am Ort nichts, wird angelegt, nie überschrieben: eine Datei, die seit `still` entstand, bleibt (gemessen 1.15.1, `pilot/staende-editor.ts`: `write` überschrieb sie).
+            if ((expected.get(a.path) ?? null) === null && io.create) await io.create(a.path, content);
+            else await io.write(a.path, content);
             expected.set(a.path, text);
             expectedBytes.delete(a.path);
           } else {

@@ -1,4 +1,4 @@
-// vendored from code-kit@0.124.0, src/ts/pure/fnv1a.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.129.2, src/ts/pure/fnv1a.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Origin: new in code-kit (Welle 38, divergence run 2026-11-25, task "Textprüfsumme FNV-1a"). Five plugins and one kit module wrote the same
 // loop: vault-crews `src/core/collectors.ts:16` (`fnv1a`, the best copy), llm-lab `src/core/record.ts:29` (`hashPrompt`), wikijs-maintainer
 // `src/core/paths.ts:122` (`snapshotFileName`), obsidian-transmute `src/core/vault/snapshot.ts:32` and settings-assistant
@@ -14,8 +14,8 @@
 // - Output: the number (unsigned, 0 … 2^32 - 1), or 8 lower-case hex digits with leading zeros; `withLength` puts the text length in hex and
 //   a `-` in front (`"1f-0a3c…"`), the form transmute and settings-assistant store.
 //
-// Not covered, each with its reason: djb2 in vault-rag `src/integrator.ts:8` (the integrator stores the value with every proposal) and
-// yijing-oracle `src/core/image-scene.ts:39` (picks the image scene of a question; another hash gives an old question another scene), and
+// Not covered, each with its reason: djb2 (vault-rag integrator, which stores the value with every proposal, and yijing-oracle, which picks
+// the image scene of a question with it) is its own function with its own values, `pure/djb2`; and
 // the "times 31" of diachronic `src/core/review-vm.ts:131` (code points, modulo 6 for the colour of an author; another hash recolours
 // every author). They are other functions with other values, not a drift of this one.
 //

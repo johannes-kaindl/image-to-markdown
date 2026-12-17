@@ -1,9 +1,12 @@
-// vendored from obsidian-kit@0.151.0, src/apps/image-to-markdown/obsidian/pdf-render.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-// pdf.js-Anbindung: Seitenzahl, Seite als PNG, Text-Layer einer Seite. Die App bringt pdf.js nicht mit: `pdfjs-dist` und der gebündelte Worker (Build-Schritt `build:worker`, erzeugte Datei, die nicht vendorbar ist)
-// gehören dem Plugin, das beides in `main.ts` als `PdfEngine` einreicht. Die Rekonstruktion des Texts ist rein (`core/pdf-to-md`). Aus image-to-markdown@0.38.0 `src/pdf_render.ts`.
-import { reconstructPdfText } from "../core/pdf-to-md";
-import { base64ToBytes, binaryToDataUrl } from "../../../kit/data-url";
-import { encodeCanvas } from "../../../kit-obsidian/raster-canvas";
+// vendored from obsidian-kit@0.159.2, src/obsidian/pdf-render.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+/** pdf.js-Anbindung: Seitenzahl, Seite als PNG, Text-Layer einer Seite. Das Kit bringt pdf.js nicht mit: `pdfjs-dist` und der gebündelte Worker (ein Build-Schritt des
+ *  Plugins, eine erzeugte Datei, die nicht vendorbar ist) gehören dem Plugin, das beides als `PdfEngine` einreicht. Die Rekonstruktion des Texts ist rein
+ *  (`pure/pdf/text-layer`). Ohne Aufruf von `createPdfRenderer` passiert nichts: der Worker entsteht erst beim ersten Öffnen.
+ *
+ *  Herkunft (Welle 48, E19): image-to-markdown `obsidian/pdf-render.ts`, unverändert bis auf die Importe. */
+import { reconstructPdfText } from "../kit/pdf/text-layer";
+import { base64ToBytes, binaryToDataUrl } from "../kit/data-url";
+import { encodeCanvas } from "./raster-canvas";
 
 /** Was die App von pdf.js benutzt (strukturell, damit die Bibliothek keine pdf.js-Abhängigkeit trägt). */
 export interface PdfPage {
