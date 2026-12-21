@@ -55,7 +55,7 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { boxAround, capture } from "../../tools/obsidian-cdp/shot.js";
+import { boxAround, capture } from "../../../tools/obsidian-cdp/shot.js";
 import { argv, cwd } from "node:process";
 
 import {
@@ -73,9 +73,9 @@ import {
   requireVisible,
   schliesseEinstellungen,
   warteAufFakeManagerHoerer,
-} from "../../tools/obsidian-cdp/cdp.js";
-import { echoText, startLlmStub } from "../../tools/obsidian-cdp/llm-stub.js";
-import { fakeManagerAendereMit } from "../../tools/obsidian-cdp/fake-manager.js";
+} from "../../../tools/obsidian-cdp/cdp.js";
+import { echoText, startLlmStub } from "../../../tools/obsidian-cdp/llm-stub.js";
+import { fakeManagerAendereMit } from "../../../tools/obsidian-cdp/fake-manager.js";
 import {
   fokusAufraeumSkript,
   fokusStandSkript,
@@ -83,9 +83,9 @@ import {
   messeErreichbarkeit,
   messeFokusFenster,
   type PflichtTeilurteil,
-} from "../../tools/obsidian-cdp/pflichtpunkte.js";
-import { createBilanz, parseArgs, runDriver } from "../../tools/obsidian-cdp/bilanz.js";
-import { requireEigenerBuild } from "../../tools/obsidian-cdp/vault.js";
+} from "../../../tools/obsidian-cdp/pflichtpunkte.js";
+import { createBilanz, parseArgs, runDriver } from "../../../tools/obsidian-cdp/bilanz.js";
+import { requireEigenerBuild } from "../../../tools/obsidian-cdp/vault.js";
 import { MODES, familyFromName } from "../src/vendor/kit/sampling-profiles";
 import { MODE } from "../src/vendor/kit-app/image-to-markdown/core/request-params";
 

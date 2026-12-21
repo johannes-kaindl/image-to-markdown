@@ -2,7 +2,7 @@
 
 Orientierung für KI-Agenten (Claude Code, Codex, …) und Mitwirkende an diesem Repository.
 
-> **Workspace-Standards (maintainer-lokal):** Die verbindliche Leitkonvention steht in `_docs/CONVENTIONS.md` im Multi-Projekt-Workspace des Maintainers, `../../workspace/_docs` relativ zu diesem Repo — nicht Teil dieses Repos, ignorieren falls im Klon nicht vorhanden. Modell comply-or-explain.
+> **Workspace-Standards (maintainer-lokal):** Die verbindliche Leitkonvention steht in `_docs/CONVENTIONS.md` im Multi-Projekt-Workspace des Maintainers, `../../../workspace/_docs` relativ zu diesem Repo — nicht Teil dieses Repos, ignorieren falls im Klon nicht vorhanden. Modell comply-or-explain.
 
 **Profil:** `ts-node` · `obsidian-plugin`.
 
@@ -54,7 +54,7 @@ npm run version-bump 0.3.0        # Version synct package.json/manifest.json/ver
 - **Das Plugin läuft nicht in-place** (anders als vault-rag): nach dem Build `main.js`/`manifest.json`/`styles.css` ins Vault-Plugin-Verzeichnis kopieren (`npm run deploy`), dann reloaden.
 - **`pdfjs-dist` bleibt auf 4.10.38 gepinnt** (v5/v6 brechen das Single-File-Bundle) und ist eine runtime-`dependency`. Vor einem Upgrade: `.claude/rules/pdf.md`.
 - **Nie im Repo: absolute Pfade außerhalb des Repos** (`/Users/…`, Vault-Pfade) — Platzhalter nutzen (`$VAULT/…`, `~/…`, repo-relativ). Herkunftsnachweise als Repo-Name + `Datei:Zeile` sind erwünscht. Gate: `scripts/check-no-abs-paths.mjs` (Teil von `npm test`).
-- **Ein Release fährt der Master** (CORE-AGENT-14), über `npm run release` im Dach-Tooling; Regeln: `../.claude/rules/release-und-store.md`.
+- **Ein Release fährt der Master** (CORE-AGENT-14), über `npm run release` im Dach-Tooling; Regeln: `../../.claude/rules/release-und-store.md`.
 
 ## Context index
 
@@ -63,14 +63,14 @@ npm run version-bump 0.3.0        # Version synct package.json/manifest.json/ver
 - Bevor du den PDF-Weg (`src/vendor/kit-app/image-to-markdown/core/pdf-to-md.ts`, `src/vendor/kit-app/image-to-markdown/obsidian/pdf-render.ts`; Plugin: `src/main.ts`) oder `scripts/build-pdf-worker.mjs` änderst: `.claude/rules/pdf.md`.
 - Vor Änderungen an Modulstruktur oder Dateinamen: `docs/internal/architecture.md`.
 - Bevor du eine Entscheidung „bewusst so“ übernimmst: `docs/internal/decisions.md`.
-- Bevor du den GUI-Smoke fährst oder änderst: `docs/SMOKE.md`, `../.claude/rules/gui-smoke-treiber.md`, `../.claude/rules/obsidian-instanz.md`, `../.claude/rules/cdp-lock.md`, `../.claude/rules/staging-vaults.md`.
-- Bevor du README-Bilder aufnimmst: `../.claude/rules/readme-shots.md`, Skill `readme-shots`.
-- Bevor du `styles.css` oder UI änderst: `../.claude/rules/store-css.md`, `../.claude/rules/ui-bausteine.md`, `../UI-STANDARD.md`.
-- Vor einem Release oder einer Store-Einreichung: `../.claude/rules/release-und-store.md`, Skills `plugin-release-setup` und `store-rescan`.
+- Bevor du den GUI-Smoke fährst oder änderst: `docs/SMOKE.md`, `../../.claude/rules/gui-smoke-treiber.md`, `../../.claude/rules/obsidian-instanz.md`, `../../.claude/rules/cdp-lock.md`, `../../.claude/rules/staging-vaults.md`.
+- Bevor du README-Bilder aufnimmst: `../../.claude/rules/readme-shots.md`, Skill `readme-shots`.
+- Bevor du `styles.css` oder UI änderst: `../../.claude/rules/store-css.md`, `../../.claude/rules/ui-bausteine.md`, `../../UI-STANDARD.md`.
+- Vor einem Release oder einer Store-Einreichung: `../../.claude/rules/release-und-store.md`, Skills `plugin-release-setup` und `store-rescan`.
 
 ## Memory
 
-- **SDD-Artefakte (seit 2026-07-16): Cockpit, nicht Repo** — Specs/Plans/Task-Reports leben im Coding-Cockpit des Maintainers (`$VAULT/25_Coding/image-to-markdown/_SDD/`, CORE-META-14, maintainer-lokal). Sie tragen Arbeitskontext (Vault-Pfade, Schwester-Repo-Interna), der in einem public Repo niemandem nützt. Das Repo behält die Design-Essenz in `docs/internal/decisions.md` und `CHANGELOG.md`.
+- **SDD-Artefakte (seit 2026-07-16): Cockpit, nicht Repo** — Specs/Plans/Task-Reports leben im Coding-Cockpit des Maintainers (`$VAULT/25_Coding/obsidian-plugins/image-to-markdown/_SDD/`, CORE-META-14, maintainer-lokal). Sie tragen Arbeitskontext (Vault-Pfade, Schwester-Repo-Interna), der in einem public Repo niemandem nützt. Das Repo behält die Design-Essenz in `docs/internal/decisions.md` und `CHANGELOG.md`.
 - **Projekt-Memory** liegt unter `~/.claude/projects/<slug>/memory/` mit `MEMORY.md`-Index.
 
 ## Abweichungen von der Leitkonvention
@@ -87,6 +87,6 @@ Stand: siehe `CHANGELOG.md` / `manifest.json` (dort steht die maßgebliche Versi
 
 Dieses Repo liegt unter dem Koordinations-Dach `obsidian-plugins/` (Parent-Verzeichnis `../` im Maintainer-Workspace).
 
-**Vor dem Lösen eines Problems:** `../AGENTS.md` (Kit-first-Regel) und `../REGISTRY.md` (Lösungs-Registry) prüfen — viele Probleme sind in Nachbar-Plugins oder im `obsidian-kit` bereits gelöst.
+**Vor dem Lösen eines Problems:** `../../AGENTS.md` (Kit-first-Regel) und `../../REGISTRY.md` (Lösungs-Registry) prüfen — viele Probleme sind in Nachbar-Plugins oder im `obsidian-kit` bereits gelöst.
 
-**Vor jeder UI-Arbeit** (Views, Modals, Settings-Tabs, CSS): `../UI-STANDARD.md` ist verbindlich (Obsidian-nativ first, ein Frontend pro Plugin, nur Theme-CSS-Variablen).
+**Vor jeder UI-Arbeit** (Views, Modals, Settings-Tabs, CSS): `../../UI-STANDARD.md` ist verbindlich (Obsidian-nativ first, ein Frontend pro Plugin, nur Theme-CSS-Variablen).
