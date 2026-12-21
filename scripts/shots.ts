@@ -36,10 +36,10 @@ import { argv, cwd, exit } from "node:process";
 import {
   attachTo, bereiteInstanzVor, Cdp, clearNotices, openExisting, pollUntil, rechtsklickMenue, requireUntil,
   requireVisible, schliesseEinstellungen, schliesseMenue,
-} from "../../../tools/obsidian-cdp/cdp.js";
-import { startLlmStub, zerlege, type Antwort, type LlmStub } from "../../../tools/obsidian-cdp/llm-stub.js";
-import { boxAround, boxOf, capture, setWindowSize, withMetrics, writeShot, type Rect } from "../../../tools/obsidian-cdp/shot.js";
-import { buildVault, stagingVaultDir } from "../../../tools/obsidian-cdp/vault.js";
+} from "../../tools/obsidian-cdp/cdp.js";
+import { startLlmStub, zerlege, type Antwort, type LlmStub } from "../../tools/obsidian-cdp/llm-stub.js";
+import { boxAround, boxOf, capture, setWindowSize, withMetrics, writeShot, type Rect } from "../../tools/obsidian-cdp/shot.js";
+import { buildVault, stagingVaultDir } from "../../tools/obsidian-cdp/vault.js";
 
 const PLUGIN_ID = "image-to-markdown";
 const REPO_NAME = "image-to-markdown";
