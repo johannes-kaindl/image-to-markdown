@@ -82,6 +82,8 @@ Image to Markdown wandelt eingebettete Bilder und PDFs einer Obsidian-Notiz — 
 - **Zweisprachige Oberfläche (Deutsch / English)** — alle nutzersichtbaren Texte folgen der Sprach-Einstellung von Obsidian; Englisch ist kanonisch, Deutsch wird automatisch geliefert. Die Sprache wird einmalig beim Laden des Plugins erkannt (zum Wechseln neu laden).
 - **Command** „Bilder der aktiven Notiz transkribieren" (`transcribe-active-note`) — Batch-Transkription ohne Sidebar.
 - **Command** „Bildtranskription öffnen" (`open-sidebar`) — öffnet die Sidebar.
+- **Command** „Bild unter dem Cursor transkribieren" (`transcribe-image-under-cursor`) — nur das Bild an der Schreibmarke.
+- **An eine Crew übergeben** (Einstellung unter Speicherung) — eine neue Notiz kann an eine [Vault-Crews](https://github.com/johannes-kaindl/vault-crews)-Crew gehen, die sie ablegt oder weiterverarbeitet.
 - **Command** „Denken umschalten" (`toggle-thinking`) — schaltet das Denken des Modells in der offenen Sidebar ohne Maus aus und an.
 - **Editor-Kontextmenü** „Image → Markdown" (Icon `scan-text`) — nur das Bild unter dem Cursor. (PDFs werden über das Kontextmenü nicht unterstützt — Sidebar verwenden.)
 
@@ -201,11 +203,12 @@ Architektur- und Modul-Layout stehen in [docs/internal/architecture.md](https://
 
 ## Unterstützte Formate
 
-- **An das Modell gesendet:** PNG, JPG, JPEG, WebP, GIF.
+- **An das Modell gesendet:** PNG, JPG, JPEG, WebP, GIF und **SVG** (wird vorher zu einem Bild gerechnet; nicht mit dem Apple-Kurzbefehl).
 - **Erkannt, aber übersprungen** (mit Notice): BMP, HEIC, HEIF. HEIC/HEIF ist iOS-Default und wird von Vision-Modellen abgelehnt → iOS auf „Maximal kompatibel" / „Most Compatible" stellen oder vorher konvertieren. Beim Überspringen erscheint eine Notice à la: `Format .heic nicht unterstützt (HEIC? iOS auf „Maximal kompatibel")`.
 
 ## Gotchas
 
+- **API-Schlüssel über http:** Ein Schlüssel geht nur über https, an dieses Gerät oder an einen Server, den du freigegeben hast: im LLM Endpoint Manager oder mit „Unverschlüsselt im Heimnetz erlauben“ in der eigenen Endpunktliste des Plugins. Ein Server im Heimnetz, der über http antwortet und einen Schlüssel braucht, scheitert sonst mit einem Zugriffsfehler.
 - **`/v1`-Footgun:** ein Endpoint mit abschließendem `/v1` ergab früher `…/v1/v1/chat/completions`. LM Studio antwortet auf falsche Pfade mit HTTP 200 + Fehler-Body (kein echter Fehler) → `res.ok` true, Stream leer → still ein leeres Transkript. Behoben durch `normalizeEndpoint()` (strippt abschließendes `/v1` plus Slashes).
 - **LM Studio ignoriert das `model`-Feld** im Request und nutzt das geladene Modell → das tatsächlich genutzte Modell wird aus `response.model` gelesen und landet im `transcribed_by`-Frontmatter der Transkript-Notiz.
 - **Vision-Endpoint-Default ist `:1234` (LM Studio); ein MLX-Server hört auf `:8080`.** Nur eine Neuinstallation bekommt den Default, eine gespeicherte Liste bleibt unberührt.

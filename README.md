@@ -82,6 +82,8 @@ Image to Markdown turns the embedded images and PDFs of an Obsidian note — sca
 - **Bilingual UI (English / Deutsch)** — every user-facing string follows Obsidian's language setting; English is canonical, German is provided automatically. The language is detected once when the plugin loads (reload to switch).
 - **Command "Transcribe images in the active note"** (id `transcribe-active-note`) — batch transcription without opening the sidebar.
 - **Command "Open image transcription"** (id `open-sidebar`) — opens the sidebar view.
+- **Command "Transcribe image under cursor"** (id `transcribe-image-under-cursor`) — transcribes only the image at the cursor.
+- **Hand over to a crew** (setting under Storage) — a new note can be passed to a [Vault Crews](https://github.com/johannes-kaindl/vault-crews) crew, which files or processes it.
 - **Command "Toggle thinking"** (id `toggle-thinking`) — switches the thinking of the model in the open sidebar off and on without the mouse.
 - **Command "Versions of this file"** (id `file-versions`) — earlier versions of the active file that this plugin saved before writing.
 - **Editor context-menu entry "Image → Markdown"** (icon `scan-text`) — transcribes only the image under the cursor. (PDFs are not supported via context menu — use the sidebar.)
@@ -199,10 +201,11 @@ The architecture and module layout are documented in [docs/internal/architecture
 
 ## Supported image formats
 
-Sent to the model: **PNG, JPG, JPEG, WebP, GIF.** Recognized but **skipped** (with a notice): **BMP, HEIC, HEIF.** HEIC/HEIF is the iOS default and is rejected by vision models — set iOS to "Most Compatible" ("Maximal kompatibel") or convert the image first. When an image is skipped you'll see a notice such as: *Format .heic nicht unterstützt (HEIC? iOS auf „Maximal kompatibel")*.
+Sent to the model: **PNG, JPG, JPEG, WebP, GIF** and **SVG** (rendered to a bitmap first; not with the Apple Shortcut). Recognized but **skipped** (with a notice): **BMP, HEIC, HEIF.** HEIC/HEIF is the iOS default and is rejected by vision models — set iOS to "Most Compatible" ("Maximal kompatibel") or convert the image first. When an image is skipped you'll see a notice such as: *Format .heic nicht unterstützt (HEIC? iOS auf „Maximal kompatibel")*.
 
 ## Gotchas
 
+- **API keys over plain http:** a key is only sent over https, to this device, or to a server you have allowed: in the LLM Endpoint Manager, or with "Allow unencrypted in the home network" in the plugin's own endpoint list. A home network server that answers over http and needs a key otherwise fails with an access error.
 - **The `/v1` footgun:** an endpoint with a trailing `/v1` used to produce `…/v1/v1/chat/completions`. LM Studio answers wrong paths with HTTP 200 plus an error body (not a real HTTP error) → `res.ok` is true, the stream is empty → a silently empty transcript. Fixed by `normalizeEndpoint()` (strips a trailing `/v1` plus slashes).
 - **LM Studio ignores the request's `model` field** and uses whatever model is loaded — the model actually used is read from `response.model` and lands in the transcript note's `transcribed_by` frontmatter.
 - **Vision endpoint default is `:1234` (LM Studio); an MLX server listens on `:8080`.** Only a fresh install gets the default; a saved list is never touched.
