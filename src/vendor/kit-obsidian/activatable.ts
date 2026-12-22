@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/obsidian/activatable.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/obsidian/activatable.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Macht ein selbst gebautes Element (Zeile, Karte, Zelle, `<a>` ohne `href`) mit der Tastatur bedienbar: Rolle, `tabindex`,
  * Klick, Enter und Leertaste. Für echte `<button>` und `<a href>` unnötig, die können das selbst.

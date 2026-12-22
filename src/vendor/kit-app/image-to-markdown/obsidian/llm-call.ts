@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/image-to-markdown/obsidian/llm-call.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/apps/image-to-markdown/obsidian/llm-call.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Übersetzt das Ergebnis der Kit-Verbindung (`llm.complete`) in die Form, die die View seit jeher
 // bekommt: Ergebnis oder Fehler mit nutzersichtbarem Satz. Der Kit-Client liefert nur `kind` + Servermeldung;
 // den Satz baut das Plugin (UI-STANDARD §10). Reiner Kern ohne obsidian-Import.
@@ -29,5 +29,7 @@ export function chatOutOrThrow(r: LlmResult): ChatOut {
   if (r.kind === "timeout") throw new Error(t("chat.err.timeout", r.detail));
   if (r.kind === "network") throw new Error(t("chat.err.network", r.detail));
   if (r.kind === "overflow") throw new Error(t("chat.err.overflow", r.detail));
+  // Jede Anfrage dieser App trägt ein Bild: ein 400 heißt meist, dass das gewählte Modell keine Bilder liest.
+  if ("status" in r && r.status === 400) throw new Error(t("chat.err.noVision", r.detail));
   throw new Error("status" in r && r.status !== undefined ? t("chat.err.http", r.status, r.detail) : t("chat.err.response", r.detail));
 }

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/image-to-markdown/core/backlinks.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/apps/image-to-markdown/core/backlinks.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { FrontmatterMap } from "./frontmatter-map";
 import { linkSourcesTo } from "../../../kit/link-sources";
 

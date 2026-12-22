@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/image-to-markdown/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/apps/image-to-markdown/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Image to Markdown — UI-Texte (EN kanonisch, DE Übersetzung; Kit-Konvention `…_STRINGS_EN/DE`). Aus image-to-markdown@0.38.0 `src/i18n.ts` gehoben (Welle 42).
 // EN und DE müssen dieselben Schlüssel tragen (Test `tests/apps/image-to-markdown/i18n.test.ts`). Die Sprache setzt `mountImageToMarkdown` mit `initPluginLanguage`, die Module lesen `t()` aus code-kit `i18n`.
 
@@ -142,6 +142,7 @@ export const IMAGE_TO_MARKDOWN_STRINGS_EN: Record<string, string> = {
   "chat.err.timeout": "The endpoint stopped responding ({0}) — the request was cancelled.",
   "chat.err.network": "The endpoint is not reachable: {0}",
   "chat.err.http": "The endpoint answered with HTTP {0}: {1}",
+  "chat.err.noVision": "The endpoint rejected the request (HTTP 400). Most often the selected model cannot read images; pick a vision model. Answer of the server: {0}",
   "chat.err.overflow": "The input is too long for the model's context window: {0}",
   "chat.err.response": "The endpoint returned an unusable response: {0}",
   "error.noEndpoint": "No vision endpoint is available ({0}).",
@@ -353,6 +354,7 @@ export const IMAGE_TO_MARKDOWN_STRINGS_DE: Record<string, string> = {
   "chat.err.timeout": "Der Endpunkt antwortet nicht mehr ({0}) — die Anfrage wurde abgebrochen.",
   "chat.err.network": "Der Endpunkt ist nicht erreichbar: {0}",
   "chat.err.http": "Der Endpunkt antwortete mit HTTP {0}: {1}",
+  "chat.err.noVision": "Der Endpunkt hat die Anfrage abgelehnt (HTTP 400). Meist liest das gewählte Modell keine Bilder; wähle ein Vision-Modell. Antwort des Servers: {0}",
   "chat.err.overflow": "Die Eingabe ist zu lang für das Kontextfenster des Modells: {0}",
   "chat.err.response": "Der Endpunkt lieferte keine verwertbare Antwort: {0}",
   "error.noEndpoint": "Kein Vision-Endpunkt verfügbar ({0}).",

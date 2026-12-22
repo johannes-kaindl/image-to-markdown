@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/obsidian/endpoint-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/obsidian/endpoint-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, Setting, type App } from "obsidian";
 import { resolveModelChoice, type ModelHintKey } from "../kit/model-choice";
 import type { EndpointConfig } from "../kit/endpoint_config";
@@ -213,12 +213,15 @@ export function buildEndpointSourceSection(opts: EndpointSourceSectionOptions): 
  *  die Zeile soll dann den Hinweis „nicht erreichbar“ zeigen können, statt zu verschwinden. Ohne Eintrag: `undefined`. Kein `caller`: eine Anzeige ist keine Nutzung des Endpunkts. Wirft nie. */
 async function automaticTarget(opts: EndpointSourceSectionBase, api: LlmEndpointManagerApi): Promise<{ id: string; defaultModel?: string } | undefined> {
   const transports = opts.autoTransports ?? opts.transports;
+  // Bei einer verwaisten Wahl ist der automatische ein Ersatz: „springt nie ein“ gilt dann an jedem Platz.
+  const substitute = opts.choice().endpointId !== undefined && opts.choice().endpointId !== "";
   try {
-    const r = await api.resolve(opts.capability, transports ? { transports } : undefined);
+    const r = await api.resolve(opts.capability, substitute ? { ...(transports ? { transports } : {}), substitute } : transports ? { transports } : undefined);
     if (!("error" in r)) return { id: r.id, defaultModel: r.defaultModel };
   } catch { /* der Rückfall unten */ }
   try {
-    const first = api.list(transports ? { capability: opts.capability, transports } : { capability: opts.capability })[0];
+    const first = api.list(transports ? { capability: opts.capability, transports } : { capability: opts.capability })
+      .find((e) => !substitute || e.neverFallback !== true);
     return first ? { id: first.id, defaultModel: first.defaultModel } : undefined;
   } catch { return undefined; }
 }

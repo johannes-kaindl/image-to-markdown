@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/pure/link-target.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/pure/link-target.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Splits the text of an Obsidian link into the path to resolve, the subpath (`#Heading`, `#^block`), the alias and the size of an
  *  embedded image, for every form in which a plugin meets a link: a wikilink (`[[…]]`, `![[…]]`), a Markdown link (`[…](…)`,
  *  `![…](…)`) and the bare text an `src` attribute, a frontmatter value or a code-block parameter carries. Pure: it never reads a
@@ -166,4 +166,12 @@ export function parseLinkTarget(raw: string): LinkTarget | null {
   if (URL_SCHEME.test(bare)) return external("bare", false, bare, null);
   const parts = splitInner(bare, false);
   return { kind: "vault", syntax: "bare", embed: false, ...parts, candidates: candidatesOf(parts.path, false) };
+}
+
+/** Zeigt der Link-Wert (Wikilink, Markdown-Link oder Pfad) auf genau diese Datei? Voller Pfad oder nur der Dateiname (von Obsidian gekürzt).
+ *  Gross- und Kleinschreibung zählt; aufgelöst wird nichts. */
+export function linkPointsTo(value: unknown, path: string): boolean {
+  if (typeof value !== "string") return false;
+  const target = parseLinkTarget(value);
+  return target !== null && target.kind === "vault" && (target.path === path || target.path === path.slice(path.lastIndexOf("/") + 1));
 }

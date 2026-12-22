@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/obsidian/llm-connection.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/obsidian/llm-connection.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die LLM-Anbindung eines Fachplugins als EINE Komposition: Endpunkt-Quelle (Manager oder lokale
  *  Liste mit Schlüsselbund), gemerkte Auflösung, Modellliste, Anfrage-Parameter je Modus, Client mit
  *  Transport und Fristen, Prüfung der Antwort und beide Settings-Abschnitte.
@@ -222,6 +222,9 @@ export type LlmResult = (ChatResult | NoEndpointResult) & {
   facts: ResponseFacts | null;
   deviations: Deviation[];
   source: EndpointSourceResult;
+  /** Die Sampling- und Anfrage-Parameter, die an den Transport gingen (ohne Nachrichten und Modell; ein Transport darf sie noch umformen, Claude begrenzt z. B. `max_tokens`). Beim Kurzbefehl-Transport fehlt das Feld, er liest nur die Nachrichten, für Meldestellen wie LLM Lab (`LabLogInput.params`).
+   *  Fehlt, wenn gar nicht gesendet wurde. Seit Welle 49, additiv. */
+  params?: Record<string, unknown>;
 };
 
 export interface CompleteRequest {
@@ -658,7 +661,7 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
       ...(raw.usage ? { usage: raw.usage } : {}),
       ...(raw.redactions !== undefined ? { redactions: raw.redactions } : {}),
     };
-    return { ...result, facts, deviations, source: src };
+    return { ...result, facts, deviations, source: src, ...(src.transport === "shortcuts" ? {} : { params: { ...params } }) };
   }
 
   // ── Settings ───────────────────────────────────────────────────────────────────────────────

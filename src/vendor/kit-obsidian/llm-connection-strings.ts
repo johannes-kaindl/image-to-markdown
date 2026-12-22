@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/obsidian/llm-connection-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/obsidian/llm-connection-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Default-Texte (EN/DE) für `LlmConnection.renderSettings` — nach dem Muster von
  *  `HELP_SETTING_TEXTS_EN/DE`. Ohne sie formulierte jeder Konsument rund 60 Texte selbst, obwohl
  *  „Reset“ oder „Open manager settings“ je Plugin nichts anderes heißen soll.
@@ -212,7 +212,7 @@ const EN: Texts = {
  
   moveToFront: "Try this endpoint first", remove: "Remove endpoint",
   thirdParty: "Carries an API key — your text goes to this provider, not to a local server.", probing: "Checking…",
-  insecureHttp: "Allow unencrypted in the home network",
+  insecureHttp: "Allow unencrypted on the home network",
   insecureHttpDesc: "Send the API key over http to this address. Anyone on the network path can read it.",
   insecureHttpBlocked: "The key is not sent: this address is plain http to another device. Use https or allow it above.",
   roleActive: "active — this one is used", roleStandby: "reachable — fallback {0}", roleUnreachable: "not reachable — skipped",
