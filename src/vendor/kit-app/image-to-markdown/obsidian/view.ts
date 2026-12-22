@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.2, src/apps/image-to-markdown/obsidian/view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/image-to-markdown/obsidian/view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Die Seitenleiste im Auftrags-Fenster des Kits (`buildPromptPanel`). Der Rahmen trägt Ziel, Modellzeile, Auftragsfeld, „Abbrechen“ und „Alle abbrechen“, Gedankenblock, Kopieren, Runden, Übernehmen,
 // Verwerfen, „Stände“ und Schließen; hier steht nur das Eigene: Verbindungsstatus, Preset, Modus, Bild-Auswahl, gescheiterte Karten, Vorschau je Karte und Kategorie/Tags. Ablauf und Sitzung: `./desk`.
 import { Component, ItemView, setIcon, type WorkspaceLeaf } from "obsidian";
@@ -13,10 +13,11 @@ import { activeRound } from "../../../kit/rounds";
 import type { HostQueueEntry } from "../../../kit/panel-host";
 import { t } from "../../../kit/i18n";
 import { baseName } from "../../../kit/rel-path";
-import { truncateMiddle } from "../core/img-to-md";
+import { truncateMiddle } from "../../../kit/text-clip";
 import type { ImgItem } from "../core/img-to-md-state";
 import { cardById, cardStatus, setCardMeta, type ImgRound, type ImgSession } from "../core/session";
 import type { ImgDesk, ImgToMdViewDeps } from "./desk";
+import { makeActivatable } from "../../../kit-obsidian/activatable";
 
 export const VIEW_TYPE_IMGMD = "image-to-markdown-view";
 export type { ImgToMdViewDeps, ViewMode } from "./desk";
@@ -273,7 +274,7 @@ export class ImgToMdView extends ItemView {
     if (existing) {
       row.createSpan({ cls: "img2md-exists", text: t(this.deps.getMode() === "describe" ? "view.descriptionExists" : "view.transcriptExists") });
       const open = row.createEl("a", { cls: "img2md-exists-open", text: t("view.open") });
-      open.addEventListener("click", () => this.deps.openPath(existing));
+      makeActivatable(open, () => this.deps.openPath(existing), { role: "link" });
       if (this.deps.getMode() !== "describe") row.setAttribute("title", t("view.overwriteHint"));
     }
   }

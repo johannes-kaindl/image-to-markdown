@@ -1,22 +1,22 @@
-// vendored from obsidian-kit@0.159.2, src/apps/image-to-markdown/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/image-to-markdown/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // The plugin's actions at the Obsidian CLI (`image-to-markdown:<name>`), under the contract of the kit (`cli-actions`).
 // Each action translates parameters into the call the surface or the plugin API makes and the result into an answer; the work
 // itself is in `main.ts`, `ocr_provider.ts`, `describe_provider.ts` and `fm_migration.ts`. All actions only read. The answers are
 // English and do not go through the plugin's i18n.
+import { cliTargetFile } from "../../../kit-obsidian/cli-actions";
 import type { CliAction, CliCall } from "../../../kit-obsidian/cli-actions";
-import { CliActionError, cliStateText, type CliOutcome } from "../../../kit/cli-contract";
+import { CliActionError, CLI_DEADLINE_MS, cliCount, cliStateText, cliWithDeadline, type CliOutcome } from "../../../kit/cli-contract";
 import type { DescribeLength, DescribeProviderApi, DescribeProviderError } from "../../../kit/describe-provider";
 import type { OcrProviderApi, OcrProviderError } from "../../../kit/ocr-provider";
 import { redactText } from "../../../kit/redact";
 import { splitList } from "../../../kit/split-list";
-import { withTimeout, type TimeoutTimers } from "../../../kit/timeout";
+import type { TimeoutTimers } from "../../../kit/timeout";
 import { diffMappings, type MigrationPlan } from "../core/fm-migration";
 import { DEFAULT_FM_MAP, type FrontmatterMap } from "../core/frontmatter-map";
 import { SUPPORTED_EXTS } from "../core/img-to-md";
 import type { ImageToMarkdownSettings } from "./settings";
 
-/** How long an action waits for a server or a model before it answers `failed`. The CLI was measured to wait up to 300 s. */
-export const CLI_DEADLINE_MS = 240_000;
+export { CLI_DEADLINE_MS };
 
 /** What the actions need from the plugin. */
 export interface ImageCliDeps {
@@ -60,20 +60,13 @@ export function cliState(s: ImageToMarkdownSettings, runtime: ImageCliRuntime): 
   };
 }
 
-const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** Waits for `work` at most {@link CLI_DEADLINE_MS}; then the signal is aborted and the answer is `failed`. */
-async function bounded<T>(deps: ImageCliDeps, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  const abort = new AbortController();
-  const result = await withTimeout(work(abort.signal), CLI_DEADLINE_MS, deps.timers);
-  if (!result.timedOut) return result.value;
-  abort.abort();
-  throw new CliActionError("failed", `no answer within ${CLI_DEADLINE_MS / 1000} s`, "Run it in the sidebar of the plugin, which streams and can be stopped.");
-}
+/** Waits for `work` at most the CLI deadline of the contract; then the signal is aborted and the answer is `failed`. */
+const bounded = <T>(deps: ImageCliDeps, work: (signal: AbortSignal) => Promise<T>): Promise<T> =>
+  cliWithDeadline(work, { what: "the request", timers: deps.timers, hint: "Run it in the sidebar of the plugin, which streams and can be stopped." });
 
 function imagePath(call: CliCall): string {
-  if (call.target?.kind !== "file") throw new CliActionError("usage", "this action needs one image", "Give path= or file=.");
-  return call.target.file.path;
+  return cliTargetFile(call, { noun: "an image" }).path;
 }
 
 /** An error value of the plugin API as an error of the contract. Text from a server is redacted and cut to one line. */
@@ -101,7 +94,7 @@ async function extractText(deps: ImageCliDeps, call: CliCall): Promise<CliOutcom
   if (typeof text !== "string") throw providerError(path, text);
   if (text.trim() === "") throw new CliActionError("failed", `the model answered with no text for ${path}`);
   return {
-    summary: `Read ${plural(Array.from(text).length, "character")} from ${path}; nothing was written.`,
+    summary: `Read ${cliCount(Array.from(text).length, "character")} from ${path}; nothing was written.`,
     details: text.split("\n"),
     effect: "none",
     data: { image: path, text },
@@ -185,7 +178,7 @@ async function previewFmMigration(deps: ImageCliDeps, call: CliCall): Promise<Cl
   const notes = plan.migrations.map((m) => m.path);
   return {
     summary: changed
-      ? `Changing ${field} from "${from}" to "${name}" would rewrite ${plural(notes.length, "note")} of the vault and skip ${plan.conflicts.length} with a key conflict. Nothing was written.`
+      ? `Changing ${field} from "${from}" to "${name}" would rewrite ${cliCount(notes.length, "note")} of the vault and skip ${plan.conflicts.length} with a key conflict. Nothing was written.`
       : `${field} is already "${name}"; no note would change.`,
     details: [...notes.map((p) => `rewrite: ${p}`), ...plan.conflicts.map((p) => `conflict: ${p}`)],
     effect: "none",

@@ -1,4 +1,4 @@
-// vendored from code-kit@0.129.2, src/ts/web/leave-tree.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.0, src/ts/web/leave-tree.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Takes an element out of a DOM tree — at once where that is safe, a moment later where the element holds a frame
  *  the host is still asking about. Written here for `web/remote-resources` and `web/link-guard` (code-kit, 2026-11-15);
  *  both passes drop elements through {@link defuseAndDrop} and so through {@link leaveTree}, and one element is handled once whichever pass
@@ -226,16 +226,16 @@ export const CSS_VALUED_ATTRS: ReadonlySet<string> = new Set([
  *  nothing, so a skeleton cannot set an `href` after the pass (review op40-4, case 1(a)). */
 const SMIL_WRITERS: ReadonlySet<string> = new Set(["attributename", "to", "from", "values", "by"]);
 
-/** The other names that act on an element that cannot leave: `ping` and `attributionsrc` send a request on a click or a load, `formaction`
+/** The other names that act on an element that cannot leave: `ping` sends a request on a click, `formaction`
  *  and `action` redirect a form, `for` toggles a control of the page, `usemap` follows an `<area>` of the page, `name` makes the element a
  *  property of `document` / `window` (DOM clobbering), `target` of a `<base>` steers every link of the page into a frame (`href`, the other
  *  thing a `<base>` does, is in {@link loadsOrFires}). */
-const OTHER_ACTING: ReadonlySet<string> = new Set(["ping", "attributionsrc", "formaction", "action", "for", "usemap", "name", "target"]);
+const OTHER_ACTING: ReadonlySet<string> = new Set(["ping", "formaction", "action", "for", "usemap", "name", "target"]);
 
 /** What makes an element load, navigate or fire, by lower-case local name: the strip predicate of `remote-resources`, kept here so that
  *  the by-name way below uses the same one. `on…` is any handler-shaped name. */
 export function loadsOrFires(local: string): boolean {
-  return LOADING_ATTRS.has(local) || SRCSET_ATTRS.has(local) || local === "href" || local === "srcdoc" || local.startsWith("on") || local === "content" || local === "http-equiv";
+  return LOADING_ATTRS.has(local) || SRCSET_ATTRS.has(local) || local === "href" || local === "srcdoc" || local === "attributionsrc" || local.startsWith("on") || local === "content" || local === "http-equiv";
 }
 
 /** {@link loadsOrFires} plus everything else that acts by itself on an element: {@link PAGE_REFERENCES}, {@link CSS_VALUED_ATTRS}, the SMIL
@@ -284,9 +284,16 @@ function takeActing(el: Element, acts: (local: string) => boolean, waiting: bool
   return false;
 }
 
+/** Removes everything below `el`, also the content of a `<template>` (another fragment, which `replaceChildren` of the element leaves and a
+ *  caller may render). */
+function empty(el: Element): void {
+  domCall(el, "replaceChildren");
+  if (tagOf(el) === "template") domGet<DocumentFragment | undefined>(el, "content")?.replaceChildren();
+}
+
 /** The end for an element that keeps acting names and is not going to be taken out: emptied, and the call throws. */
 function giveUp(el: Element): never {
-  domCall(el, "replaceChildren");
+  empty(el);
   throw new Error(`leave-tree: more than ${String(MAX_NAMED_REMOVALS)} acting attributes on one <${tagOf(el)}>, it cannot be made safe in bounded time`);
 }
 
@@ -429,5 +436,5 @@ export function defuseAndDrop(el: Element, opts: DefuseAndDropOptions): void {
   const left = leaveTree(el, opts.deferRemoval);
   if (left === "rootless") stripAttributes(el, false, opts.maxAttributes);
   // a root `<style>` keeps its rules otherwise; an element that kept names leaves empty (a waiting one was cut by `leaveTree`)
-  if (left === "rootless" || (left === "removed" && !isBare)) domCall(el, "replaceChildren");
+  if (left === "rootless" || (left === "removed" && !isBare)) empty(el);
 }

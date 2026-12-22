@@ -1,4 +1,4 @@
-// vendored from code-kit@0.129.2, src/ts/web/remote-resources.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.0, src/ts/web/remote-resources.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Removes every resource from a DOM subtree that the browser would load without a click and that is not
  *  on the positive list. The tree-shaped sibling of `neutralizeRemoteResources` in `pure/safe-markdown`
  *  (the regex pass over Markdown text), and the reason it exists: that pass is a partial protection by
@@ -84,6 +84,10 @@
  *    element the direct text nodes (what the browser uses) are scanned; a `<style>` that holds ELEMENTS (SVG only)
  *    goes unread. ANY other attribute with a `url(` / `src(` / `image-set(` / `@import` goes too (SMIL `to`, `from`,
  *    `values`, `by`, custom ones).
+ *  - `attributionsrc`, from every element, whatever its value: it sends an attribution-reporting request. `usemap` and `name` STAY,
+ *    on purpose, although an element over the attribute limit loses them: `usemap` follows an `<area>` of the host page only on a click
+ *    (measured in Chromium 159: the click on an answer image reached the host area) and `link-guard` takes it off with the `<img>`;
+ *    `name` loads nothing, and covering a `document` property by it is what `id` does too, which has to stay (`url(#marker)`).
  *  - SMIL: `<set>` / `<animate>` with `attributeName` `href`, `xlink:href` or `src` — they would set the
  *    target AFTER this pass has run.
  *  - `interestfor`, from every element, whatever its value (Welle 41): not a load, but it opens a popover of the HOST page on hover alone.
@@ -187,6 +191,8 @@ export function neutralizeRemoteResourcesInTree(root: ParentNode, opts: RemoteRe
     const n = a.localName.toLowerCase();
     const v = a.value;
     if (n === "interestfor") return v;   // no load: it opens a popover of the HOST page on hover alone (review op40-4)
+    // Attribution reporting: a request to the named (or, when empty, the linked) address. Goes whatever its value, as over the limit (`actsByName`).
+    if (n === "attributionsrc") return v;
     if (LOADING_ATTRS.has(n)) return local(v) ? null : v;
     if (SRCSET_ATTRS.has(n)) {
       // Every whitespace/comma separated token, not only the first of each "candidate": splitting on commas

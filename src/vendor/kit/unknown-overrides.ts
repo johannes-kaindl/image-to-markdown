@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.2, src/pure/unknown-overrides.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/pure/unknown-overrides.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Überschreibungen unter der Familie `unknown` auf die später bekannte Familie umziehen.
  *
  *  Beim Laden ist keine Familie bekannt, deshalb legen die Migrationen der Plugins alte Regler (Temperatur) unter

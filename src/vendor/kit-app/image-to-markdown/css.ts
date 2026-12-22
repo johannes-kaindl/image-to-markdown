@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.2, src/apps/image-to-markdown/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/image-to-markdown/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Image to Markdown — das CSS des Plugins (Welle 42): die eigenen Regeln zwischen den Kit-Konstanten der Bausteine, die Seitenleiste und Einstellungs-Tab zeichnen. Das Kit injiziert kein CSS: das Plugin kopiert
 // `IMAGE_TO_MARKDOWN_CSS` mit Kopf in seine `styles.css`; der Verdrahtungstest des Plugins vergleicht beide. Die Reihenfolge entspricht der bisherigen `styles.css` (Kaskade). Nur Theme-Variablen (UI-STANDARD §3).
 import { CHANGE_REVIEW_CSS } from "../../kit-obsidian/change-review";
@@ -80,7 +80,8 @@ const OWN_0 = `/* Image to Markdown — Sidebar-Styles */
 .img2md-preset-row { display: flex; align-items: center; gap: 0.4em; margin-bottom: var(--size-4-2); }
 .img2md-preset { font-size: 12px; }
 .img2md-preset-row .img2md-preset { flex: 1; min-width: 0; }
-/* Modellzeile: Kit-Baustein (MODEL_BAR_CSS, obsidian-kit 0.115.0, wortgleich kopiert — Kit-Vertrag). */`;
+/* Modellzeile: Kit-Baustein (MODEL_BAR_CSS, obsidian-kit 0.115.0, wortgleich kopiert — Kit-Vertrag). */
+.img2md-exists-open:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }`;
 
 const OWN_1 = `/* Denk-Steuerung: Kit-Baustein (THINKING_CONTROL_CSS, obsidian-kit 0.89.0, wortgleich kopiert — Kit-Vertrag). */`;
 

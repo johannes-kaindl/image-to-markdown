@@ -1,4 +1,4 @@
-// vendored from code-kit@0.129.2, src/ts/pure/fences.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.0, src/ts/pure/fences.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Origin: obsidian-plugins `3d-codeblocks/src/core/shapes/fence.ts` (`fenceFor`), `src/core/shapes/references.ts` (`shapesBlock`,
 // here `wrapInFence` with the language as a parameter) and `src/obsidian/panel-accept.ts` (`closesOpenFence`, here on the opening
 // line instead of the notes text and a fence object). The scanner (`listFences`/`findFenceAt`) has the shape of obsidian-kit
@@ -32,7 +32,12 @@
 // the 0.87.0 file and both reference parsers.
 //
 // Where Obsidian is not CommonMark (Review W45 R2, raster rendered in Obsidian 1.15.1): under `N.` with one digit the content column is 4, so a fence 7 columns in is
-// one (`ONE_DIGIT_ITEM`, only at the margin and outside a quote; nothing else was measured). `tests/fences-indented.test.ts` holds the raster.
+// one (`ONE_DIGIT_ITEM`, only at the margin and outside a quote). `tests/fences-indented.test.ts` holds the raster.
+// Measured further in Obsidian 1.15.1 (Reading view, 2026-12-22). As read here: the open fence under `1.` ends in front of a blank line plus text, the next item, a
+// heading, a thematic break and a fence line at column 0; and a fence behind a quote sign whose item stands in front of the quote (`- a`, `  > ```js`, `> y`) does
+// hold `> y` (markdown-it and commonmark.js cut there, Obsidian does not). Where Obsidian renders MORE code than is read here (kept, not built): that open fence
+// also runs over a following `> y`; under a `1.` marker indented by two, nested under `-`, or inside a quote, a fence 4 columns beyond the content is one; after
+// an empty `-` item and a blank line, a fence indented 4 is one (an open one runs to the end of the text).
 //
 // Where a fence on a marker line is NOT seen, as CommonMark has it: an empty item (`-` alone), content of five blanks and more after the marker (indented code),
 // four columns of indent that no open item holds (code), an ordered item that does not start with 1 right after paragraph text, an empty item right after

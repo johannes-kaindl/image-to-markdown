@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.2, src/obsidian/anthropic-transport.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/obsidian/anthropic-transport.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Transport für die native Messages-API von Anthropic (`transport: "anthropic"` am Endpunkt): ein `SseTransport`
  *  wie `createShortcutsChatTransport`, der den OpenAI-Körper des `chat-client` übersetzt, an `POST /v1/messages`
  *  schickt und die Antwort in OpenAI-SSE zurückübersetzt. `chat-client`, Schwärzung, Idle-Frist, Denkzerlegung und
@@ -17,14 +17,16 @@
  *
  *  **Ablauf je Aufruf:** (1) einmal je Endpunkt `GET /v1/models?limit=1000` (zehn Minuten Zwischenspeicher) — daraus
  *  kommt, ob das Modell `effort` und adaptives Denken annimmt (ein falsches Feld ist auf Sonnet 4.5 / Haiku 4.5 ein
- *  400) und seine Ausgabegrenze; fehlt die Auskunft, gehen beide Felder nicht mit. (2) `POST /v1/messages`. (3) Ein
+ *  400) und seine Ausgabegrenze; fehlt die Auskunft (auch nach `listTimeoutMs`), gehen beide Felder nicht mit; der Abbruch des Laufs beendet auch das Warten auf die Liste. (2) `POST /v1/messages`. (3) Ein
  *  400 „Invalid signature in thinking block“ (die Doku nennt ihn für Verläufe, die der Aufrufer neu aufgebaut hat)
  *  löst GENAU EINE Wiederholung ohne Denkblöcke aus — der dokumentierte Weg ohne Beta-Header.
  *  **Fehler:** eine Antwort ohne Strom (HTTP-Fehler, `{"type":"error",…}`) geht unverändert an `chat-client`, dessen
  *  Meldung liest `error.message`; ein `event: error` mitten im Strom wird zum Status des Fehlertyps (429, 529, 500 …)
  *  mit dem Fehlerkörper als letzter Zeile.
- *  **Keine Token-Zahlen:** die Übersetzung lässt `usage` fallen, `chat-client` liefert über diesen Transport kein `usage`. */
+ *  **Token-Zahlen:** die Übersetzung reicht `usage` durch (im Strom als Schluss-Chunk, sonst in der Completion), `chat-client` liefert sie in `usage`. */
 import { requestUrl } from "obsidian";
+import { raceAbort } from "../kit/race-abort";
+import { withTimeout } from "../kit/timeout";
 import {
   ANTHROPIC_VERSION, anthropicErrorStatus, createStreamTranslator, createThinkingStash, hasThinkingBlocks,
   isThinkingSignatureError, modelCapsFromList, toAnthropicBody, translateMessage,
@@ -34,6 +36,8 @@ import type { SseTransport } from "./chat-client";
 import { realClock, type ClockPort } from "./clock";
 
 const CAPS_TTL_MS = 10 * 60_000;
+/** Die Liste ist nur eine Auskunft: antwortet sie nicht, geht die Anfrage nach dieser Frist ohne `effort` und `thinking` raus. `requestUrl` selbst lässt sich nicht abbrechen. */
+const DEFAULT_LIST_TIMEOUT_MS = 10_000;
 
 function namedError(message: string, name: string): Error {
   const e = new Error(message);
@@ -60,6 +64,8 @@ export interface AnthropicTransportOptions {
   /** `GET` für die Modell-Liste; Default `requestUrl`. Tests und Sonderfälle injizieren. */
   getJson?: (url: string, headers: Record<string, string>) => Promise<{ status: number; text: string }>;
   clock?: ClockPort;
+  /** Frist der Modell-Liste in Millisekunden (Vorgabe 10 000). */
+  listTimeoutMs?: number;
 }
 
 async function requestUrlGet(url: string, headers: Record<string, string>): Promise<{ status: number; text: string }> {
@@ -93,6 +99,7 @@ export function createAnthropicChatTransport(opts: AnthropicTransportOptions): S
   const state = opts.state ?? createAnthropicState();
   const getJson = opts.getJson ?? requestUrlGet;
   const clock = opts.clock ?? realClock;
+  const listTimeoutMs = opts.listTimeoutMs ?? DEFAULT_LIST_TIMEOUT_MS;
 
   async function modelList(base: string, token: string): Promise<unknown> {
     const key = `${base}\n${token}`;
@@ -102,11 +109,13 @@ export function createAnthropicChatTransport(opts: AnthropicTransportOptions): S
     if (pending) return pending;
     const p = (async (): Promise<unknown> => {
       try {
-        const r = await getJson(`${base}/v1/models?limit=1000`, {
+        const raced = await withTimeout(getJson(`${base}/v1/models?limit=1000`, {
           ...(token !== "" ? { "x-api-key": token } : {}),
           "anthropic-version": ANTHROPIC_VERSION,
           "anthropic-dangerous-direct-browser-access": "true",
-        });
+        }), listTimeoutMs, clock);
+        if (raced.timedOut) return null;
+        const r = raced.value;
         if (r.status < 200 || r.status >= 300) return null;
         const list: unknown = JSON.parse(r.text);
         state.lists.set(key, { at: clock.now(), list });
@@ -123,7 +132,7 @@ export function createAnthropicChatTransport(opts: AnthropicTransportOptions): S
       const base = anthropicBaseOf(url);
       const token = tokenOf(headers);
       const model = typeof (body as { model?: unknown } | null)?.model === "string" ? (body as { model: string }).model : "";
-      const caps: AnthropicModelCaps | null = modelCapsFromList(await modelList(base, token), model);
+      const caps: AnthropicModelCaps | null = modelCapsFromList(await raceAbort(() => modelList(base, token), signal), model);
       if (signal.aborted) throw namedError("aborted", "AbortError");
       const wireHeaders: Record<string, string> = {
         ...(token !== "" ? { "x-api-key": token } : {}),

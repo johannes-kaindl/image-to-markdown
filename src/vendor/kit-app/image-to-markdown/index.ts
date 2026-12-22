@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.2, src/apps/image-to-markdown/index.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/image-to-markdown/index.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Image to Markdown als App im Kit (Welle 42): Bilder und PDFs einer Notiz per lokalem Vision-LLM nach Markdown transkribieren oder beschreiben, Seitenleiste, Einstellungs-Tab, Befehle, Obsidian-CLI und die
  *  Anbieter-API v1 (`extractText`, `describeImage`, Kit-Verträge `ocr-provider` und `describe-provider`). Das Plugin trägt nur noch Manifest, `main.ts` (`extends Plugin`, ruft `mountImageToMarkdown` und reicht pdf.js samt Worker ein),
  *  `styles.css` (Kopie von `IMAGE_TO_MARKDOWN_CSS` aus `./css`, nicht aus diesem Index) und Doku; vendort wird `src/apps/image-to-markdown/` über `tools/kit-sync` nach `src/vendor/kit-app/image-to-markdown/`. Kein Export über das Haupt-Barrel.
@@ -9,6 +9,7 @@ import { initPluginLanguage } from "../../kit-obsidian/plugin-language";
 import { IMAGE_TO_MARKDOWN_STRINGS } from "./strings";
 import { ImageToMarkdownApp } from "./obsidian/app";
 import type { PdfEngine } from "../../kit-obsidian/pdf-render";
+import { watchExternalSettings } from "../../kit-obsidian/external-settings";
 
 export { IMAGE_TO_MARKDOWN_STRINGS, IMAGE_TO_MARKDOWN_STRINGS_EN, IMAGE_TO_MARKDOWN_STRINGS_DE } from "./strings";
 export { ImageToMarkdownApp } from "./obsidian/app";
@@ -45,6 +46,9 @@ export async function mountImageToMarkdown(plugin: Plugin, options: ImageToMarkd
     makeImgIO: { value: () => app.makeImgIO(), configurable: true },
     makeImgViewDeps: { value: () => app.makeImgViewDeps(), configurable: true },
   });
+  // Vor dem ersten loadData: Sync vom anderen Gerät neu einlesen (Kit `external-settings`).
+  const external = watchExternalSettings(plugin, () => app.settings, (data) => app.reloadSettings(data));
   await app.load();
+  external.ready();
   return app;
 }

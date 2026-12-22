@@ -1,4 +1,4 @@
-// vendored from code-kit@0.129.2, src/ts/pure/format-bytes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.0, src/ts/pure/format-bytes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Origin: audio-interface `src/core/engine-manifest.ts:150` (`formatBytes`, base 1024, comma as a parameter),
 // local-image-generator `src/core/viewmodel.ts:198` (`formatBytes`, base 1e9/1e6, MB and GB only) and mailstone
 // `src/core/render/frontmatter.ts:32` (`humanSize`, base 1024, B/KB/MB). Welle 22, 2026-10-14.
@@ -16,7 +16,7 @@
 //   - *audio-interface* prints download progress with its own `mb()` (`/ 1048576`, `settings-tab.ts:208`,
 //     `status-bar.ts:9`). Next to `formatBytes` it would show "60.3 MB" for a file the row above calls "63,2 MB": switch
 //     `mb()` to `/ 1e6` in the same change; `tests/core/engine-manifest.test.ts:66` changes.
-//   - Other 1024 places not covered: llm-lab `settings_tab.ts:11` (`BYTES_PER_MB`, an input field, not a label),
+//   - Other 1024 places not covered:
 //     koda-agent `vault-tools.ts:294` and `panel-vm.ts:299` (counts characters, not bytes).
 // - **One decimal below 100, none from 100 on** (audio-interface; mailstone always had one, local-image-generator
 //   none at MB). No reason for the other two — "137 MB" and "63.2 MB" read the same at a glance.

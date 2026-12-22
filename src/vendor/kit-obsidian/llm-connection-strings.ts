@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.2, src/obsidian/llm-connection-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/obsidian/llm-connection-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Default-Texte (EN/DE) für `LlmConnection.renderSettings` — nach dem Muster von
  *  `HELP_SETTING_TEXTS_EN/DE`. Ohne sie formulierte jeder Konsument rund 60 Texte selbst, obwohl
  *  „Reset“ oder „Open manager settings“ je Plugin nichts anderes heißen soll.
@@ -78,6 +78,7 @@ interface Texts {
   addPlaceholder: string; apiKeyPlaceholder: string; modelPlaceholder: string; ariaUrl: string; ariaAdd: string;
   ariaApiKey: string; ariaModel: string;
   moveToFront: string; remove: string; thirdParty: string; probing: string;
+  insecureHttp: string; insecureHttpDesc: string; insecureHttpBlocked: string;
   roleActive: string; roleStandby: string; roleUnreachable: string; roleSearchOnly: string; roleSkippedModel: string;
   preset: string; checkConnection: string;
   secretSaved: string; secretChange: string; secretClear: string; secretUnavailable: string;
@@ -146,6 +147,7 @@ function build(x: Texts, lang: "en" | "de"): LlmConnectionStrings {
         : c.loadedContextLength !== undefined ? fmt(x.contextLoadedOnly, c.loadedContextLength.toLocaleString(lang))
         : fmt(x.contextMax, (c.maxContextLength ?? 0).toLocaleString(lang))), moveToFront: x.moveToFront,
       remove: x.remove, thirdParty: x.thirdParty, probing: x.probing,
+      insecureHttp: x.insecureHttp, insecureHttpDesc: x.insecureHttpDesc, insecureHttpBlocked: x.insecureHttpBlocked,
       statusTooltip: (s) => endpointStatusText(s.kind, { lang, raw: s.raw }),
       role: (r) => (r.kind === "active" ? x.roleActive
         : r.kind === "standby" ? fmt(x.roleStandby, String(r.position))
@@ -210,6 +212,9 @@ const EN: Texts = {
  
   moveToFront: "Try this endpoint first", remove: "Remove endpoint",
   thirdParty: "Carries an API key — your text goes to this provider, not to a local server.", probing: "Checking…",
+  insecureHttp: "Allow unencrypted in the home network",
+  insecureHttpDesc: "Send the API key over http to this address. Anyone on the network path can read it.",
+  insecureHttpBlocked: "The key is not sent: this address is plain http to another device. Use https or allow it above.",
   roleActive: "active — this one is used", roleStandby: "reachable — fallback {0}", roleUnreachable: "not reachable — skipped",
   roleSearchOnly: "used for search — does not write",
   roleSkippedModel: "skipped — model does not fit",
@@ -301,6 +306,9 @@ const DE: Texts = {
   ariaModel: "Modell-Override für {0}",
   moveToFront: "Diesen Endpunkt zuerst versuchen", remove: "Endpunkt entfernen",
   thirdParty: "Trägt einen API-Schlüssel — dein Text geht an diesen Anbieter, nicht an einen lokalen Server.", probing: "Wird geprüft…",
+  insecureHttp: "Unverschlüsselt im Heimnetz erlauben",
+  insecureHttpDesc: "Den API-Schlüssel per http an diese Adresse senden. Wer im Netzweg mitliest, sieht ihn.",
+  insecureHttpBlocked: "Der Schlüssel wird nicht gesendet: Die Adresse ist ungesichertes http zu einem anderen Gerät. Nutze https oder erlaube es oben.",
   roleActive: "aktiv — dieser wird genutzt", roleStandby: "erreichbar — Reserve {0}", roleUnreachable: "nicht erreichbar — wird übersprungen",
   roleSearchOnly: "für Suche genutzt, schreibt nicht",
   roleSkippedModel: "übersprungen — Modell passt nicht",

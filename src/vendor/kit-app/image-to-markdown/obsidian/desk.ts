@@ -1,9 +1,10 @@
-// vendored from obsidian-kit@0.159.2, src/apps/image-to-markdown/obsidian/desk.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/image-to-markdown/obsidian/desk.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Der Ablauf hinter dem Auftrags-Fenster: eine Sitzung (`../core/session`) im Halter des Kits, Karten nacheinander über seine Warteschlange (E5/E6), Nachbessern, Schreibwege. Kein DOM: die Ansicht
 // (`./view`) zeichnet nur. Der Desk lebt so lange wie das Plugin; Lauf, Karten und Runden überleben deshalb das Schließen des Fensters.
 //
 // Die Schreibwege sind eigene Wege (`PromptPanelOwnWay`) und kein `spec`: die Notiz-Schreiber dieser App sichern selbst (Stand je Datei, „Änderungen prüfen“, `./guarded-write`). Damit Senden, Verwerfen,
 // Neu und die Modellzeile trotzdem gesperrt sind, solange geschrieben wird, läuft jeder Weg durch `host.accept`; `fresh` gibt dem Halter danach die fortgeschriebene Sitzung zurück.
+import { createSignal } from "../../../kit/typed-emitter";
 import { type App, type Plugin } from "obsidian";
 import { createPromptPanelHost, type PromptPanelHost } from "../../../kit-obsidian/prompt-panel-host";
 import type { PromptPanelAnyWay, PromptPanelApplyResult, PromptPanelDeps } from "../../../kit-obsidian/prompt-panel";
@@ -91,7 +92,7 @@ export class ImgDesk {
   /** Was diese Sitzung in eine Notiz geschrieben hat, darf sie ohne Rückfrage neu fassen (bis die Notiz von Hand geändert wurde). */
   private readonly sessionOwned = new Map<string, string>();
   private lastModel = "";
-  private readonly listeners = new Set<() => void>();
+  private readonly changes = createSignal({ onListenerError: (e) => { console.error("image-to-markdown: a desk subscriber failed", e); } });
   private disposed = false;
 
   constructor(private readonly o: ImgDeskOptions) {
@@ -212,17 +213,16 @@ export class ImgDesk {
   }
 
   onChange(listener: () => void): () => void {
-    this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
+    return this.changes.on(listener);
   }
 
   private changed(): void {
-    for (const l of this.listeners) l();
+    this.changes.emit();
   }
 
   destroy(): void {
     this.disposed = true;
-    this.listeners.clear();
+    this.changes.clear();
     this.panelHost.destroy();
   }
 

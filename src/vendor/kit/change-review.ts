@@ -1,4 +1,4 @@
-// vendored from code-kit@0.129.2, src/ts/pure/change-review.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.0, src/ts/pure/change-review.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Review a proposed text before it is written: split the difference into sections, let each section (or each word change in it) be
  *  accepted, rejected or commented, build the resulting text and the feedback for the next round.
  *
@@ -278,11 +278,12 @@ function sectionVerdict(d: SectionDecision): ChangeVerdict | "partial" {
   return d.words.every((w) => w.verdict === "rejected") ? "rejected" : "partial";
 }
 
-/** The text that results from the decisions. Throws if they belong to another comparison. */
-export function changeResult(set: ChangeSet, decisions: ChangeDecisions): string {
+/** The text that results from the decisions. Throws if they belong to another comparison. `keepLineEnds`: "all accepted" is put
+ *  together like a mixed result (every old line keeps its own line end) instead of returning `after` verbatim. */
+export function changeResult(set: ChangeSet, decisions: ChangeDecisions, opts: { keepLineEnds?: boolean } = {}): string {
   requireFit(set, decisions);
   const verdicts = decisions.sections.map(sectionVerdict);
-  if (verdicts.every((v) => v === "accepted")) return set.after;
+  if (opts.keepLineEnds !== true && verdicts.every((v) => v === "accepted")) return set.after;
   if (verdicts.every((v) => v === "rejected")) return set.before;
   return mixedResult(set, decisions, verdicts);
 }

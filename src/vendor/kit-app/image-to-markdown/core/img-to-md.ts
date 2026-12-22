@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.2, src/apps/image-to-markdown/core/img-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/image-to-markdown/core/img-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { locateFrontmatter, quoteScalar, serializeFrontmatter, splitFrontmatter } from "../../../kit/frontmatter";
 import { baseName, splitFileName } from "../../../kit/rel-path";
 import { vaultDirname } from "../../../kit/vault-path";
@@ -20,18 +20,6 @@ export interface ImageEmbed { raw: string; link: string; ext: string; kind: "ima
 
 export function extOf(link: string): string {
   return splitFileName(((link.split("#")[0] ?? "").split("|")[0] ?? "").trim()).ext;
-}
-
-/** Kürzt einen Namen mittig auf genau max Zeichen: "anfang…ende" (Ellipsis = 1 Zeichen).
- *  name.length <= max bleibt unverändert; max <= 1 ergibt nur "…". Das Namensende
- *  (inkl. Endung) bleibt soweit erhalten, wie der Tail-Anteil reicht. */
-export function truncateMiddle(name: string, max: number): string {
-  if (name.length <= max) return name;
-  if (max <= 1) return "…";
-  const keep = max - 1;
-  const head = Math.ceil(keep / 2);
-  const tail = Math.floor(keep / 2);
-  return name.slice(0, head) + "…" + name.slice(name.length - tail);
 }
 
 /** Klassifiziert eine Datei-Extension als Medientyp (Bild/PDF) oder null, wenn nicht transkribierbar. */

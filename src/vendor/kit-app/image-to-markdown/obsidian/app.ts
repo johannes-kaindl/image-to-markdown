@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.2, src/apps/image-to-markdown/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/image-to-markdown/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { type App, type Plugin, WorkspaceLeaf, Notice, Editor, Menu, Platform, type TFile } from "obsidian";
 import { migrateVisionModel, defaultSettings, ImageToMarkdownSettings, ImageToMarkdownSettingTab, migrateEndpoints, fmMapFromSettings } from "./settings";
 import { mergeSettings } from "../../../kit/settings";
@@ -73,6 +73,8 @@ export class ImageToMarkdownApp {
   settings!: ImageToMarkdownSettings;
   private readonly pdf: PdfRenderer;
 
+  private settingTab: ImageToMarkdownSettingTab | null = null;
+
   constructor(readonly plugin: Plugin, engine: PdfEngine) {
     this.pdf = createPdfRenderer(engine);
   }
@@ -104,9 +106,8 @@ export class ImageToMarkdownApp {
     if (f !== null) void openNote(this.app, f);
   };
 
-  async load(): Promise<void> {
-    setHttp(obsidianHttp);   // nur noch für die Fähigkeits-Probe der Settings
-    const saved = (await this.plugin.loadData()) as Partial<ImageToMarkdownSettings> | null;
+  /** Der eine Prüfweg für das Gespeicherte: Start und externe Änderung. */
+  private readSettings(saved: Partial<ImageToMarkdownSettings> | null): ReturnType<typeof migrateVisionModel> {
     this.settings = mergeSettings(defaultSettings(), saved);
     // Anfrage-Einstellungen: laden, Altfeld `suppressThinking` nachziehen und danach entfernen.
     const { request, dropped } = loadRequestSettings(saved, REQUEST_MIGRATIONS);
@@ -126,6 +127,23 @@ export class ImageToMarkdownApp {
     this.settings.promptPreset = normalizePreset(this.settings.promptPreset);
     // Ein früher mitgespeicherter Standardtext ist keine eigene Fassung: leer, dann gilt der ausgelieferte Text in der Sprache der Oberfläche.
     this.settings.visionPrompt = normalizePromptOverride(this.settings.visionPrompt, defaultVisionPrompt(), SHIPPED_VISION_PROMPTS);
+    return folded;
+  }
+
+  /** data.json kam von außen (Sync): derselbe Prüfweg wie beim Start; abhängige Zustände und der Einstellungs-Tab ziehen nach. */
+  reloadSettings(data: Record<string, unknown>): void {
+    this.readSettings(data);
+    this.llm.invalidate();
+    void this.reconnect().then(() => { this.reloadModelBars(); });
+    this.refreshThinkingControls();
+    this.setStatusBarVisible(statusBarEnabled(this.settings.showStatusBar));
+    this.settingTab?.update();
+  }
+
+  async load(): Promise<void> {
+    setHttp(obsidianHttp);   // nur noch für die Fähigkeits-Probe der Settings
+    const saved = (await this.plugin.loadData()) as Partial<ImageToMarkdownSettings> | null;
+    const folded = this.readSettings(saved);
     this.llm = createLlmConnection({
       app: this.app,
       pluginId: this.plugin.manifest.id,
@@ -168,7 +186,8 @@ export class ImageToMarkdownApp {
     });
     this.registerCli();
 
-    this.plugin.addSettingTab(new ImageToMarkdownSettingTab(this.app, this.plugin, this));
+    this.settingTab = new ImageToMarkdownSettingTab(this.app, this.plugin, this);
+    this.plugin.addSettingTab(this.settingTab);
     this.viewDeps = this.makeImgViewDeps();
     const { onRestored: _restored, pluginId: _id, ...snapshots } = this.versionOptions();
     this.desk = new ImgDesk({

@@ -1,4 +1,4 @@
-// vendored from code-kit@0.129.2, src/ts/web/link-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.0, src/ts/web/link-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Link guard for rendered model answers: the second line of defence after `MarkdownRenderer.render`. It cuts link targets that
  *  would run or open something (`javascript:`, `data:`, `vbscript:`, `file:`, `app:`, and `obsidian:` unless the caller allows it),
  *  removes the active elements, and removes `src` / `srcset` — except for local images, when the caller allows them.
@@ -46,7 +46,7 @@
  *    root stays on it as data** (limit 7).
  *  - **Welle 33 (Opus review, measured in Chromium 148 and 153 by `scripts/link-guard-chromium.mjs`):** every `on*` attribute goes from
  *    every element (a handler on an allowed link ran on the click, `ontoggle`, `onfocus` with `autofocus`, `onanimationstart` ran without
- *    one); `ping` goes from every element (a click on an allowed link sent a POST to a second address); `formaction` goes unless
+ *    one); `ping` goes from every element (a click on an allowed link sent a POST to a second address), and so does `attributionsrc` (its sibling for attribution reporting); `formaction` goes unless
  *    {@link isSafeHref} accepts it (same rule as an `href`, `obsidian:` behind the switch); `form` is an active tag, so its `action` and the
  *    submit it would do are gone with it. An element that is removed as a whole is stripped of `on*`, `content` and `http-equiv` first
  *    (`defuse`), together with the loading attributes.
@@ -176,7 +176,7 @@ const NEVER_SCHEMES: ReadonlySet<string> = new Set(["javascript", "data", "vbscr
 const LOCAL_IMAGE_SCHEMES: readonly string[] = ["app", "capacitor"];
 /** What the strip takes off an element that leaves, by lower-case local name. {@link PAGE_REFERENCES} go from every element; `for` is
  *  removed from `<label>` only in the walk (it toggles a control of the page; on `<output>` it lists ids and acts on nothing). */
-const stripsOnLeave = (n: string): boolean => n === "src" || n === "srcset" || n === "data" || n === "poster" || n === "href" || n === "srcdoc" || n.startsWith("on") || n === "content" || n === "http-equiv" || PAGE_REFERENCES.has(n);
+const stripsOnLeave = (n: string): boolean => n === "src" || n === "srcset" || n === "data" || n === "poster" || n === "href" || n === "srcdoc" || n === "attributionsrc" || n.startsWith("on") || n === "content" || n === "http-equiv" || PAGE_REFERENCES.has(n);
 /** What a kept `<img>` may still carry. */
 const IMG_KEEP_ATTRS: ReadonlySet<string> = new Set(["src", "srcset", "alt", "title", "width", "height", "class"]);
 const REF_CAP = 500;
@@ -326,7 +326,7 @@ export function neutralizeUnsafeLinksInTree(root: ParentNode, opts: LinkGuardOpt
     }
     for (const a of attrsOf(el)) {
       const n = a.localName.toLowerCase();
-      if (n === "src" || n === "srcset" || n === "ping" || n.startsWith("on") || PAGE_REFERENCES.has(n) || (n === "for" && tag === "label")) { dropAttr(el, a); report(tag, a.name, a.value); continue; }
+      if (n === "src" || n === "srcset" || n === "ping" || n === "attributionsrc" || n.startsWith("on") || PAGE_REFERENCES.has(n) || (n === "for" && tag === "label")) { dropAttr(el, a); report(tag, a.name, a.value); continue; }
       if (n === "formaction" && !isSafeHref(a.value, { allowObsidianLinks: opts.allowObsidianLinks === true })) { dropAttr(el, a); report(tag, a.name, a.value); continue; }
       if (n === "href" && (tag === "a" || tag === "area")
         && !isSafeHref(a.value, { allowObsidianLinks: opts.allowObsidianLinks === true, internal: hasAttr(el, "data-href") })) {

@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.159.2"
+      "ref": "0.160.0"
     },
     "code-kit": {
-      "ref": "0.129.2"
+      "ref": "0.131.0"
     }
   },
   "targets": [
@@ -38,7 +38,8 @@
         "output-target",
         "shared-settings",
         "tasknotes-provider",
-        "tool-provider"
+        "tool-provider",
+        "endpoint-origin"
       ],
       "rewrite": [
         [
@@ -128,7 +129,8 @@
         "list-summary",
         "loopback",
         "string-list",
-        "validate-input"
+        "validate-input",
+        "typed-emitter"
       ]
     },
     {
@@ -238,7 +240,9 @@
         "settings_walker",
         "setting-body-host",
         "help-setting",
-        "shortcuts-bridge"
+        "shortcuts-bridge",
+        "activatable",
+        "external-settings"
       ],
       "rewrite": [
         [

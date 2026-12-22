@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.2, src/obsidian/dom-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/obsidian/dom-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { MarkdownRenderer, type App, type Component } from "obsidian";
 import { realClock, type ClockPort } from "./clock";
 import { neutralizeRemoteResourcesInTree, type RemovedResource, type RemoteResourcesOptions } from "../kit/remote-resources";
@@ -151,8 +151,9 @@ import { MAX_NAMED_REMOVALS, kidsOf, leaveTree, loadsOrFires, tagOf } from "../k
  * - **Hält (P19, `app:` und `file:`):** `object` und `form` mit `app:`- oder `file:`-Ziel sind im Wächter-Arm weg (keine Anfrage, keine Navigation). Ohne Wächter lädt ein `iframe` mit `app:`-Ziel eine Datei des Vaults (auch durch
  *   Obsidians Renderer, auch mit `file:`-Ziel, das Obsidian auf `app:` auflöst), aber in fremder Origin (`app://<hash>` gegen `app://obsidian.md`): `parent.app` ist nicht erreichbar (SecurityError). Ein Formular mit `app:`-Ziel
  *   navigiert das Fenster nicht (`net::ERR_ABORTED`).
- * - **Nicht gemessen (P20, `onload` am `svg`):** in acht Bauformen im Arm ohne jeden Schutz nicht auslösbar (das Attribut steht im DOM und feuert nie). Daraus folgt NICHT, dass Renderer oder Wächter es halten; der Wächter schneidet
+ * - **P20, `onload` am `svg`:** in acht Bauformen im Arm ohne jeden Schutz nicht auslösbar (das Attribut steht im DOM und feuert nie). Daraus folgt NICHT, dass Renderer oder Wächter es halten; der Wächter schneidet
  *   das Attribut, eine Wirkung war in keinem Arm zu sehen.
+ * - **P20 über `srcdoc` gemessen (Obsidian 1.15.1, 2026-12-22):** ein `iframe` mit `srcdoc`, darin ein `svg` mit `onload`, feuert im Arm roh; im Arm Renderer bleibt nur ein `sandbox`-Rahmen ohne `srcdoc` (keine Wirkung), im Arm Wächter geht der Rahmen (keine Wirkung).
  * - **Hielt bis 0.91.0 nicht, und der Wächter löste es aus: ein `iframe` mit `app:`-, relativem oder `file:`-Ziel führte zu einem Fehlerdialog aus Obsidians Hauptprozess.** Obsidians `webRequest.onBeforeRequest` für Anfragen an das Schema `app:`
  *   liest `details.frame.origin` (`main.js:76` in 1.15.1); ist der Rahmen schon wieder aus dem DOM, ist `frame` `undefined`, der Hauptprozess wirft und zeigt den modalen Dialog „A JavaScript error occurred in the main process“. Bis
  *   zum Klick auf OK beantwortet er nichts (jeder CDP-Aufruf läuft in die Frist: das war der „Hänger“ der Piloten seit Welle 17). Der Renderer läuft weiter (Herzschlag alle 250 ms ohne Lücke), `renderMarkdownGuarded` kehrt nach 2 bis

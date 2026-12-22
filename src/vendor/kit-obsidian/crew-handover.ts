@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.2, src/obsidian/crew-handover.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/obsidian/crew-handover.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Die Übergabe-Hülle zur Crews-API von vault-crews (Welle 40, kw40d; Spec vault-crews „Plugin-API für vault-crews“ 2026-11-14, Abschnitt Kit-Bausteine; Vertrag `pure/vault-crews-source`).
 //
 // Ein erzeugendes Plugin (image-to-markdown als erster Konsument, später jedes, das Notizen anlegt) übergibt eine frisch geschriebene Notiz an die Crew, die der Nutzer in seiner Einstellung gewählt
@@ -36,7 +36,7 @@ export type HandOverOutcome =
     }
   | { handed: false; reason: HandOverReason; /** Die `message` der API, falls es eine gab (Sprache des Plugins). */ message?: string };
 
-const KNOWN_CODES: readonly string[] = ["invalid-input", "unknown-crew", "crew-invalid", "notes-not-accepted", "notes-required", "queue-full", "unknown-ticket", "unloaded"];
+const KNOWN_CODES: readonly string[] = ["invalid-input", "unknown-crew", "crew-invalid", "notes-not-accepted", "notes-required", "queue-full", "unknown-ticket", "unloaded", "callback-failed"];
 
 function apiErrorOf(x: unknown): { error: string; message?: string } | null {
   if (x === null || typeof x !== "object") return null;
@@ -101,6 +101,7 @@ export interface CrewHandoverStrings {
   "queue-full": string;
   "unknown-ticket": string;
   unloaded: string;
+  "callback-failed": string;
   failed: string;
   threw: string;
   /** Zusatz hinter dem Text, wenn nur ein Teil der Pfade übergeben wurde (`skipped`); `n` ist die Zahl der nicht übergebenen Notizen. */
@@ -117,6 +118,7 @@ export const CREW_HANDOVER_STRINGS_EN: CrewHandoverStrings = {
   "queue-full": "Too many hand-overs are waiting for vault-crews. Try again later.",
   "unknown-ticket": "vault-crews does not know this hand-over.",
   unloaded: "vault-crews was switched off while the notes were handed over.",
+  "callback-failed": "The crew run ended, but vault-crews could not report its result.",
   failed: "Handing the notes over to the crew failed.",
   threw: "Handing the notes over to the crew failed.",
   skipped: (n) => (n === 1 ? "1 note was not handed over." : `${n} notes were not handed over.`),
@@ -131,6 +133,7 @@ export const CREW_HANDOVER_STRINGS_DE: CrewHandoverStrings = {
   "queue-full": "Zu viele Übergaben warten auf vault-crews. Versuche es später noch einmal.",
   "unknown-ticket": "vault-crews kennt diese Übergabe nicht.",
   unloaded: "vault-crews wurde während der Übergabe abgeschaltet.",
+  "callback-failed": "Der Lauf der Crew ist beendet, vault-crews konnte sein Ergebnis aber nicht melden.",
   failed: "Die Übergabe der Notizen an die Crew ist fehlgeschlagen.",
   threw: "Die Übergabe der Notizen an die Crew ist fehlgeschlagen.",
   skipped: (n) => (n === 1 ? "1 Notiz wurde nicht übergeben." : `${n} Notizen wurden nicht übergeben.`),
