@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Fixed
+
+- When the server answers HTTP 400, the message now says that the chosen model probably cannot read images.
+
 ## [0.42.2] — 2026-12-17
 
 ### Security
