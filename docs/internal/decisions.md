@@ -12,6 +12,13 @@ Ausgegliedert aus [`vault-rag`](https://git.jkaindl.de/jkaindl/vault-rag) 0.2.0 
 - **Offline-first:** spricht einen konfigurierbaren OpenAI-kompatiblen Vision-Endpoint (LM Studio, MLX, Ollama) — keine Cloud, kein VPN.
 - **Streamend:** die Transkription läuft live in die Sidebar (inkl. Reasoning-Block bei Reasoning-Modellen), abbrechbar.
 
+## Beschreiben-Modus und Frontmatter-Mapping
+
+- **Die Beschreibung steht im Text der Notiz, nicht im Frontmatter.** Eine semantische Suche, die nur den Text indexiert, fände eine Beschreibung im Frontmatter nicht. Die Quellnotiz bleibt beim Beschreiben unverändert.
+- **Kategorie und Tags sind getrennt.** `category` ist genau eine Achse aus einer einstellbaren Liste und damit in Bases filterbar, Tags sind frei. Nennt das Modell eine unbekannte Kategorie, wird sie zum Tag statt verworfen; fehlen die Marker, ist alles Beschreibungstext und nie ein Fehler.
+- **Ein Durchlauf statt zwei.** Ein Prompt liefert Kopf und Prosa; eine zweite Klassifikations-Anfrage kommt erst in Frage, wenn das messbar nicht reicht.
+- **Ein Mapping für alle Notizarten.** Schlüssel und Werte sind einstellbar; eine Notiz ohne Art-Feld gilt als Transkript, damit ältere Notizen erkannt bleiben. Transkript und Beschreibung derselben Quelle sind unabhängig voneinander vorhanden oder nicht.
+
 ## Geteilter Code ist vendored, nicht als Package geteilt
 
 Kit-first-Regel des Dachs: Gemeinsames liegt in `obsidian-kit` und `code-kit` und kommt als Kopie mit festem Pin ins Repo. Die Trennung `vendor/kit/` (obsidian-frei) und `vendor/kit-obsidian/` ist Vertrag, nicht Geschmack: ein obsidian-importierendes Modul unter `vendor/kit/` fällt in den Nachbar-Repos durch deren `check:pure`.
