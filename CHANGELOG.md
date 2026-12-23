@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Changed
+
+- Requires Obsidian 1.16.2 or later.
+
+### Fixed
+
+- Docs and plugin description now say that images go to the endpoint you choose (local by default), with the correct default port and a note on CORS for live streaming.
+
 ## [0.42.4] — 2026-12-23
 
 ### Fixed
