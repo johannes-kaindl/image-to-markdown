@@ -241,7 +241,7 @@ Contributions are welcome. Please read [CONTRIBUTING.md](https://github.com/joha
 
 ## Security
 
-Image data (and, for PDFs with a text layer, the page text) goes to the endpoint you configure or choose: a local server, one in your network, or a hosted provider. There is no telemetry. A Claude (Anthropic API) entry from the LLM Endpoint Manager is only used when you pick it by hand.
+Image data (and, for PDFs with a text layer, the page text) goes to the endpoint you configure or choose: a local server, one in your network, or a hosted provider. There is no telemetry. A Claude (Anthropic API) entry from the LLM Endpoint Manager is only used when you pick it by hand. If you set **Text extraction path** to "Apple Shortcut", image transcription hands the image's vault path to your Shortcut instead of an endpoint.
 
 Please **don't** report security vulnerabilities as a public issue — email [code@jkaindl.de](mailto:code@jkaindl.de) instead (PGP welcome). See [SECURITY.md](https://github.com/johannes-kaindl/image-to-markdown/blob/main/SECURITY.md).
 

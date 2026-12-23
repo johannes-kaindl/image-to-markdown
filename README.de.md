@@ -241,7 +241,7 @@ Das kanonische Repository liegt auf [Forgejo](https://git.jkaindl.de/jkaindl/ima
 
 ## Sicherheit
 
-Bilddaten (und bei PDFs mit Textebene der Seitentext) gehen an den Endpunkt, den du einträgst oder wählst: ein lokaler Server, einer im eigenen Netz oder ein gehosteter Anbieter. Es gibt keine Telemetrie. Ein Claude-Eintrag (Anthropic-API) des LLM Endpoint Managers wird nur genutzt, wenn du ihn von Hand wählst.
+Bilddaten (und bei PDFs mit Textebene der Seitentext) gehen an den Endpunkt, den du einträgst oder wählst: ein lokaler Server, einer im eigenen Netz oder ein gehosteter Anbieter. Es gibt keine Telemetrie. Ein Claude-Eintrag (Anthropic-API) des LLM Endpoint Managers wird nur genutzt, wenn du ihn von Hand wählst. Steht **Text-Erkennungsweg** auf „Apple-Kurzbefehl“, gibt die Bild-Transkription den Vault-Pfad des Bildes an deinen Kurzbefehl statt an einen Endpunkt.
 
 Sicherheitslücken bitte **nicht** öffentlich als Issue melden, sondern per E-Mail an [code@jkaindl.de](mailto:code@jkaindl.de) (gerne PGP-verschlüsselt).
 

@@ -2,7 +2,7 @@
 
 This is the *why* behind Image to Markdown — the reasoning that shaped its design. It is meant to be read, not followed step by step. If you want to *do* something, the how-to and tutorial pages are the better starting points; this page explains the thinking those pages quietly rely on.
 
-Image to Markdown transcribes the images embedded in a note into Markdown using a **local** vision-capable LLM. Every design decision below follows from a small set of convictions: your notes are yours, a transcription should never put your existing text at risk, and you should be able to *see* the model working. The sections that follow unpack each of those.
+Image to Markdown transcribes the images embedded in a note into Markdown using a vision-capable LLM you choose, **local** by default. Every design decision below follows from a small set of convictions: your notes are yours, a transcription should never put your existing text at risk, and you should be able to *see* the model working. The sections that follow unpack each of those.
 
 ## Why local by default
 
@@ -37,7 +37,7 @@ Taken together, non-destructive plus idempotent means the cost of experimenting 
 
 A PDF is not something a vision model reads directly — it has to become an image first. The plugin does that rasterisation **on your machine**, in the client, using a bundled [pdf.js](https://mozilla.github.io/pdf.js/) worker. Each page is rendered to a PNG and then handed to the same transcription path an ordinary image takes; from the model's point of view a PDF page *is* an image. There is one transcript note per PDF, with its pages merged in order.
 
-The detail worth dwelling on is the word *bundled*. The pdf.js worker ships **inside the plugin** and is loaded from a `Blob` URL — it is never fetched from a CDN at runtime. That is not an accident; it is the same offline stance the rest of the plugin takes, applied to PDF rendering. A plugin that promises "your data goes only to the endpoint you run" would quietly break that promise if it reached out to a content-delivery network to fetch its own machinery the first time you opened a PDF. Bundling the worker keeps the offline guarantee whole: open a PDF on a machine with no internet at all, and it still rasterises.
+The detail worth dwelling on is the word *bundled*. The pdf.js worker ships **inside the plugin** and is loaded from a `Blob` URL — it is never fetched from a CDN at runtime. That is not an accident; it is the same offline stance the rest of the plugin takes, applied to PDF rendering. A plugin that promises "your data goes only to the endpoint you choose" would quietly break that promise if it reached out to a content-delivery network to fetch its own machinery the first time you opened a PDF. Bundling the worker keeps the offline guarantee whole: open a PDF on a machine with no internet at all, and it still rasterises.
 
 Rendering locally does cost memory, which is why **render scale** is a setting rather than a fixed value. A higher scale produces a sharper page image and better OCR on small text, but a large page at high scale is a large canvas in memory. On the desktop that trade is yours to make; on mobile, where memory is tighter and an oversized canvas can crash the app, the plugin **clamps the scale** to a safe ceiling regardless of your setting. The default sits at a deliberately middling resolution — enough for clean text, cheap enough to run page after page — and the slider lets you spend more memory for sharpness only when a particular document needs it.
 

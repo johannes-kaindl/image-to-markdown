@@ -307,7 +307,7 @@ Use this on iOS/macOS 26+ to read text out of images without a vision model or n
 Good to know:
 
 - **v1 covers images only, not PDF** — a PDF source ignores this setting and keeps using the vision-model path above.
-- **No LLM endpoint needed**: nothing is sent to any server, on-device or remote — this is Apple's Vision framework via Shortcuts.
+- **No LLM endpoint needed**: on this path the plugin sends nothing to a server. It hands the image's vault path to the Shortcut, and the Shortcut decides what happens to the image; the one described in the guide above is meant to use Apple's Vision framework on the device.
 - **A deleted or hanging Shortcut never answers.** The **"Shortcut timeout (ms)"** ("Kurzbefehl-Timeout (ms)") setting is the only defense; raise it on slower devices if runs time out.
 - **One run at a time**: starting a second transcription while one is still waiting on the Shortcut reports "busy" — wait for the first to finish.
 - Reduce the visible app-switch by turning on **Reduce Motion** (iOS Settings → Accessibility → Motion) — see the central guide for details.
