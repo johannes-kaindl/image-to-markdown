@@ -72,3 +72,31 @@ From `src/vendor/kit-app/image-to-markdown/strings.ts` and the kit modules under
 - List: **"✓ transcript exists"** / **"✓ description exists"** · **"open"** · **"{name} — unsupported"** · PDF range **"Page [ ] to [ ]"**
 - Commands **"Open image transcription"**, **"Transcribe images in the active note"**, **"Toggle thinking"**, **"Versions of this file"**
 - Settings pages **"Recognition"**, **"PDF"**, **"Frontmatter mapping"**, **"Storage"**, **"Appearance"**, **"Connection"**
+
+## Store listing
+
+Raw captures for the Community Store images and the README clip, built in the maintainer's `clipwerk` repository. Written by `scripts/listing.ts` (`npm run listing`) to `out/listing/` (not tracked). Separate from the README screenshots above: **dark** default theme, and **every model answer is real**, from a vision model in LM Studio. The driver loads it, unloads only what it loaded and stops if another model is loaded. A local pass-through adds CORS headers (without them the plugin does not stream). No server address is visible in any capture. Sample data: `fixture/listing/` (two self-drawn cards, three notes) plus the handbook PDF and the water-cycle note of the screenshot vault.
+
+```bash
+npm run build && npm run shots -- --setup
+npm run listing -- --port <port> --only messung        # 3 timed runs, no image; LISTING_MODELL picks the model
+npm run listing -- --port <port> [--only <names>]      # captures; --list names them
+```
+
+Each still is a PNG plus JSON (size, font size, provenance) and `<name>.lage.json` (element boxes in image pixels). `-mobil` variants use Obsidian's mobile emulation, not a device.
+
+| Capture | Must show |
+|---|---|
+| `vorher` | the note with the porridge card, no transcript |
+| `ergebnis` | the same note after **Create note**: the card and, below it, its text as heading and list |
+| `nachher` | the transcript note in source mode, scrolled to the Markdown |
+| `bedienung` | the sidebar with two ticked images and **Transcribe** |
+| `tabelle` | the embedded transcript of the supplies card with a rendered table |
+| `seiten` | the PDF row with the page range 1 to 3 |
+| `beschreibung` | Describe mode: category and tag fields of a finished description |
+| `aendern` (desktop only) | a finished transcription with **Number the lines** typed and the **Refine** button |
+| `transkribieren/` | sequence: note and sidebar, **Transcribe**, the streaming answer, **Create note**, the text in the note |
+| `transkribieren-schmal/` | fallback, only when named: the view alone in the main area, the note opens in the same leaf |
+
+A run that cannot find a state in the interface stops at once and writes the HTML to `LISTING_DIAGNOSE` (or `out/listing/`). A model answer that lacks the expected words is retried, never edited.
+

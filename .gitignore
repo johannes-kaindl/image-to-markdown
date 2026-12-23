@@ -8,3 +8,5 @@ src/pdf-worker-src.generated.js
 .gui-smoke.mjs
 .shots.mjs
 .layout.mjs
+.listing.mjs
+out/
