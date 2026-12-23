@@ -2,7 +2,7 @@
 
 > [🇬🇧 English](https://github.com/johannes-kaindl/image-to-markdown/blob/main/README.md) · 🇩🇪 Deutsch
 
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/image-to-markdown/blob/main/LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/image-to-markdown/blob/main/LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/image-to-markdown?label=release)](https://github.com/johannes-kaindl/image-to-markdown/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.15.1%2B%20·%20desktop%20%26%20mobile-7c3aed)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/image-to-markdown/blob/main/LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/image-to-markdown/blob/main/LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/image-to-markdown?label=release)](https://github.com/johannes-kaindl/image-to-markdown/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.16.2%2B%20·%20desktop%20%26%20mobile-7c3aed)
 
 **Transkribiert Bilder und PDFs einer Notiz mit einem Vision-LLM deiner Wahl nach Markdown — standardmäßig lokal, nicht-destruktiv, live in die Sidebar gestreamt.**
 
@@ -93,7 +93,7 @@ Sichtbares Thinking: `reasoning_content` aus dem Stream plus inline `<think>`-Ta
 
 ## Voraussetzungen
 
-- Obsidian 1.15.1+ (Desktop oder Mobile).
+- Obsidian 1.16.2+ (Desktop oder Mobile).
 - Ein OpenAI-kompatibler Server mit einem **vision-fähigen** Modell, meist ein lokaler — z.B. [LM Studio](https://lmstudio.ai), [Ollama](https://ollama.com) oder ein MLX-Server. In den Einstellungen konfigurierbar; bei einem lokalen Server bleiben die Bilder auf dem Rechner, bei einem Server im Netz oder einem gehosteten Anbieter gehen sie dorthin.
 
 ## Installation
@@ -158,7 +158,7 @@ Die Seite **Verbindung** zeigt außerdem einen **Verbindungs-Status** mit „**V
 
 ## Command line
 
-Das Plugin meldet Befehle am Command Line Interface von Obsidian an (dort in den allgemeinen Einstellungen einzuschalten; es gibt die Schnittstelle seit Obsidian 1.12.2, dieses Plugin braucht ohnehin 1.15.1). Aufruf: `obsidian <befehl>`, gegen die laufende Desktop-App, Antworten auf Englisch (ein Fehlertext vom Modellserver kommt in der Sprache der App). `vault=<Name>` steht **vor** dem Befehl: Ein Plugin-Befehl in einem Vault, der nicht der Standard-Vault ist, wird nur so erreicht, ohne antwortet das CLI `Error: Command … not found`. Für Skripte `format=json` anhängen und `ok` lesen: Der Exit-Code des CLI ist auch bei Fehlern 0 (`obsidian-shell run` macht daraus 20).
+Das Plugin meldet Befehle am Command Line Interface von Obsidian an (dort in den allgemeinen Einstellungen einzuschalten; es gibt die Schnittstelle seit Obsidian 1.12.2, dieses Plugin braucht ohnehin 1.16.2). Aufruf: `obsidian <befehl>`, gegen die laufende Desktop-App, Antworten auf Englisch (ein Fehlertext vom Modellserver kommt in der Sprache der App). `vault=<Name>` steht **vor** dem Befehl: Ein Plugin-Befehl in einem Vault, der nicht der Standard-Vault ist, wird nur so erreicht, ohne antwortet das CLI `Error: Command … not found`. Für Skripte `format=json` anhängen und `ok` lesen: Der Exit-Code des CLI ist auch bei Fehlern 0 (`obsidian-shell run` macht daraus 20).
 
 Alle Befehle **lesen nur**; Transkript- und Beschreibungs-Notizen entstehen in der Seitenleiste.
 

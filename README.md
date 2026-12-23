@@ -4,7 +4,7 @@
 
 **Transcribe images and PDFs in a note to Markdown with a vision LLM you choose — local by default, non-destructive, streaming live into the sidebar.**
 
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/image-to-markdown/blob/main/LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/image-to-markdown/blob/main/LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/image-to-markdown?label=release)](https://github.com/johannes-kaindl/image-to-markdown/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.15.1%2B%20·%20desktop%20%26%20mobile-7c3aed)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/image-to-markdown/blob/main/LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/image-to-markdown/blob/main/LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/image-to-markdown?label=release)](https://github.com/johannes-kaindl/image-to-markdown/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.16.2%2B%20·%20desktop%20%26%20mobile-7c3aed)
 
 <p align="center"><img src="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/hero-clip.webp" width="800" alt="A note with a picture next to the “Image transcription” sidebar: a click on “Transcribe” reads the picture, the preview shows a heading and a list, and a click on “Create note” puts that text into the note"></p>
 
@@ -94,7 +94,7 @@ Reasoning models that emit `reasoning_content` in the stream, or inline `<think>
 
 ## Requirements
 
-- **Obsidian 1.15.1+** (desktop or mobile).
+- **Obsidian 1.16.2+** (desktop or mobile).
 - **An OpenAI-compatible server running a vision-capable model**, usually a local one (e.g. [LM Studio](https://lmstudio.ai)). New to local LLMs? The **[local LLM setup guide](https://jkaindl.de/uplink/llm-setup/)** walks you through server, model and mobile access end to end. The endpoint and model are configured in the plugin settings. With a local server your images stay on your machine; with a server in your network or a hosted provider they are sent there.
 
 ## Install
@@ -155,7 +155,7 @@ On the **Connection** page the settings show a **connection status** indicator w
 
 ## Command line
 
-The plugin adds commands to Obsidian's command line interface (it has to be switched on in Obsidian's general settings; the interface exists since Obsidian 1.12.2, and this plugin needs 1.15.1 anyway). They run as `obsidian <command>`, work against the running desktop app and answer in English (an error text that comes from the model server is passed on in the language of the app). Put `vault=<name>` **in front of** the command to pick a vault: a plugin command in a vault that is not the default vault is reached only that way, without it the CLI answers `Error: Command … not found`. Add `format=json` for scripts and read `ok` in that answer: the exit code of the CLI is 0 for errors too (`obsidian-shell run` turns such an answer into exit code 20).
+The plugin adds commands to Obsidian's command line interface (it has to be switched on in Obsidian's general settings; the interface exists since Obsidian 1.12.2, and this plugin needs 1.16.2 anyway). They run as `obsidian <command>`, work against the running desktop app and answer in English (an error text that comes from the model server is passed on in the language of the app). Put `vault=<name>` **in front of** the command to pick a vault: a plugin command in a vault that is not the default vault is reached only that way, without it the CLI answers `Error: Command … not found`. Add `format=json` for scripts and read `ok` in that answer: the exit code of the CLI is 0 for errors too (`obsidian-shell run` turns such an answer into exit code 20).
 
 All commands **only read**; transcript and description notes are written in the sidebar.
 
