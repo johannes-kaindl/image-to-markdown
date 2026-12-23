@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.1, src/obsidian/pdf-render.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.162.1, src/obsidian/pdf-render.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** pdf.js-Anbindung: Seitenzahl, Seite als PNG, Text-Layer einer Seite. Das Kit bringt pdf.js nicht mit: `pdfjs-dist` und der gebündelte Worker (ein Build-Schritt des
  *  Plugins, eine erzeugte Datei, die nicht vendorbar ist) gehören dem Plugin, das beides als `PdfEngine` einreicht. Die Rekonstruktion des Texts ist rein
  *  (`pure/pdf/text-layer`). Ohne Aufruf von `createPdfRenderer` passiert nichts: der Worker entsteht erst beim ersten Öffnen.

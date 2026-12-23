@@ -1,8 +1,9 @@
-// vendored from obsidian-kit@0.161.1, src/apps/image-to-markdown/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.162.1, src/apps/image-to-markdown/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // The plugin's actions at the Obsidian CLI (`image-to-markdown:<name>`), under the contract of the kit (`cli-actions`).
 // Each action translates parameters into the call the surface or the plugin API makes and the result into an answer; the work
 // itself is in `main.ts`, `ocr_provider.ts`, `describe_provider.ts` and `fm_migration.ts`. All actions only read. The answers are
 // English and do not go through the plugin's i18n.
+import { endpointErrorSentence } from "../../../kit/endpoint-source";
 import { cliTargetFile } from "../../../kit-obsidian/cli-actions";
 import type { CliAction, CliCall } from "../../../kit-obsidian/cli-actions";
 import { CliActionError, CLI_DEADLINE_MS, cliCount, cliStateText, cliWithDeadline, type CliOutcome } from "../../../kit/cli-contract";
@@ -25,6 +26,8 @@ export interface ImageCliDeps {
   ocrMethod(): ImageToMarkdownSettings["ocrMethod"];
   /** The check behind the status line of the sidebar: resolves the endpoint anew. */
   checkConnection(): Promise<{ config: unknown; model: string; backend: string; reason?: string }>;
+  /** Why the last resolution gave no endpoint (an `ApiErrorCode` of the manager). */
+  resolveReason(): string | undefined;
   endpointSource(): "manager" | "local";
   fmMap(): FrontmatterMap;
   /** The plan the migration dialog shows. */
@@ -69,13 +72,22 @@ function imagePath(call: CliCall): string {
   return cliTargetFile(call, { noun: "an image" }).path;
 }
 
+const CHOSEN_HINT = "Nothing is sent until the chosen endpoint works again or another one (or Automatic) is chosen in the settings of the plugin.";
+/** The English sentence when the endpoint chosen in the plugin cannot be used; nothing steps in for it. A word the manager made up is not repeated. */
+function chosenFailed(reason: string | undefined): string | undefined {
+  const sentence = reason === "no-endpoint" ? undefined : endpointErrorSentence(reason, "vision");
+  return sentence === undefined ? undefined : `no vision endpoint: ${sentence} (${reason})`;
+}
+
 /** An error value of the plugin API as an error of the contract. Text from a server is redacted and cut to one line. */
-function providerError(path: string, error: OcrProviderError | DescribeProviderError): CliActionError {
+function providerError(deps: ImageCliDeps, path: string, error: OcrProviderError | DescribeProviderError): CliActionError {
   if (error.error === "not-found") return new CliActionError("not-found", `no image at "${path}"`);
   if (error.error === "unsupported") {
     return new CliActionError("usage", `${path} is not an image this action reads (${SUPPORTED_EXTS.join(", ")})`, "A PDF is transcribed in the sidebar of the plugin.");
   }
   if (error.error === "backend-unavailable") {
+    const chosen = chosenFailed(deps.resolveReason());
+    if (chosen !== undefined) return new CliActionError("refused", chosen, CHOSEN_HINT);
     return new CliActionError("refused", "no vision endpoint is reachable", "Check the endpoint in the settings, or run image-to-markdown:check-connection.");
   }
   return new CliActionError("failed", `reading ${path} failed: ${cliStateText(redactText(error.message).text) || error.error}`);
@@ -91,7 +103,7 @@ async function extractText(deps: ImageCliDeps, call: CliCall): Promise<CliOutcom
     );
   }
   const text = await bounded(deps, (signal) => deps.api.extractText(path, { signal }));
-  if (typeof text !== "string") throw providerError(path, text);
+  if (typeof text !== "string") throw providerError(deps, path, text);
   if (text.trim() === "") throw new CliActionError("failed", `the model answered with no text for ${path}`);
   return {
     summary: `Read ${cliCount(Array.from(text).length, "character")} from ${path}; nothing was written.`,
@@ -127,7 +139,7 @@ async function describeImage(deps: ImageCliDeps, call: CliCall): Promise<CliOutc
   const options = describeOptions(call.values);
   const path = imagePath(call);
   const result = await bounded(deps, (signal) => deps.api.describeImage(path, { ...options, signal }));
-  if ("error" in result) throw providerError(path, result);
+  if ("error" in result) throw providerError(deps, path, result);
   const tags = result.tags ?? [];
   return {
     summary: `Described ${path}; nothing was written.`,
@@ -145,11 +157,12 @@ async function checkConnection(deps: ImageCliDeps): Promise<CliOutcome> {
   const source = await bounded(deps, () => deps.checkConnection());
   const reachable = source.config !== null;
   const via = deps.endpointSource();
+  const chosen = via === "manager" && !reachable ? chosenFailed(source.reason) : undefined;
   const from = via === "manager" ? "the LLM Endpoint Manager" : "the endpoint list of the plugin";
   return {
     summary: reachable
       ? `A vision endpoint from ${from} answered${source.model === "" ? "" : ` (model ${cliStateText(source.model)})`}.`
-      : `No vision endpoint from ${from} is reachable.`,
+      : chosen !== undefined ? `Nothing would be sent: ${chosen}.` : `No vision endpoint from ${from} is reachable.`,
     effect: "none",
     data: {
       reachable, endpoint_source: via, model: cliStateText(source.model), backend: source.backend,

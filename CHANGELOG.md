@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Fixed
+
+- When the endpoint you chose is switched off, deleted or has no key, no image goes to another endpoint. Nothing is sent; the sidebar, the provider API and `check-connection` say why.
+- The model row names the chosen endpoint and the reason instead of showing "Automatic" when it cannot be used.
+
 ## [0.42.3] — 2026-12-22
 
 ### Fixed

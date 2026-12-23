@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.1, src/apps/image-to-markdown/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.162.1, src/apps/image-to-markdown/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { type App, type Plugin, WorkspaceLeaf, Notice, Editor, Menu, Platform, type TFile } from "obsidian";
 import { migrateVisionModel, defaultSettings, ImageToMarkdownSettings, ImageToMarkdownSettingTab, migrateEndpoints, fmMapFromSettings } from "./settings";
 import { mergeSettings } from "../../../kit/settings";
@@ -11,7 +11,7 @@ import { createLlmConnection, type CompleteHandlers, type LlmConnection, type Ll
 import type { ChatWireMessage } from "../../../kit-obsidian/chat-client";
 import { loadRequestSettings, onLevelFor, thinkingFor, type BackendId, type FamilyId, type RequestSettings, type ThinkingLevel } from "../../../kit/sampling-profiles";
 import { MODE, REQUEST_MIGRATIONS } from "../core/request-params";
-import { chatOutOrThrow, type ChatOut } from "./llm-call";
+import { chatOutOrThrow, chosenFailedText, type ChatOut } from "./llm-call";
 import { VISION_TEST_PROMPT, isVisionConfirmed } from "../core/capabilities";
 import { obsidianHttp } from "./http";
 import { runImgToMd, findImageEmbeds, ImgToMdIO, writeTranscripts, writeDescriptions, type OverwriteChoice, SUPPORTED_EXTS, classifySource, extOf, buildSelfSourceItem, resolveDestDir, basenameNoExt } from "../core/img-to-md";
@@ -154,6 +154,8 @@ export class ImageToMarkdownApp {
       mode: MODE,   // kein maxTokens: i2m sendet kein Budget, ein abgeschnittenes Transkript meldet finish_reason length
       // Claude (Anthropic-API) des LLM Endpoint Managers ist ausdrücklich wählbar, „Automatisch“ nimmt es nie: Bilder gehen sonst ohne Rückfrage an einen Cloud-Anbieter (Kit 0.73.0).
       transports: { anthropic: "explicit" },
+      // Zusage der README: Bilder gehen nur an den eingestellten Endpunkt. Fällt der gewählte aus, wird nichts gesendet.
+      strictChoice: true,
       lang: () => getLang(),
       onResolved: () => { this.onSourceResolved?.(); },
       getSettings: () => ({
@@ -242,6 +244,7 @@ export class ImageToMarkdownApp {
       api: this.api,
       ocrMethod: () => this.settings.ocrMethod,
       checkConnection: () => this.checkConnection(),
+      resolveReason: () => this.llm.source().reason,
       endpointSource: () => this.endpointSource(),
       fmMap: () => this.fmMap(),
       planFmMigration: (oldMap, newMap) => this.planFmMigration(oldMap, newMap),
@@ -398,7 +401,8 @@ export class ImageToMarkdownApp {
     if (f === null) return { error: "not-found", message: `Datei nicht gefunden: ${vaultPath}` };
     const ext = f.extension.toLowerCase();
     if (!SUPPORTED_EXTS.includes(ext)) return { error: "unsupported", message: `Dateityp nicht unterstützt: .${ext}` };
-    if (!(await this.llm.resolve()).config) return { error: "backend-unavailable", message: "kein Vision-Endpunkt erreichbar" };
+    const src = await this.llm.resolve();
+    if (!src.config) return { error: "backend-unavailable", message: chosenFailedText(src) ?? "kein Vision-Endpunkt erreichbar" };
     try {
       const dataUrl = await this.imageDataUrl(vaultPath, ext);
       const prompt = resolvePromptText(this.settings.promptPreset, this.settings.visionPrompt);
@@ -420,7 +424,8 @@ export class ImageToMarkdownApp {
     if (f === null) return { error: "not-found", message: `Datei nicht gefunden: ${vaultPath}` };
     const ext = f.extension.toLowerCase();
     if (!SUPPORTED_EXTS.includes(ext)) return { error: "unsupported", message: `Dateityp nicht unterstützt: .${ext}` };
-    if (!(await this.llm.resolve()).config) return { error: "backend-unavailable", message: "kein Vision-Endpunkt erreichbar" };
+    const src = await this.llm.resolve();
+    if (!src.config) return { error: "backend-unavailable", message: chosenFailedText(src) ?? "kein Vision-Endpunkt erreichbar" };
     const dataUrl = await this.imageDataUrl(vaultPath, ext);
     const r = await this.callLlm(this.imageMessages(dataUrl, o.prompt), { stream: false, thinking: "off", ...(o.signal ? { signal: o.signal } : {}) });
     return { raw: r.content, model: r.model, ...(r.finishReason !== undefined ? { finishReason: r.finishReason } : {}) };
@@ -713,7 +718,8 @@ export class ImageToMarkdownApp {
       setMode: (m) => { this.settings.mode = m; void this.saveSettings(); },
       connectionStatus: async () => {
         const src = await this.checkConnection();
-        return { ok: src.config !== null, endpoint: src.config?.url ?? null };
+        const reason = chosenFailedText(src);
+        return { ok: src.config !== null, endpoint: src.config?.url ?? null, ...(reason === undefined ? {} : { reason }) };
       },
       // Mit Manager gibt es keinen lokalen Rückfall — ohne aufgelösten Endpunkt bleibt die Liste leer.
       // Die Modellzeile (Kit model-bar) spricht die Verbindung direkt an. Mit Manager gehört das Modell zur Wahl (choice.model),

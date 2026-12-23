@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.1, src/obsidian/endpoint-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.162.1, src/obsidian/endpoint-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, Setting, type App } from "obsidian";
 import { resolveModelChoice, type ModelHintKey } from "../kit/model-choice";
 import type { EndpointConfig } from "../kit/endpoint_config";
@@ -95,6 +95,8 @@ export interface EndpointSourceBaseStrings {
   /** Notice bei fehlgeschlagenem `setChoice` (Endpunkt- oder Modellwahl) — Vorbild:
    *  `EndpointListOptions.strings.saveFailed` in `endpoint-list.ts`. */
   saveFailed: string;
+  /** Nur mit `strictChoice`: der Eintrag im Endpunkt-Dropdown für eine Wahl, die der Manager nicht mehr kennt (Vorgabe Englisch). */
+  choiceGone?: string;
 }
 
 /** Alle Texte — die Form für den Default (mit Modell-Zeile). */
@@ -120,6 +122,9 @@ interface EndpointSourceSectionBase {
   /** Seit 0.73.0, optional: die Transporte des AUTOMATISCHEN Wegs. Die Modell-Zeile unter „Automatisch“ gehört dem ersten Eintrag dieser Liste, nicht dem ersten der
    *  wählbaren (`transports`): sonst zeigte sie die Modelle eines Endpunkts, den „Automatisch“ nie nimmt. Fehlt die Option, gilt `transports`. */
   autoTransports?: EndpointTransport[];
+  /** Der Konsument weicht bei einer ausgefallenen Wahl nicht aus (`EndpointSourceInput.strictChoice`): eine gelöschte Wahl steht als eigener, gewählter Eintrag im Dropdown statt als „automatisch“
+   *  (sonst zeigte die Zeile einen Endpunkt, der nichts bekommt, und „automatisch“ ließe sich nicht wählen), und die Modell-Zeile entfällt bis zur neuen Wahl. */
+  strictChoice?: boolean;
   caller: string;
   /** Blendet Modelle aus der Modell-Zeile aus ({@link ModelFilter}). */
   modelFilter?: ModelFilter;
@@ -170,10 +175,13 @@ export function buildEndpointSourceSection(opts: EndpointSourceSectionOptions): 
   head.addButton((b) => b.setButtonText(st.openManager).onClick(() => { openEndpointManagerSettings(opts.app); }));
 
   const entries = api.list(opts.transports ? { capability: opts.capability, transports: opts.transports } : { capability: opts.capability });
+  const known = choice.endpointId && entries.some((e) => e.id === choice.endpointId) ? choice.endpointId : undefined;
+  const gone = opts.strictChoice === true && choice.endpointId && !known ? choice.endpointId : undefined;
   new Setting(opts.containerEl).setName(st.pickEndpoint).addDropdown((d) => {
     d.addOption("", st.automatic);
     for (const e of entries) d.addOption(e.id, e.label);
-    d.setValue(choice.endpointId && entries.some((e) => e.id === choice.endpointId) ? choice.endpointId : "");
+    if (gone) d.addOption(gone, st.choiceGone ?? "chosen endpoint no longer exists");
+    d.setValue(known ?? gone ?? "");
     d.selectEl.setAttribute("aria-label", st.pickEndpoint);
     d.onChange((v) => {
       // Endpunktwechsel setzt das Modell zurück: ein Modellname gilt nur auf seinem Endpunkt.
@@ -183,10 +191,9 @@ export function buildEndpointSourceSection(opts: EndpointSourceSectionOptions): 
     });
   });
 
-  if (opts.modelRow !== false) {
-    const chosen = choice.endpointId && entries.some((e) => e.id === choice.endpointId) ? choice.endpointId : undefined;
+  if (opts.modelRow !== false && !gone) {
     const modelRow = new Setting(opts.containerEl).setName(opts.strings.model);   // der Platz steht sofort; gefüllt wird, sobald der Endpunkt feststeht
-    if (chosen) renderModelRow(opts, opts.strings, api, modelRow, choice, { id: chosen, defaultModel: entries.find((e) => e.id === chosen)?.defaultModel });
+    if (known) renderModelRow(opts, opts.strings, api, modelRow, choice, { id: known, defaultModel: entries.find((e) => e.id === known)?.defaultModel });
     else {
       // „Automatisch“ (oder verwaiste Wahl): die Zeile gehört dem Endpunkt, den der Manager für „Automatisch“ nimmt, also `resolve` (überspringt abgeschaltete, schlüssellose und
       // unerreichbare), nicht dem ersten Eintrag der Liste (Welle 36).

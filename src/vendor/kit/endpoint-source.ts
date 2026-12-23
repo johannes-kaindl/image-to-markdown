@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.1, src/pure/endpoint-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.162.1, src/pure/endpoint-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { hydrateEndpointSecrets, resolveActiveEndpointConfig, type EndpointConfig } from "./endpoint_config";
 import type { SecretStore } from "./secrets";
 import { familyFromName, type BackendId, type FamilyId, type ModelFamilyId } from "./sampling-profiles";
@@ -141,6 +141,10 @@ export interface EndpointSourceInput {
    *  ausdrückliche Wahl (`materialize`) und die wählbare Liste bleiben bei `transports`: so kennt „Automatisch“ einen Endpunkt nicht,
    *  den der Nutzer nur ausdrücklich wählen kann (`llm-connection` `transports.anthropic: "explicit"`). */
   autoTransports?: EndpointTransport[];
+  /** Kein Ersatz für eine ausdrückliche Wahl: liefert der Manager den Endpunkt aus `choice.endpointId` nicht (`disabled`, `not-found`, `secret-missing`), endet die Auflösung mit `config: null` und diesem
+   *  Grund, `manager.resolve` wird nicht gerufen. Vorgabe aus: dann springt der automatische Endpunkt ein und `reason` begleitet ihn. Für Konsumenten, die zusagen, dass Text nur an den gewählten Endpunkt
+   *  geht (ghostline). Ohne `choice.endpointId` („Automatisch“) wirkungslos. */
+  strictChoice?: boolean;
   backendOf?: (cfg: EndpointConfig) => Promise<BackendId | null>;
 }
 export interface EndpointSourceResult {
@@ -270,6 +274,7 @@ export async function resolveEndpointSource(
       if (!("error" in m)) {
         return finish({ kind: "manager", config: m.config, model: modelOf(input.choice, m.defaultModel) }, input, m);
       }
+      if (input.strictChoice === true) return finish({ kind: "manager", config: null, model: "", reason: m.error }, input, null);
       reason = m.error;   // verwaiste Wahl → automatisch weiter, Grund mitteilen
     }
     // Ersatz für eine Wahl: „springt nie ein“ gilt unabhängig vom Listenplatz.

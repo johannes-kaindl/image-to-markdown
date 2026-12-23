@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.1, src/apps/image-to-markdown/obsidian/view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.162.1, src/apps/image-to-markdown/obsidian/view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Die Seitenleiste im Auftrags-Fenster des Kits (`buildPromptPanel`). Der Rahmen trägt Ziel, Modellzeile, Auftragsfeld, „Abbrechen“ und „Alle abbrechen“, Gedankenblock, Kopieren, Runden, Übernehmen,
 // Verwerfen, „Stände“ und Schließen; hier steht nur das Eigene: Verbindungsstatus, Preset, Modus, Bild-Auswahl, gescheiterte Karten, Vorschau je Karte und Kategorie/Tags. Ablauf und Sitzung: `./desk`.
 import { Component, ItemView, setIcon, type WorkspaceLeaf } from "obsidian";
@@ -29,7 +29,7 @@ export class ImgToMdView extends ItemView {
   private modelStatus: HTMLElement | null = null;
   /** Die zuletzt gemeldete Modell-Liste des Endpunkts. */
   private loadedModels: string[] = [];
-  private connection: { ok: boolean; endpoint: string | null } | null = null;
+  private connection: { ok: boolean; endpoint: string | null; reason?: string } | null = null;
   private offs: (() => void)[] = [];
   /** Besitzer des gerenderten Markdowns der Vorschau. */
   private md: Component | null = null;
@@ -169,7 +169,7 @@ export class ImgToMdView extends ItemView {
     if (this.desk.modelNote) paintStatus(status, "ok", this.desk.modelNote);
     else if (c === null) paintStatus(status, "checking", t("view.checking"));
     else if (c.ok) paintStatus(status, "ok", c.endpoint ? t("view.connectedVia", c.endpoint) : t("view.connected"));
-    else paintStatus(status, "error", t("view.offline"));
+    else paintStatus(status, "error", c.reason ?? t("view.offline"));
     // Der Kit-Baustein setzt `aria-label` auf den Text; diese Zeile ist aber der Knopf zum Neuprüfen.
     status.statusEl.setAttribute("aria-label", t("view.recheck"));
   }

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.1, src/obsidian/llm-connection.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.162.1, src/obsidian/llm-connection.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die LLM-Anbindung eines Fachplugins als EINE Komposition: Endpunkt-Quelle (Manager oder lokale
  *  Liste mit Schlüsselbund), gemerkte Auflösung, Modellliste, Anfrage-Parameter je Modus, Client mit
  *  Transport und Fristen, Prüfung der Antwort und beide Settings-Abschnitte.
@@ -42,7 +42,7 @@
  *
  *  **Endpunktwahl und Abo (seit 0.87.0, Modellzeile mit Gruppen):** `endpoints()`, `activeEndpointId()`, `modelsOf(id)`, `choice()`, `setChoice(c)` und `subscribe(cb)` tragen `buildModelBar` (Interface `ModelBarConnection`). `setChoice` ist der eine Weg, die Wahl zu schreiben (Modellzeile und
  *  Endpunkt-Dropdown des Einstellungs-Tabs), löst mit `force` neu auf und meldet über `subscribe` (mehrere Zuhörer, an denselben Stellen und unter derselben Wiedereintrittssperre wie `onResolved`; **ein Zuhörer darf `resolve()` nicht rufen**). Eine verwaiste Wahl
- *  (`disabled`, `not-found`, `secret-missing`) fällt auf „Automatisch“ zurück und nimmt `choice.model` nicht mit (`source().reason` nennt den Grund); `setModel` mit Manager bindet den aktiven Endpunkt, wenn die Wahl keinen trägt. Der aktive Endpunkt ist `source.endpointId` (die `id` des Managers, gelesen; seit Welle 34, vorher aus `list()` geraten): ohne brauchbare `id` ist er unbekannt, `activeEndpointId()` `undefined`, und `setModel` bindet nichts.
+ *  (`disabled`, `not-found`, `secret-missing`) fällt auf „Automatisch“ zurück (nicht mit `strictChoice`: dann kein Endpunkt, nur der Grund) und nimmt `choice.model` nicht mit (`source().reason` nennt den Grund); `setModel` mit Manager bindet den aktiven Endpunkt, wenn die Wahl keinen trägt. Der aktive Endpunkt ist `source.endpointId` (die `id` des Managers, gelesen; seit Welle 34, vorher aus `list()` geraten): ohne brauchbare `id` ist er unbekannt, `activeEndpointId()` `undefined`, und `setModel` bindet nichts.
  *
  *  **Klartext-Schlüssel (beide Fähigkeiten):** trägt eine Zeile der gespeicherten Liste noch `apiKey`, wandert er in den
  *  Schlüsselbund, und `persist({ endpoints })` speichert die Liste ohne ihn — kurz nach dem Laden (`LOAD_MIGRATION_DELAY_MS`)
@@ -151,6 +151,9 @@ export interface LlmConnectionOptions {
    *  geladenes verdrängen würde (nur LM Studio). Default: `fetchLoadedModelsAt` (`GET /api/v1/models`, nur lesend). `null` = unbekannt. */
   loadedModels?: (cfg: EndpointConfig) => Promise<readonly LoadedModel[] | null>;
   managerOnly?: boolean;
+  /** Kein Ersatz für einen ausdrücklich gewählten Endpunkt, den der Manager nicht liefert (`EndpointSourceInput.strictChoice`): `complete()` endet mit `no-endpoint` und dem Grund in `detail`, nichts wird
+   *  gesendet, und die Einstellungen zeigen eine gelöschte Wahl als solche statt als „automatisch“. Vorgabe aus (der automatische Endpunkt springt ein). */
+  strictChoice?: boolean;
   /** Seit 0.67.0: bedient diese Zeile nur die Suche? Dann trägt sie in der gezeichneten Liste die Rolle `search-only` („für Suche genutzt, schreibt nicht“)
    *  statt `skipped-model`/`standby` (`buildEndpointList` `isSearchOnly`; Vorrang `active` > `unreachable` > `search-only`). Fehlt die Option, bleibt die Liste
    *  wie bisher. Die Verbindung selbst ändert nichts: das Wissen, welche Zeile nur sucht, bleibt beim Plugin. */
@@ -391,6 +394,7 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
       ...(anthropicTransports() ? { transports: anthropicTransports() } : {}),
       ...(autoTransports() ? { autoTransports: autoTransports() } : {}),
       ...(manager && s.choice ? { choice: s.choice } : {}),
+      ...(o.strictChoice ? { strictChoice: true } : {}),
       backendOf,
     }, async (cfg) => (o.managerOnly ? false : probeOf(cfg)));
     // Der aktive Endpunkt steht im Ergebnis (`r.endpointId`, die `id` des `ResolvedEndpoint`): gelesen, nicht aus `list()` geraten (Welle 34, Paket 9). Eine verwaiste Wahl (`reason`) hat die Auflösung nicht benutzt,
@@ -681,6 +685,7 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
       ...(o.modelFilter ? { modelFilter: o.modelFilter } : {}),
       ...(optInTransports() ? { transports: optInTransports() } : {}),
       ...(autoTransports() ? { autoTransports: autoTransports() } : {}),
+      ...(o.strictChoice ? { strictChoice: true } : {}),
       choice: () => o.getSettings().choice ?? {},
       setChoice,
       local: () => (o.managerOnly ? [] : o.getSettings().endpoints),

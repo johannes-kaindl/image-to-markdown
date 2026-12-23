@@ -197,7 +197,7 @@ async function mitClaudeManager<T>(cdp: Cdp, fn: (c: { claudeUrl: string; lokalU
 
 const PUNKTE = [
   "A1", "A2", "B1", "B2", "C1", "C2", "B3", "D1", "E1", "E2", "E3", "F1", "F2", "F3", "CL1", "CL2", "CL3",
-  "N1", "N2", "N3", "N4", "N5", "N6", "ML1", "ML2", "ML3", "ML4", "ML5", "ML6", "ML7", "ML8", "ML9", "LK1", "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8", "V9", "R1", "P1", "P1b", "P2", "P2b", "G1", "G2", "G3",
+  "N1", "N2", "N3", "N4", "N5", "N6", "ML1", "ML2", "ML3", "ML4", "ML5", "ML6", "ML7", "ML8", "ML9", "ML10", "LK1", "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8", "V9", "R1", "P1", "P1b", "P2", "P2b", "G1", "G2", "G3",
 ] as const;
 type PunktName = (typeof PUNKTE)[number];
 
@@ -1302,7 +1302,7 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
   },
   {
     key: "ML7",
-    titel: "Modellzeile: verwaiste Wahl — ist der gewaehlte Endpunkt abgeschaltet, zeigt die Zeile Automatisch mit Warnzeichen und die gespeicherte Wahl bleibt (Gegenprobe: wieder an, die Wahl zeigt wieder)",
+    titel: "Modellzeile: verwaiste Wahl — ist der gewaehlte Endpunkt abgeschaltet, nennt die Zeile ihn mit Grund und Warnzeichen (nicht „Automatisch“, es springt niemand ein) und die gespeicherte Wahl bleibt (Gegenprobe: wieder an, die Wahl zeigt wieder)",
     async run(cdp) { return (await gruppenSitzung(cdp))[1]!; },
   },
   {
@@ -1329,6 +1329,11 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
         await stelleVerbindungWieder(cdp, vor);
       }
     },
+  },
+  {
+    key: "ML10",
+    titel: "Ausgefallener gewaehlter Endpunkt (abgeschaltet, ohne Schluessel, geloescht): kein Bild geht hinaus, Transkript, Anbieter-API und Statuszeile nennen den Grund; Automatisch bleibt",
+    async run(cdp) { return (await gruppenSitzung(cdp))[3]!; },
   },
   {
     key: "V1",
@@ -2002,7 +2007,7 @@ async function ladeModelleNeu(cdp: Cdp, anzahl: number): Promise<ZeilenStand> {
 /** Fake-Manager mit drei Endpunkten (`lm`, `zwei`, `aus` mit unerreichbarer Modellliste) fuer die Gruppen der Modellzeile (obsidian-kit 0.89.0, Vorlage koda-agent 139–141).
  *  Das Abo des Plugins auf den Manager haengt sich erst beim naechsten Layout-Ereignis an, wenn der Manager beim Start fehlte (Kit-Grenze): der Helfer loest es aus und
  *  prueft, dass zwei Hoerer am Fake haengen (Plugin und Zeile), sonst haette eine Aenderungs-Messung nichts zu messen. Ein echter Manager im Vault bricht ab. */
-async function mitGruppenManager<T>(cdp: Cdp, fn: (url: string) => Promise<T>): Promise<T> {
+async function mitGruppenManager<T>(cdp: Cdp, fn: (stub: Awaited<ReturnType<typeof startFakeChat>>) => Promise<T>): Promise<T> {
   const echt = await cdp.evaluate<boolean>(`const m = app.plugins.plugins[${JSON.stringify(CL_MANAGER_ID)}]; return !!m && !m.__fakeManager;`);
   if (echt) throw new Error("das echte Plugin llm-endpoint-manager ist im Vault aktiv — der Fake wuerde es ersetzen");
   const stub = await startFakeChat({ models: ["i2m-lokal-a", "i2m-lokal-b"] });
@@ -2022,7 +2027,7 @@ async function mitGruppenManager<T>(cdp: Cdp, fn: (url: string) => Promise<T>): 
     const hoerer = await warteAufFakeManagerHoerer(cdp);
     if (!hoerer.erreicht) throw new Error(`am Fake-Manager haengen nicht zwei Hoerer (Plugin und Zeile; gezaehlt ${hoerer.hoerer}): die Aenderungs-Punkte haetten nichts zu messen`);
     await cdp.evaluate(`const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}]; p.settings.choice = {}; await p.saveSettings(); p.llm.invalidate(); return true;`);
-    return await fn(stub.url);
+    return await fn(stub);
   } finally {
     await entferneFakeManager(cdp, { pluginId: CL_MANAGER_ID, invalidiere: [PLUGIN_ID] }).catch(() => undefined);
     await stub.close();
@@ -2047,9 +2052,58 @@ const planWahl = (cdp: Cdp): Promise<unknown> => cdp.evaluate(`return JSON.parse
 /** ML6 bis ML8 teilen EINE Sitzung des Fake-Managers: das Abo des Plugins auf den Manager (`onEndpointManagerChanged`) hängt am Hörer-Verzeichnis des ersten Fakes, und der Abbau löscht es
  *  (`entferneAusdruck`); ein zweiter Einbau im selben Lauf hat nur noch den Hörer der Zeile (gemessen: ML7 und ML8 „nichts gemessen“ bei getrennten Sitzungen). Wer das Plugin-Abo braucht,
  *  baut in EINER Sitzung ein, oder lädt das Plugin vorher neu. */
+/** ML10: gezählt werden die Anfragen am Draht (Transkript und beide Wege der Anbieter-API); wer gefragt wurde, sagt das Modell im Body. */
+async function messeAusfall(cdp: Cdp, stub: Awaited<ReturnType<typeof startFakeChat>>): Promise<Ergebnis> {
+  const wege = async (): Promise<{ modelle: string[]; fehler: string; api: string[]; status: string }> => {
+    const ab = stub.bodies.length;
+    const r = await cdp.evaluate<{ fehler: string; api: string[] }>(`
+      const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
+      const bild = app.vault.getFiles().find((f) => f.extension === "png").path;
+      let fehler = "";
+      try { await p.makeImgIO().transcribe("data:image/png;base64,AAAA"); } catch (e) { fehler = e.message; }
+      const api = [await p.api.extractText(bild, { method: "vision" }), await p.api.describeImage(bild)].map((x) => (x.error ? x.error + ": " + x.message : "ok"));
+      return { fehler, api };
+    `);
+    await cdp.evaluate(`document.querySelector(${JSON.stringify(SIDEBAR)}).querySelector(".okit-status[role=button], button.okit-status, .okit-status")?.click(); await new Promise((f) => setTimeout(f, 1200)); return true;`);
+    const status = await cdp.evaluate<string>(`return [...document.querySelector(${JSON.stringify(SIDEBAR)}).querySelectorAll(".okit-status-label")].map((e) => e.textContent).join(" | ");`);
+    return { modelle: stub.bodies.slice(ab).map((b) => String((b as { model?: string }).model)), ...r, status };
+  };
+  const setze = (wahl: unknown): Promise<unknown> => cdp.evaluate(`const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}]; await p.llm.setChoice(${JSON.stringify(wahl)}); p.llm.invalidate(); return true;`);
+  const teile: string[] = [];
+  const fehler: string[] = [];
+  const WAHL = { endpointId: "zwei", model: "z-zwei" };
+  const faelle: Array<[string, RegExp, () => Promise<unknown>]> = [
+    ["disabled", /is switched off|ist ausgeschaltet|ist abgeschaltet/, () => fakeManagerAendereMit(cdp, { enabled: { zwei: false } })],
+    ["secret-missing", /needs an API key|Schlüssel/, async () => {
+      await fakeManagerAendereMit(cdp, { enabled: { zwei: true } });
+      await cdp.evaluate(`const api = app.plugins.plugins[${JSON.stringify(CL_MANAGER_ID)}].api; api.__echt = api.materialize; api.materialize = async () => ({ error: "secret-missing" }); return true;`);
+    }],
+    ["not-found", /no longer exists|gibt es nicht mehr/, async () => {
+      await cdp.evaluate(`const api = app.plugins.plugins[${JSON.stringify(CL_MANAGER_ID)}].api; api.materialize = api.__echt; return true;`);
+      await fakeManagerAendereMit(cdp, { entferne: ["zwei"] });
+    }],
+  ];
+  await setze(WAHL);
+  const vor = await wege();
+  if (vor.modelle.length !== 3 || !vor.modelle.every((m) => m === "z-zwei")) fehler.push("Kontrolle");
+  teile.push(`Kontrolle: ${vor.modelle.length} Anfragen an ${vor.modelle.join(", ") || "niemanden"}`);
+  for (const [fall, satz, herstellen] of faelle) {
+    await herstellen();
+    await setze(WAHL);
+    const d = await wege();
+    if (d.modelle.length !== 0 || !satz.test(d.fehler) || !d.api.every((x) => satz.test(x)) || !satz.test(d.status)) fehler.push(fall);
+    teile.push(`${fall}: ${d.modelle.length} Anfragen${d.modelle.length ? ` an ${d.modelle.join(", ")}` : ""}, Transkript "${d.fehler}", API ${JSON.stringify(d.api)}, Status "${d.status}"`);
+  }
+  await setze({});
+  const auto = await wege();
+  if (auto.modelle.length !== 3 || !auto.modelle.every((m) => m === "nv-eins")) fehler.push("Automatisch");
+  teile.push(`Automatisch: ${auto.modelle.length} Anfragen an ${auto.modelle.join(", ") || "niemanden"}`);
+  return { ok: fehler.length === 0, detail: `${teile.join(" · ")}${fehler.length ? ` · FEHLER: ${fehler.join(", ")}` : ""}` };
+}
+
 let gruppenSitzungErgebnis: Promise<Ergebnis[]> | null = null;
 function gruppenSitzung(cdp: Cdp): Promise<Ergebnis[]> {
-  gruppenSitzungErgebnis ??= mitGruppenManager(cdp, async () => {
+  gruppenSitzungErgebnis ??= mitGruppenManager(cdp, async (stub) => {
     // ML6 — Gruppen, gesperrter Hinweis, Wahl unter dem zweiten Endpunkt.
     let r6: Ergebnis;
     const z = await warteGruppen(cdp, `z.gruppen.length === 3 && z.gruppen.every((g) => g.optionen.length > 0)`);
@@ -2071,18 +2125,19 @@ function gruppenSitzung(cdp: Cdp): Promise<Ergebnis[]> {
     }
     // ML7 — Endpunkt abschalten → verwaist; wieder an → die Wahl zeigt wieder (die Wahl zwei/z-zwei steht aus ML6).
     const aus = await fakeManagerAendereMit(cdp, { enabled: { zwei: false } });
-    const orphan = await warteGruppen(cdp, `z.warn !== null && /^(Automatic|Automatisch)/.test(z.text)`);
+    const orphan = await warteGruppen(cdp, `z.warn !== null && /switched off|abgeschaltet|ausgeschaltet/i.test(z.text)`);
     const nachAus = await planWahl(cdp);
     const bleibt = JSON.stringify(nachAus) === JSON.stringify({ endpointId: "zwei", model: "z-zwei" });
     const an = await fakeManagerAendereMit(cdp, { enabled: { zwei: true } });
     const zurueck = await warteGruppen(cdp, `z.warn === null && z.text === "z-zwei"`);
     const r7: Ergebnis = { ok: orphan !== null && bleibt && zurueck !== null,
-      detail: `abgeschaltet (Hoerer gemeldet: ${"gemeldet" in aus ? aus.gemeldet : "?"}): ${orphan ? `Zeile "${orphan.text}", Warnzeichen "${orphan.warn}"` : "kein Automatisch mit Warnzeichen"} · Wahl blieb ${bleibt} (${JSON.stringify(nachAus)}) · wieder an (${"gemeldet" in an ? an.gemeldet : "?"}): ${zurueck ? `Zeile "${zurueck.text}", kein Warnzeichen` : "Wahl kam NICHT zurueck"}` };
+      detail: `abgeschaltet (Hoerer gemeldet: ${"gemeldet" in aus ? aus.gemeldet : "?"}): ${orphan ? `Zeile "${orphan.text}", Warnzeichen "${orphan.warn}"` : "kein Grund mit Warnzeichen"} · Wahl blieb ${bleibt} (${JSON.stringify(nachAus)}) · wieder an (${"gemeldet" in an ? an.gemeldet : "?"}): ${zurueck ? `Zeile "${zurueck.text}", kein Warnzeichen` : "Wahl kam NICHT zurueck"}` };
     // ML8 — Wahl von aussen.
     await cdp.evaluate(`await app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].llm.setChoice({ endpointId: "lm", model: "nv-zwei" }); return true;`);
     const aussen = await warteGruppen(cdp, `z.text === "nv-zwei"`);
     const r8: Ergebnis = { ok: aussen !== null, detail: `setChoice(lm/nv-zwei) an der Verbindung: Zeile zeigt "${aussen?.text ?? (await messeModellzeile(cdp)).optionen.join("|")}" ohne Bedienung (misst, dass die Zeile folgt, nicht ob Abo oder Neuzeichnen der Sidebar es tut)` };
-    return [r6, r7, r8];
+    // ML10 — ausgefallene Wahl: kein Bild geht hinaus, der Grund steht in Statuszeile und Fehler; „Automatisch“ nimmt weiter den ersten passenden.
+    return [r6, r7, r8, await messeAusfall(cdp, stub)];
   });
   return gruppenSitzungErgebnis;
 }

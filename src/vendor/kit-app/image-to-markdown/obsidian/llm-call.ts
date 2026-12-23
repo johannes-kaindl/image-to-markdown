@@ -1,12 +1,19 @@
-// vendored from obsidian-kit@0.161.1, src/apps/image-to-markdown/obsidian/llm-call.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.162.1, src/apps/image-to-markdown/obsidian/llm-call.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Übersetzt das Ergebnis der Kit-Verbindung (`llm.complete`) in die Form, die die View seit jeher
 // bekommt: Ergebnis oder Fehler mit nutzersichtbarem Satz. Der Kit-Client liefert nur `kind` + Servermeldung;
 // den Satz baut das Plugin (UI-STANDARD §10). Reiner Kern ohne obsidian-Import.
+import type { EndpointSourceResult } from "../../../kit/endpoint-source";
 import type { LlmResult } from "../../../kit-obsidian/llm-connection";
 import { managerErrorText, resolveLlmConnectionStrings } from "../../../kit-obsidian/llm-connection-strings";
 import { getLang, t } from "../../../kit/i18n";
 
 export interface ChatOut { content: string; reasoning: string; model: string; finishReason?: string }
+
+/** Der Satz für die Oberfläche, wenn der ausdrücklich gewählte Endpunkt ausfällt (`strictChoice`: es springt keiner ein); sonst `undefined`. */
+export function chosenFailedText(src: Pick<EndpointSourceResult, "kind" | "config" | "reason">): string | undefined {
+  if (src.kind !== "manager" || src.config !== null || src.reason === undefined || src.reason === "no-endpoint") return undefined;
+  return managerErrorText(resolveLlmConnectionStrings({ lang: getLang() }), src.reason);
+}
 
 /** Ergebnis oder Fehler. „Abgeschnitten ohne Text“ ist im Kit ein Ergebnis mit `finishReason:
  *  "length"` (Default-Richtlinie `truncated: "result"`) — der Aufrufer zeigt dafür die eigene

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.1, src/obsidian/llm-connection-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.162.1, src/obsidian/llm-connection-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Default-Texte (EN/DE) für `LlmConnection.renderSettings` — nach dem Muster von
  *  `HELP_SETTING_TEXTS_EN/DE`. Ohne sie formulierte jeder Konsument rund 60 Texte selbst, obwohl
  *  „Reset“ oder „Open manager settings“ je Plugin nichts anderes heißen soll.
@@ -68,7 +68,7 @@ const fmt = (tpl: string, ...args: string[]): string => tpl.replace(/\{(\d+)\}/g
 interface Texts {
   listLabel: string; listDesc: string; listPlaceholder: string;
   // Endpunkt-Quelle (Manager da)
-  managed: string; managedDesc: string; openManager: string; pickEndpoint: string; automatic: string; model: string;
+  managed: string; managedDesc: string; openManager: string; pickEndpoint: string; automatic: string; choiceGone: string; model: string;
   importLocal: string; imported: string; importFailed: string;
   // gemeinsam (Quelle und Liste)
   hintUnreachable: string; hintNoList: string; saved: string; refreshModels: string; saveFailed: string;
@@ -133,7 +133,7 @@ function build(x: Texts, lang: "en" | "de"): LlmConnectionStrings {
     managedDescManagerOnly: x.managedDescManagerOnly,
     endpointSource: {
       managed: x.managed, managedDesc: x.managedDesc, openManager: x.openManager, pickEndpoint: x.pickEndpoint,
-      automatic: x.automatic, model: x.model, importLocal: x.importLocal,
+      automatic: x.automatic, choiceGone: x.choiceGone, model: x.model, importLocal: x.importLocal,
       imported: (r) => fmt(x.imported, String(r.added.length), String(r.merged.length)), importFailed: x.importFailed,
       modelHint: hint, savedSuffix: x.saved, refreshModels: x.refreshModels, saveFailed: x.saveFailed,
     },
@@ -201,7 +201,7 @@ const EN: Texts = {
   listPlaceholder: "http://127.0.0.1:1234",
   managed: "Endpoints come from the LLM Endpoint Manager",
   managedDesc: "This plugin uses the endpoints configured in the LLM Endpoint Manager plugin. Your local list stays as a fallback.",
-  openManager: "Open manager settings", pickEndpoint: "Endpoint", automatic: "automatic (first reachable)", model: "Model",
+  openManager: "Open manager settings", pickEndpoint: "Endpoint", automatic: "automatic (first reachable)", choiceGone: "chosen endpoint no longer exists", model: "Model",
   importLocal: "Copy local endpoints into the manager", imported: "Copied: {0} new, {1} merged.", importFailed: "Copying failed.",
   hintUnreachable: "endpoint unreachable — no model list", hintNoList: "endpoint returns no model list — type the name",
   saved: "saved", refreshModels: "Refresh models", saveFailed: "Could not save the endpoint list.",
@@ -294,7 +294,7 @@ const DE: Texts = {
   listPlaceholder: "http://127.0.0.1:1234",
   managed: "Endpunkte kommen vom LLM Endpoint Manager",
   managedDesc: "Dieses Plugin nutzt die Endpunkte aus dem Plugin LLM Endpoint Manager. Die lokale Liste bleibt als Rückfall erhalten.",
-  openManager: "Manager-Einstellungen öffnen", pickEndpoint: "Endpunkt", automatic: "automatisch (erster erreichbarer)", model: "Modell",
+  openManager: "Manager-Einstellungen öffnen", pickEndpoint: "Endpunkt", automatic: "automatisch (erster erreichbarer)", choiceGone: "gewählter Endpunkt existiert nicht mehr", model: "Modell",
   importLocal: "Lokale Endpunkte in den Manager übernehmen", imported: "Übernommen: {0} neu, {1} zusammengeführt.",
   importFailed: "Übernahme fehlgeschlagen.",
   hintUnreachable: "Endpunkt nicht erreichbar — keine Modell-Liste", hintNoList: "Endpunkt gibt keine Modell-Liste heraus — Namen eintippen",
@@ -452,7 +452,7 @@ const MANAGER_CODES: readonly string[] = ["no-endpoint", "not-found", "disabled"
  *  fängt eine werfende Methode), nicht, dass ein Endpunkt-Server aus ist.
  *
  *  **Wo welcher Text ankommt:** bei `config === null` liefert `resolveEndpointSource` nur `no-endpoint`, `disabled`, `secret-missing` und
- *  `unreachable`. `not-found` erreicht den Nutzer als Begleit-`reason`, wenn eine verwaiste Wahl auf ein anderes Ziel ausgewichen ist
+ *  `unreachable`, mit `strictChoice` auch `not-found`. Sonst erreicht `not-found` den Nutzer als Begleit-`reason`, wenn eine verwaiste Wahl auf ein anderes Ziel ausgewichen ist
  *  (`config` nicht null), und als Antwort von `materialize`/`models` — wer nur den Fehlerzweig bedient, braucht ihn nicht.
  *
  *  Ein unbekannter Code (neuere Manager-Version) und ein Bündel ohne `managerErrors` fallen auf den Text zu `no-endpoint`, danach auf

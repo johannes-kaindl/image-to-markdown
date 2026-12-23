@@ -18,6 +18,16 @@ Each entry starts with what you see — the wording is the plugin's own English 
 
 **Fix:** start the server and load a vision model, then press **Test connection** under **Settings → Image to Markdown**. Enter the base address only, for example `http://localhost:1234`, without a trailing `/v1`. A row that says "Address needs http:// or https://" or "Local LLM servers almost always need a port (e.g. :1234)" is telling you what is missing.
 
+## The chosen endpoint cannot be used
+
+> The chosen endpoint is switched off in the LLM Endpoint Manager. Switch it on there, or pick another one in this plugin's settings.
+
+or that it no longer exists, or needs an API key that isn't stored yet.
+
+**Cause:** you chose this endpoint yourself, so no other one steps in for it and no image is sent.
+
+**Fix:** switch the endpoint on or enter its key in the LLM Endpoint Manager, or pick another one (or "Automatic") in the sidebar's model row.
+
 ## Empty transcript
 
 > Empty transcript

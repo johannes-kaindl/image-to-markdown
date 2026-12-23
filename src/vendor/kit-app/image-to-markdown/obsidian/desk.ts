@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.1, src/apps/image-to-markdown/obsidian/desk.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.162.1, src/apps/image-to-markdown/obsidian/desk.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Der Ablauf hinter dem Auftrags-Fenster: eine Sitzung (`../core/session`) im Halter des Kits, Karten nacheinander über seine Warteschlange (E5/E6), Nachbessern, Schreibwege. Kein DOM: die Ansicht
 // (`./view`) zeichnet nur. Der Desk lebt so lange wie das Plugin; Lauf, Karten und Runden überleben deshalb das Schließen des Fensters.
 //
@@ -47,7 +47,8 @@ export interface ImgToMdViewDeps {
   refine: (base: string, steps: { feedback: string; text: string }[], feedback: string, onContent: (t: string) => void, onReasoning: (t: string) => void, signal: AbortSignal, onContentReset?: () => void) => Promise<{ content: string; reasoning: string; model: string }>;
   getTaxonomy: () => string[];
   writeDescriptions: (sourcePath: string, entries: { item: ImgItem; category: string | null; tags: string[]; prose: string; model: string }[]) => Promise<{ path: string | null }[]>;
-  connectionStatus: () => Promise<{ ok: boolean; endpoint: string | null }>;
+  /** `reason`: der fertige Satz, warum der gewählte Endpunkt ausfällt. */
+  connectionStatus: () => Promise<{ ok: boolean; endpoint: string | null; reason?: string }>;
   /** Läuft ein Lauf dieser Art über einen Endpunkt (nicht über den Apple-Kurzbefehl)? Nur dann hält ein unerreichbarer Endpunkt die Warteschlange an. */
   usesEndpoint: (item: ImgItem, mode: ViewMode) => boolean;
   llm: LlmConnection;

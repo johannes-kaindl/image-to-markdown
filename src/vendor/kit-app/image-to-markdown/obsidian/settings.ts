@@ -1,9 +1,9 @@
-// vendored from obsidian-kit@0.161.1, src/apps/image-to-markdown/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.162.1, src/apps/image-to-markdown/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, PluginSettingTab, Setting, setIcon, Notice, type Plugin, type SettingDefinitionItem } from "obsidian";
 import type { LlmConnection } from "../../../kit-obsidian/llm-connection";
 import { VisionClient } from "../core/vision-client";
 import { modelVision } from "../../../kit/endpoint-source";
-import { visionDisplay, VISION_TEST_TOKEN, type VisionProbe } from "../core/capabilities";
+import { resolveVisionProbe, visionDisplay, VISION_TEST_TOKEN, type VisionProbe } from "../core/capabilities";
 import { t, getLang } from "../../../kit/i18n";
 import { defaultVisionPrompt, SHIPPED_VISION_PROMPTS } from "../core/prompts";
 import { normalizePromptOverride } from "../../../kit/prompt-override";
@@ -181,7 +181,8 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
   private async visionOf(model: string): Promise<VisionProbe> {
     const r = await this.owner.llm.resolve();
     if (modelVision(model, r.models) === "no") return "no";
-    return new VisionClient(r.config?.url ?? "", r.config?.apiKey, r.config?.allowInsecureHttp).visionProbe(model);
+    if (r.config === null) return resolveVisionProbe(null, model);   // ohne Endpunkt gibt es niemanden zu fragen
+    return new VisionClient(r.config.url, r.config.apiKey, r.config.allowInsecureHttp).visionProbe(model);
   }
 
   // ── Die eine Wahrheit ──────────────────────────────────────────────────────
