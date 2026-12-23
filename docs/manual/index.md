@@ -1,3 +1,9 @@
+---
+plugin: image-to-markdown
+bereich: reference
+summary: "Transcribe the images and PDFs in a note to Markdown with a vision LLM you choose — local by default, non-destructive, streaming live into the sidebar."
+---
+
 # Image to Markdown — Manual
 
 Transcribe the images and PDFs in a note to Markdown with a vision LLM you choose — local by default, non-destructive, streaming live into the sidebar.

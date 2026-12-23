@@ -1,3 +1,9 @@
+---
+plugin: image-to-markdown
+bereich: internal
+summary: "Modul-Layout und Datenfluss von image-to-markdown."
+---
+
 # Aufbau von image-to-markdown
 
 Modul-Layout und Datenfluss. Der Kern (`AGENTS.md`) nennt nur die Trennlinie; hier steht, was in welcher Datei liegt. Wissen zur LLM-Anbindung steht in `.claude/rules/llm-verbindung.md`, zum Vendoring in `.claude/rules/vendor-kit.md`, zu pdf.js in `.claude/rules/pdf.md`.

@@ -1,3 +1,9 @@
+---
+plugin: image-to-markdown
+bereich: how-to
+summary: "Task-focused recipes for getting things done with Image to Markdown."
+---
+
 # How-to guides
 
 Task-focused recipes for getting things done with **Image to Markdown**. Each section is a self-contained recipe with steps. They assume the plugin is installed and a local vision endpoint is already configured — if not, start with the setup notes in the [README](../../README.md).

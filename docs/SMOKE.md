@@ -1,3 +1,9 @@
+---
+plugin: image-to-markdown
+bereich: internal
+summary: "Die vitest-Suite der App im obsidian-kit (tests/apps/image-to-markdown/) prüft den Kern ohne Obsidian (core/img-to-md.ts, core/backlinks.ts, core/pdf-to-md.ts …)."
+---
+
 # GUI-Smoke — Prüfpunkte gegen ein laufendes Obsidian
 
 Die vitest-Suite der App im obsidian-kit (`tests/apps/image-to-markdown/`) prüft den Kern ohne Obsidian (`core/img-to-md.ts`, `core/backlinks.ts`, `core/pdf-to-md.ts` …). Was sie **nicht** sieht, ist die Naht zum Host: ob die Sidebar-View im echten Workspace entsteht, ob `metadataCache` die Backlinks liefert, aus denen die Idempotenz-Anzeige folgt, und ob pdf.js mit seinem als Blob-URL eingebetteten Worker im Renderer wirklich lädt. Genau dort liegen die Fehler, die einem Nutzer zuerst begegnen.

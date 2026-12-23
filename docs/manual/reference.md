@@ -1,3 +1,9 @@
+---
+plugin: image-to-markdown
+bereich: reference
+summary: "Dry, exhaustive reference for Image to Markdown (plugin id image-to-markdown, minimum Obsidian 1.15.1, Desktop and Mobile)."
+---
+
 # Reference
 
 Dry, exhaustive reference for **Image to Markdown** (plugin id `image-to-markdown`, minimum Obsidian 1.16.2, Desktop and Mobile). For the source-level architecture and module layout, see [architecture.md](../internal/architecture.md).

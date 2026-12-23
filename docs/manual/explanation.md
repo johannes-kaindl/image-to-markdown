@@ -1,3 +1,9 @@
+---
+plugin: image-to-markdown
+bereich: explanation
+summary: "This is the why behind Image to Markdown — the reasoning that shaped its design."
+---
+
 # Understanding Image to Markdown
 
 This is the *why* behind Image to Markdown — the reasoning that shaped its design. It is meant to be read, not followed step by step. If you want to *do* something, the how-to and tutorial pages are the better starting points; this page explains the thinking those pages quietly rely on.

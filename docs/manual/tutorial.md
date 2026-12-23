@@ -1,3 +1,9 @@
+---
+plugin: image-to-markdown
+bereich: tutorial
+summary: "Hands-on, learning-oriented walkthrough of Image to Markdown."
+---
+
 # Tutorial: Your first image transcription
 
 This is a hands-on, learning-oriented walkthrough. By the end you will have taken a single note containing a scanned or photographed page and turned that image into a real, editable Markdown note — entirely on your own machine, with nothing leaving it.
