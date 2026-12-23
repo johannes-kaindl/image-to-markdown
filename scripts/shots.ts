@@ -15,7 +15,7 @@
  * ```bash
  * npm run build && npm run shots -- --setup                    # Vault aus docs/images/fixture/ bauen
  * npm run shots -- --port <port>                               # alle Bilder (Zweitinstanz laeuft schon)
- * npm run shots -- --port <port> --only hero.png,refine.png    # einzelne nachziehen
+ * npm run shots -- --port <port> --only pdf-sidebar.png,refine.png  # einzelne nachziehen
  * npm run shots -- --list                                      # Liste der Motive
  * ```
  *
@@ -223,15 +223,6 @@ async function pdfLauf(cdp: Cdp, px: number): Promise<void> {
   await steht(cdp);
 }
 
-async function hero(cdp: Cdp): Promise<void> {
-  await pdfLauf(cdp, 520);
-  await sleep(1200);
-  const box = await boxOf(cdp, ".workspace");
-  if (!box) throw new Error("hero.png — kein Workspace");
-  await schreibe(cdp, "hero.png", box);
-  await abbrechen(cdp);
-}
-
 async function pdfStreaming(cdp: Cdp): Promise<void> {
   await pdfLauf(cdp, 600);
   await hoch(cdp, async () => schreibe(cdp, "pdf-streaming.png", await streifen(cdp, ".okit-prompt-panel-actions", ".okit-prompt-panel-stream", 6)));
@@ -411,7 +402,6 @@ async function einstellungen(cdp: Cdp, port: number, vault: string, nur: Set<str
 }
 
 const MOTIVE: Record<string, (cdp: Cdp) => Promise<void>> = {
-  "hero.png": hero,
   "pdf-sidebar.png": pdfSidebar,
   "pdf-streaming.png": pdfStreaming,
   "exists-open.png": existsOpen,

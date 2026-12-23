@@ -6,7 +6,9 @@
 
 **Transkribiert Bilder und PDFs einer Notiz per lokalem Vision-LLM nach Markdown — komplett offline, nicht-destruktiv, live in die Sidebar gestreamt.**
 
-<p align="center"><img src="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/hero.png" width="820" alt="Links eine Notiz mit dreiseitigem PDF, rechts die Seitenleiste „Image transcription“ mitten im Lauf: Warteschlange mit Seite 1 fertig, Seite 2 läuft, Seite 3 wartet, das Markdown streamt ein"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/hero-clip.webp" width="800" alt="Eine Notiz mit einem Bild neben der Seitenleiste „Image transcription“ (englische Oberfläche): ein Klick auf „Transcribe“ liest das Bild, die Vorschau zeigt Überschrift und Liste, ein Klick auf „Create note“ bringt den Text in die Notiz"></p>
+
+Wartezeit gedehnt: Das Modell antwortete in 0,5 s (`qwen/qwen4-35b-a3b` in LM Studio auf einem Mac, bereits geladen); der Clip zeigt das über etwa 2 s.
 
 ## Funktionen
 

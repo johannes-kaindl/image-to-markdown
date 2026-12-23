@@ -4,15 +4,15 @@ This folder holds the screenshots referenced by [`README.md`](https://git.jkaind
 
 ## Status (2026-12-10)
 
-`hero.png`, `tutorial-sidebar.png` and `review-changes.png` show the obsidian-kit branch of 2026-12-10, the other assets obsidian-kit 0.136.0, all on Obsidian 1.15.1. Fifteen of 16 are written by `scripts/shots.ts`; `tutorial-lmstudio.png` is the one hand-captured asset (it shows LM Studio, not Obsidian).
+`tutorial-sidebar.png` and `review-changes.png` show the obsidian-kit branch of 2026-12-10, the other assets obsidian-kit 0.136.0, all on Obsidian 1.15.1. Fourteen of the 15 PNGs are written by `scripts/shots.ts`; `tutorial-lmstudio.png` is the one hand-captured asset (it shows LM Studio, not Obsidian). `hero-clip.webp` comes from `clipwerk`.
 
-**No model is involved.** Every model answer in these images comes from a local stub server (`tools/obsidian-cdp/llm-stub.ts`, maintainer-local) on `http://localhost:1235` (shown as `:1234` in the images, the default of README and manual; the recipe replaces the text on screen, not the stored setting), with texts written into the recipe to match the fixture material. The images show the user interface, not the transcription quality of any model; the model name `qwen/qwen3.6-27b` is only the label the stub reports (it determines which thinking levels the dropdown offers).
+**No model is involved in the PNGs.** Every model answer in them comes from a local stub server (`tools/obsidian-cdp/llm-stub.ts`, maintainer-local) on `http://localhost:1235` (shown as `:1234` in the images, the default of README and manual; the recipe replaces the text on screen, not the stored setting), with texts written into the recipe to match the fixture material. The images show the user interface, not the transcription quality of any model; the model name `qwen/qwen3.6-27b` is only the label the stub reports (it determines which thinking levels the dropdown offers).
 
 ## Conventions
 
-- PNG, English UI, Obsidian default theme in light mode, throwaway demo vault, nothing private.
+- PNG (except the clip), English UI, Obsidian default theme in light mode, throwaway demo vault, nothing private.
 - Captured at 2x and scaled to 1200 px width (`thinking-toggle.png`: 900 px, `exists-open.png`: 1000 px).
-- READMEs embed with `<img src="<absolute raw URL>" width="…" alt="…">` (relative paths break on community.obsidian.md); the hero is wrapped in `<p align="center">`.
+- READMEs embed with `<img src="<absolute raw URL>" width="…" alt="…">` (relative paths break on community.obsidian.md); the hero clip is wrapped in `<p align="center">`.
 - Height limit for inline images is H/W 1.6. `refine.png` is under it but long, and is embedded as a 380 px preview from `thumbs/` that links to the full file; the recipe writes the preview.
 - Budget: 400 KB per PNG, 5 MB for this folder (`npm run shots:check`).
 
@@ -20,10 +20,10 @@ This folder holds the screenshots referenced by [`README.md`](https://git.jkaind
 
 | Filename | Referenced by | Must show |
 | --- | --- | --- |
-| `hero.png` | `README.md`, `README.de.md` (top) | A note embedding a three-page PDF next to the **"Image transcription"** sidebar, mid-run: the queue with page 1 **done**, page 2 **running**, page 3 **waiting**, the live **"Thinking…"** block and streaming Markdown, **"Stop"** / **"Stop all"**. |
+| `hero-clip.webp` | `README.md`, `README.de.md` (top) | Animated clip from the maintainer's `clipwerk` repository (piece `plugins/image-to-markdown`), built from the captures in **Store listing** below, dark theme: a note with a picture, **"Transcribe"**, the preview, **"Create note"**, the text in the note. The model answer is real; the README caption names the measured and the shown waiting time. Not written by `shots.ts`. |
 | `pdf-sidebar.png` | both READMEs (Features) | The list row for the embedded PDF with the ticked checkbox and the **"Page [1] to [3]"** range, the instruction field and the **"Transcribe"** button. |
 | `pdf-streaming.png` | both READMEs (Features) | **"Refine"** / **"Stop"** / **"Stop all"**, the queue (done, running, waiting), the **"Thinking…"** block, the streamed raw Markdown and the line **"Asking … This can take minutes with local models."** |
-| `sidebar-streaming.png` | both READMEs (Features) | A **finished** run: queue row **done**, **"Done: …"**, **"Preview of round 1"** with the rendered Markdown (heading, bullet list, table) and a collapsed **"Thoughts"** block, footer **"Create note"**, **"Apply"**, **"Versions"**, **"Discard"**. The name says streaming, the image shows the result; the live stream is carried by `hero.png` and `pdf-streaming.png`. |
+| `sidebar-streaming.png` | both READMEs (Features) | A **finished** run: queue row **done**, **"Done: …"**, **"Preview of round 1"** with the rendered Markdown (heading, bullet list, table) and a collapsed **"Thoughts"** block, footer **"Create note"**, **"Apply"**, **"Versions"**, **"Discard"**. The name says streaming, the image shows the result; the live stream is carried by `pdf-streaming.png`. |
 | `describe-mode.png` | both READMEs (Features) | **"Describe"** active, the finished description with editable category and tag fields, footer **"Save description"**. |
 | `refine.png` | both READMEs (Features) | Instruction field with **"Refine"**, **"Preview of round 2"** (the list is now numbered), the **"Rounds"** list with both rounds (the second names the feedback), the footer. |
 | `exists-open.png` | both READMEs (Features) | One list row: unticked checkbox, file name, **"✓ transcript exists"**, **"open"**. |

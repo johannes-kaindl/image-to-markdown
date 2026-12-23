@@ -6,7 +6,9 @@
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/image-to-markdown/blob/main/LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/image-to-markdown/blob/main/LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/image-to-markdown?label=release)](https://github.com/johannes-kaindl/image-to-markdown/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.15.1%2B%20·%20desktop%20%26%20mobile-7c3aed)
 
-<p align="center"><img src="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/hero.png" width="820" alt="A note embedding a three-page PDF on the left, the “Image transcription” sidebar on the right mid-run: a queue with page 1 done, page 2 running and page 3 waiting, and the Markdown streaming in"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/hero-clip.webp" width="800" alt="A note with a picture next to the “Image transcription” sidebar: a click on “Transcribe” reads the picture, the preview shows a heading and a list, and a click on “Create note” puts that text into the note"></p>
+
+Waiting time stretched: the model answered in 0.5 s (`qwen/qwen4-35b-a3b` in LM Studio on a Mac, already loaded); the clip shows it over about 2 s.
 
 ## Features
 
