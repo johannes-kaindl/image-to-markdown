@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+## [0.42.4] — 2026-12-23
+
 ### Fixed
 
 - When the endpoint you chose is switched off, deleted or has no key, no image goes to another endpoint. Nothing is sent; the sidebar, the provider API and `check-connection` say why.
