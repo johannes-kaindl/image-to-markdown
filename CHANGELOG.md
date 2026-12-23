@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+## [0.42.6] — 2026-12-23
+
 ### Fixed
 
 - Docs: name the Apple Shortcut path as the other way an image leaves the plugin; minimum Obsidian 1.16.2.
