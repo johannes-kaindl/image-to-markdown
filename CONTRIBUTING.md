@@ -1,6 +1,6 @@
 # Contributing to Image to Markdown
 
-Thanks for your interest in improving **Image to Markdown** — an Obsidian plugin that transcribes the images in a note to Markdown with a local vision LLM, fully offline and non-destructive.
+Thanks for your interest in improving **Image to Markdown** — an Obsidian plugin that transcribes the images in a note to Markdown with a vision LLM you choose (local by default), non-destructive.
 
 Contributions of all sizes are welcome: bug reports, fixes, docs, and features. Before you start, please skim [`AGENTS.md`](AGENTS.md) in the repo root — it holds the detailed engineering conventions — and [`docs/internal/architecture.md`](docs/internal/architecture.md) for the architecture and module layout. This document is the contributor-facing summary. The conventions below follow the workspace's leading **comply-or-explain** convention: deviate when you have a good reason, and say why in the PR.
 

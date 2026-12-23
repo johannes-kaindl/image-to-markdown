@@ -4,7 +4,7 @@
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/image-to-markdown/blob/main/LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/image-to-markdown/blob/main/LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/image-to-markdown?label=release)](https://github.com/johannes-kaindl/image-to-markdown/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.15.1%2B%20·%20desktop%20%26%20mobile-7c3aed)
 
-**Transkribiert Bilder und PDFs einer Notiz per lokalem Vision-LLM nach Markdown — komplett offline, nicht-destruktiv, live in die Sidebar gestreamt.**
+**Transkribiert Bilder und PDFs einer Notiz mit einem Vision-LLM deiner Wahl nach Markdown — standardmäßig lokal, nicht-destruktiv, live in die Sidebar gestreamt.**
 
 <p align="center"><img src="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/hero-clip.webp" width="800" alt="Eine Notiz mit einem Bild neben der Seitenleiste „Image transcription“ (englische Oberfläche): ein Klick auf „Transcribe“ liest das Bild, die Vorschau zeigt Überschrift und Liste, ein Klick auf „Create note“ bringt den Text in die Notiz"></p>
 
@@ -12,17 +12,17 @@ Wartezeit gedehnt: Das Modell antwortete in 0,5 s (`qwen/qwen4-35b-a3b` in LM St
 
 ## Funktionen
 
-- Transkribiert **Bilder und PDFs** einer Notiz über ein beliebiges OpenAI-kompatibles lokales Vision-Modell
+- Transkribiert **Bilder und PDFs** einer Notiz über ein beliebiges OpenAI-kompatibles Vision-Modell (standardmäßig lokal)
 - **Beschreiben-Modus** — ein Umschalter „Beschreiben" neben „Transkribieren" erzeugt statt eines Transkripts eine Beschreibung, ideal für textarme Bilder (Fotos, Diagramme, Whiteboards), damit du sie über die Suche wiederfindest; nicht-destruktiv, zeigt Bild + Beschreibung zusammen mit editierbarer Kategorie (aus einer konfigurierbaren Taxonomie) und freien Tags; Transkript und Beschreibung zum selben Bild koexistieren unabhängig
 - **Nachbessern per Feedback** — eingeben, was sich ändern soll („diese Tabelle als GFM", „Überschriften-Ebene falsch"), und das Modell schreibt das Transkript neu; jede Runde bleibt in der Liste „Runden“, du wählst, welche geschrieben wird; funktioniert auch, nachdem die Notiz schon geschrieben wurde (läuft über das Diff-Gate weiter unten)
 - **Live-Streaming** in die Sidebar — das Markdown erscheint während der Modellgenerierung
-- **PDF-Seitenbereiche** — wählbare Seiten zum Transkribieren; pdf.js ist gebündelt, vollständig offline
+- **PDF-Seitenbereiche** — wählbare Seiten zum Transkribieren; pdf.js ist gebündelt, nichts wird von einem CDN geladen
 - **Born-digital PDFs** — Seiten mit echtem Text-Layer werden als exakter Text (kein Bild) ans Modell geschickt und nach Markdown formatiert: schneller und ohne OCR-Fehler; Scan-/Figuren-Seiten fallen aufs Vision-Modell zurück. In den Einstellungen abschaltbar
 - **Idempotent** — eine Transkript-Notiz pro Quelle, keine Duplikate; Neu-Transkription ist opt-in
 - **Änderungen prüfen vor dem Überschreiben** — die einzige Operation, die vorhandenen Text ersetzt (opt-in Neu-Transkription), öffnet vorher einen Prüf-Dialog mit einer Karte je Änderung zum Annehmen, Ablehnen oder Kommentieren; der vorherige Stand ist gesichert und über „Stände dieser Datei“ zurückzuholen
 - **Ergebnisse überstehen einen Notizwechsel** — solange ein Ergebnis nicht geschrieben ist, bleibt die Seitenleiste auf seiner Notiz, bis du schreibst oder verwirfst; „Verwerfen“ räumt es weg, und beim Schließen der Ansicht kommt eine Rückfrage
 - **Zweisprachig** — Obsidians Spracheinstellung (English / Deutsch) steuert die Oberfläche automatisch
-- **Nicht-destruktiv** — Quellnotizen werden nie überschrieben; Embeds werden ersetzt, Originale bleiben erhalten
+- **Nicht-destruktiv** — in der Quellnotiz wird nur der Bild- oder PDF-Embed ersetzt; die Bild- und PDF-Dateien bleiben unverändert
 - **Eigenständige Dateien** — eine PDF oder ein Bild direkt in Obsidian öffnen, und die Sidebar behandelt *diese Datei* als Quelle — keine umgebende Notiz nötig
 - **Prompt-Presets** — ein Wähler neben dem Modell in der Sidebar: ein „Standard"-Preset (dein editierbarer Prompt) plus feste Modi für Tabellen → Markdown, Handschrift, Mathe → LaTeX und Quellcode; die Wahl bleibt erhalten. Bei einem lokalen Vision-Modell ist der Prompt der wichtigste Qualitätshebel. (Bildbeschreibung gewünscht? Dafür gibt es jetzt den Beschreiben-Modus oben.)
 - **Endpoint-Fallback-Liste** — eine geordnete Liste von Vision-Endpunkten konfigurieren (API-Schlüssel optional, im Schlüsselbund von Obsidian statt in der `data.json`); das Plugin pingt sie der Reihe nach und nutzt den ersten erreichbaren automatisch — eine einzige gesyncte Config funktioniert auf allen Geräten und Netzen
@@ -63,7 +63,7 @@ Wartezeit gedehnt: Das Modell antwortete in 0,5 s (`qwen/qwen4-35b-a3b` in LM St
 
 ### Im Detail
 
-Image to Markdown wandelt eingebettete Bilder und PDFs einer Obsidian-Notiz — Scans, Screenshots, fotografierte Seiten — mit einem OpenAI-kompatiblen Vision-Modell auf der eigenen Maschine in editierbares Markdown um. Nichts verlässt den Rechner. Die Quellnotiz wird nie überschrieben: jedes Bild und jede PDF bekommt eine eigene Transkript-Notiz, und der Original-Embed wird durch einen Embed dieser neuen Notiz ersetzt — kein Datenverlust, keine Duplikate, nichts an Cloud oder Dritte.
+Image to Markdown wandelt eingebettete Bilder und PDFs einer Obsidian-Notiz — Scans, Screenshots, fotografierte Seiten — mit einem OpenAI-kompatiblen Vision-Modell in editierbares Markdown um. Die Bilder gehen an den Endpunkt, den du wählst: auf dem eigenen Rechner (Voreinstellung), im eigenen Netz oder bei einem gehosteten Anbieter. Der Text der Quellnotiz wird nicht umgeschrieben: jedes Bild und jede PDF bekommt eine eigene Transkript-Notiz, und der Original-Embed wird durch einen Embed dieser neuen Notiz ersetzt — kein Datenverlust, keine Duplikate.
 
 - **Sidebar-View.** Das Ribbon-Icon `scan-text` (Label „Image → Markdown") öffnet die Sidebar „Bildtranskription". Sie zeigt alle eingebetteten Bilder der aktiven Notiz als Checkbox-Liste (alle vorausgewählt; nicht unterstützte Formate deaktiviert). „Transkribieren" stellt die ausgewählten Bilder in eine Warteschlange und streamt die Antwort des Vision-Modells **live**, ein Bild nach dem anderen; „Abbrechen" beendet das laufende, „Alle abbrechen" die ganze Warteschlange, Gescheitertes lässt sich erneut anstoßen („Fehlgeschlagene erneut"). Jedes fertige Ergebnis ist eine Runde mit gerenderter Vorschau, aufklappbarem Block „Gedanken" und Kopier-Knöpfen. Darunter schreibt „Notiz anlegen" (bzw. „Notiz aktualisieren") die gewählte Runde, „Anwenden" alle fertigen Ergebnisse, „Stände" zeigt frühere Stände der Notiz, „Verwerfen" wirft die Ergebnisse weg. Ein Textfeld nimmt einen zusätzlichen Hinweis für den Lauf auf. Nach dem Schreiben fällt das behandelte Bild beim Re-Scan aus der Liste.
 - **Beschreiben-Modus.** Ein Umschalter über der Dateiliste — „Transkribieren" / „Beschreiben" — bestimmt, was ein Lauf tut: statt Text aus einem Bild zu ziehen, erzeugt „Beschreiben" eine Beschreibung, ideal für textarme Bilder (Fotos, Diagramme, Whiteboards), damit du sie über die Suche wiederfindest, obwohl kein Text drinsteht. Das Ergebnis ist nicht-destruktiv und kommt mit editierbarer **Kategorie** (aus einer konfigurierbaren Taxonomie, als Vorschlagsliste angeboten) und freien **Tags** — beides editierbar, bevor du auf „Beschreibung speichern" klickst. Transkript und Beschreibung zum selben Bild koexistieren unabhängig.
@@ -94,7 +94,7 @@ Sichtbares Thinking: `reasoning_content` aus dem Stream plus inline `<think>`-Ta
 ## Voraussetzungen
 
 - Obsidian 1.15.1+ (Desktop oder Mobile).
-- Ein OpenAI-kompatibler lokaler Server mit einem **vision-fähigen** Modell — z.B. [LM Studio](https://lmstudio.ai), [Ollama](https://ollama.com) oder ein MLX-Server. In den Einstellungen konfigurierbar; nichts verlässt die Maschine (offline-first, keine Cloud, kein VPN).
+- Ein OpenAI-kompatibler Server mit einem **vision-fähigen** Modell, meist ein lokaler — z.B. [LM Studio](https://lmstudio.ai), [Ollama](https://ollama.com) oder ein MLX-Server. In den Einstellungen konfigurierbar; bei einem lokalen Server bleiben die Bilder auf dem Rechner, bei einem Server im Netz oder einem gehosteten Anbieter gehen sie dorthin.
 
 ## Installation
 
@@ -143,6 +143,8 @@ Die Einstellungen beginnen mit einer Übersicht aus Unterseiten — **Erkennung*
 | **Eingebetteten PDF-Text nutzen** | An | Hat eine born-digital PDF-Seite einen echten Text-Layer, wird ihr exakter Text ans Modell geschickt und nach Markdown formatiert, statt ein gerendertes Bild zu OCR'en — schneller und ohne OCR-Fehler. Scan-/Figuren-Seiten fallen aufs Vision-Modell zurück. |
 | **Beschreibungs-Kategorien** | Eine eingebaute Liste, editierbar | Die feste Menge an Kategorien, die dem Modell im Beschreiben-Modus angeboten wird (ein Feld pro Kategorie, hinzufügen/entfernen wie bei der Endpoint-Liste). |
 | **Frontmatter-Mapping** | Die Standard-Keys des Plugins | Jeden Frontmatter-Schlüssel der erzeugten Notizen — und den `type`-Wert — an dein eigenes Vault-Schema anpassen (z. B. `kind` → `type`), einheitlich für Transkript-, PDF- und Beschreibungs-Notizen. Beim späteren Ändern eines Keys wird eine **vaultweite Migration** der bestehenden Notizen angeboten (Diff-Vorschau pro Notiz + doppelte Bestätigung). |
+
+**Live-Strom und CORS:** Die Antwort erscheint nur dann Wort für Wort, wenn der Server Anfragen aus Obsidian erlaubt (CORS). In LM Studio in den Server-Einstellungen **Enable CORS** einschalten, für Ollama `OLLAMA_ORIGINS=app://obsidian.md*` setzen. Ohne das funktioniert das Plugin trotzdem: Es holt die fertige Antwort am Stück.
 
 <img src="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/frontmatter-mapping.png" width="820" alt="Die Einstellungs-Seite „Frontmatter mapping“ mit je einem Textfeld pro Frontmatter-Schlüssel und den beiden kind-Werten">
 
@@ -239,7 +241,7 @@ Das kanonische Repository liegt auf [Forgejo](https://git.jkaindl.de/jkaindl/ima
 
 ## Sicherheit
 
-Bilddaten werden ausschließlich an den vom Nutzer konfigurierten **lokalen** Endpoint gesendet — keine Telemetrie, nichts an Cloud oder Dritte. Der Vertrauensanker ist der lokale Server, den der Nutzer kontrolliert.
+Bilddaten (und bei PDFs mit Textebene der Seitentext) gehen an den Endpunkt, den du einträgst oder wählst: ein lokaler Server, einer im eigenen Netz oder ein gehosteter Anbieter. Es gibt keine Telemetrie. Ein Claude-Eintrag (Anthropic-API) des LLM Endpoint Managers wird nur genutzt, wenn du ihn von Hand wählst.
 
 Sicherheitslücken bitte **nicht** öffentlich als Issue melden, sondern per E-Mail an [code@jkaindl.de](mailto:code@jkaindl.de) (gerne PGP-verschlüsselt).
 

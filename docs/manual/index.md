@@ -1,6 +1,6 @@
 # Image to Markdown — Manual
 
-Transcribe the images and PDFs in a note to Markdown with a local vision LLM — fully offline, non-destructive, streaming live into the sidebar.
+Transcribe the images and PDFs in a note to Markdown with a vision LLM you choose — local by default, non-destructive, streaming live into the sidebar.
 
 This manual is organized along the four [Diátaxis](https://diataxis.fr/) quadrants. Each quadrant serves a different need: pick the one that matches what you are trying to do right now.
 
@@ -22,7 +22,7 @@ The manual is written in English. The plugin's interface, however, is bilingual 
 
 ### [Explanation](explanation.md)
 
-*Understanding-oriented.* The design and rationale behind the plugin: why transcription is non-destructive and idempotent (one transcript note per image or PDF; the source embed is replaced by an embed of the new note), why the endpoint is normalized so a trailing `/v1` does not become `…/v1/v1/…`, and why nothing ever leaves your machine. Module and source layout live in [architecture.md](../internal/architecture.md), not here.
+*Understanding-oriented.* The design and rationale behind the plugin: why transcription is non-destructive and idempotent (one transcript note per image or PDF; the source embed is replaced by an embed of the new note), why the endpoint is normalized so a trailing `/v1` does not become `…/v1/v1/…`, and why your images go only to the endpoint you choose. Module and source layout live in [architecture.md](../internal/architecture.md), not here.
 
 ## Not sure where to start?
 

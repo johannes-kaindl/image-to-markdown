@@ -132,6 +132,7 @@ The default endpoint targets LM Studio's local server on port `1234`. An MLX ser
 
 Notes:
 
+- For the live stream, switch on **Enable CORS** in LM Studio's server settings (Ollama: `OLLAMA_ORIGINS=app://obsidian.md*`). Without it the answer arrives in one piece.
 - Enter the base URL **without** a trailing `/v1`. The client appends `/v1` itself; a trailing `/v1` is stripped automatically, and both forms are accepted.
 - A wrong path used to produce a silently empty transcript, because LM Studio answers wrong paths with HTTP 200 and an error body rather than a real error. Using the correct base URL avoids this.
 

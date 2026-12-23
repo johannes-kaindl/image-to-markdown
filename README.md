@@ -2,7 +2,7 @@
 
 > 🇬🇧 English · [🇩🇪 Deutsch](https://github.com/johannes-kaindl/image-to-markdown/blob/main/README.de.md)
 
-**Transcribe images and PDFs in a note to Markdown with a local vision LLM — fully offline, non-destructive, streaming live into the sidebar.**
+**Transcribe images and PDFs in a note to Markdown with a vision LLM you choose — local by default, non-destructive, streaming live into the sidebar.**
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/image-to-markdown/blob/main/LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/image-to-markdown/blob/main/LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/image-to-markdown?label=release)](https://github.com/johannes-kaindl/image-to-markdown/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.15.1%2B%20·%20desktop%20%26%20mobile-7c3aed)
 
@@ -12,17 +12,17 @@ Waiting time stretched: the model answered in 0.5 s (`qwen/qwen4-35b-a3b` in LM 
 
 ## Features
 
-- Transcribes **images and PDFs** embedded in a note via any OpenAI-compatible local vision model
+- Transcribes **images and PDFs** embedded in a note via any OpenAI-compatible vision model (local by default)
 - **Describe mode** — a "Describe" switch next to "Transcribe" generates a description instead of a transcript, ideal for text-sparse images (photos, diagrams, whiteboards) so you can find them again through search; non-destructive, shows image + description together with an editable category (from a configurable taxonomy) and free tags; a transcript and a description for the same image coexist independently
 - **Refine with feedback** — type what should change ("this table as GFM", "wrong heading level") and the model rewrites the transcript; every round stays in the “Rounds” list, you pick which one to write; works after the note has already been written too (goes through the diff gate below)
 - **Streaming live** into a sidebar — watch the Markdown appear as the model generates
-- **PDF page ranges** — pick which pages to transcribe; pdf.js is bundled, fully offline
+- **PDF page ranges** — pick which pages to transcribe; pdf.js is bundled, nothing is fetched from a CDN
 - **Born-digital PDFs** — pages with a real text layer are sent to the model as exact text (not an image) to format as Markdown: faster and without OCR errors; scanned/figure pages fall back to the vision model. Toggle in settings
 - **Idempotent** — one transcript note per source, no duplicates; re-transcribe is opt-in
 - **Review changes before overwriting** — the one operation that replaces existing text (an opt-in re-transcribe) opens a review dialog first, with one card per change that you accept, reject or comment; the previous version is saved and can be brought back under “Versions of this file”
 - **Results survive note switches** — while a result is not written yet, the sidebar stays on its note until you write or discard it; “Discard” clears it explicitly, and closing the view asks first
 - **Bilingual** — Obsidian's language setting (English / Deutsch) drives the UI automatically
-- **Non-destructive** — source notes are never overwritten; embeds are replaced, originals untouched
+- **Non-destructive** — in your source note only the image or PDF embed is replaced; the image and PDF files stay untouched
 - **Standalone files** — open a PDF or image directly in Obsidian and the sidebar treats *that file* as the source, no surrounding note required
 - **Prompt presets** — a sidebar picker next to the model: a "Default" preset (your editable prompt) plus fixed modes for tables → Markdown, handwriting, math → LaTeX and source code; the choice is sticky. With a local vision model the prompt is the main quality lever. (Need an image description instead? Use Describe mode above.)
 - **Endpoint fallback list** — configure an ordered list of Vision endpoints, each with an optional API key and its **model** (the vision-capable one, e.g. Qwen2-VL; a dropdown filled from the endpoint, a text field while it is offline) (kept in Obsidian's keychain, not in `data.json`); the plugin pings them in order and uses the first reachable one automatically, so a single synced config works across devices, networks and hosted providers
@@ -63,7 +63,7 @@ Waiting time stretched: the model answered in 0.5 s (`qwen/qwen4-35b-a3b` in LM 
 
 ### In detail
 
-Image to Markdown turns the embedded images and PDFs of an Obsidian note — scans, screenshots, photographed pages — into editable Markdown using an OpenAI-compatible vision model that runs on your own machine. Nothing leaves your computer, and your source note is never overwritten: each image or PDF gets its own transcript note, and the original embed is simply replaced by an embed of that new note.
+Image to Markdown turns the embedded images and PDFs of an Obsidian note — scans, screenshots, photographed pages — into editable Markdown using an OpenAI-compatible vision model. Your images go to the endpoint you choose: on your own machine (the default), in your network, or a hosted provider. The text of your source note is not rewritten: each image or PDF gets its own transcript note, and the original embed is simply replaced by an embed of that new note.
 
 - **Sidebar view.** A ribbon icon (`scan-text`, label "Image → Markdown") opens the "Image transcription" view. It lists every embedded image of the active note as a checkbox list — all preselected, with unsupported formats disabled. **"Transcribe"** puts the selected images into a queue and streams the vision model's answer **live**, one image after another; **"Stop"** ends the current one, **"Stop all"** the whole queue, and failed entries can be retried (**"Retry failed"**). Each finished result is a round with a rendered preview, a collapsible **"Thoughts"** block and copy buttons. Below it, **"Create note"** (or **"Update note"**) writes the selected round, **"Apply"** writes every finished result, **"Versions"** shows earlier versions of the note and **"Discard"** drops the results. A free-text field takes an additional hint for the run. After a transcript is written, the handled image drops out of the list on the next scan.
 - **Describe mode.** A switch above the file list — **"Transcribe"** / **"Describe"** — changes what a run does: instead of pulling text out of an image, **"Describe"** generates a description, ideal for text-sparse images (photos, diagrams, whiteboards) so you can find them again through search even though they contain no text. The result is non-destructive and comes with an editable **Category** (drawn from a configurable taxonomy, offered as a datalist) and free-form **Tags** — both editable before you click **"Save description"**. A transcript and a description for the same image coexist independently.
@@ -95,7 +95,7 @@ Reasoning models that emit `reasoning_content` in the stream, or inline `<think>
 ## Requirements
 
 - **Obsidian 1.15.1+** (desktop or mobile).
-- **An OpenAI-compatible local server running a vision-capable model** (e.g. [LM Studio](https://lmstudio.ai)). New to local LLMs? The **[local LLM setup guide](https://jkaindl.de/uplink/llm-setup/)** walks you through server, model and mobile access end to end. The endpoint and model are configured in the plugin settings. Nothing leaves your machine: offline-first, no cloud, no VPN required.
+- **An OpenAI-compatible server running a vision-capable model**, usually a local one (e.g. [LM Studio](https://lmstudio.ai)). New to local LLMs? The **[local LLM setup guide](https://jkaindl.de/uplink/llm-setup/)** walks you through server, model and mobile access end to end. The endpoint and model are configured in the plugin settings. With a local server your images stay on your machine; with a server in your network or a hosted provider they are sent there.
 
 ## Install
 
@@ -144,6 +144,8 @@ Open **Settings → Community plugins → Image to Markdown**. The settings star
 | **Use embedded PDF text** | For born-digital PDF pages with a real text layer, send the exact text to the model to format as Markdown instead of OCR-ing a rendered image — faster and without OCR errors. Scan/figure pages fall back to the vision model. | On |
 | **Description categories** | The fixed set of categories offered to the model in Describe mode (one per field, add/remove like the endpoint list). | A built-in list in the interface language of the time you installed (Photo, Diagram, Screenshot, Handwriting, Whiteboard, Table, Other), editable; a saved list is never rewritten |
 | **Frontmatter mapping** | Remap every frontmatter key written into generated notes — and the `type` value — to your own vault schema (e.g. `kind` → `type`), consistently across transcript, PDF and description notes. Changing a key later offers a **vault-wide migration** of existing notes (per-note diff preview + double confirmation). | The plugin's default keys |
+
+**Live stream and CORS:** the answer appears word by word only if the server allows requests from Obsidian (CORS). In LM Studio switch on **Enable CORS** in the server settings; for Ollama set `OLLAMA_ORIGINS=app://obsidian.md*`. Without it the plugin still works: it fetches the finished answer in one piece.
 
 <img src="https://raw.githubusercontent.com/johannes-kaindl/image-to-markdown/main/docs/images/frontmatter-mapping.png" width="820" alt="The “Frontmatter mapping” settings page with one text field per frontmatter key and the two kind values">
 
@@ -239,7 +241,7 @@ Contributions are welcome. Please read [CONTRIBUTING.md](https://github.com/joha
 
 ## Security
 
-Image data is sent exclusively to the **local** endpoint you configure — no telemetry, nothing to the cloud or third parties. The trust anchor is the local server you control.
+Image data (and, for PDFs with a text layer, the page text) goes to the endpoint you configure or choose: a local server, one in your network, or a hosted provider. There is no telemetry. A Claude (Anthropic API) entry from the LLM Endpoint Manager is only used when you pick it by hand.
 
 Please **don't** report security vulnerabilities as a public issue — email [code@jkaindl.de](mailto:code@jkaindl.de) instead (PGP welcome). See [SECURITY.md](https://github.com/johannes-kaindl/image-to-markdown/blob/main/SECURITY.md).
 

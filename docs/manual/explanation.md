@@ -4,19 +4,19 @@ This is the *why* behind Image to Markdown — the reasoning that shaped its des
 
 Image to Markdown transcribes the images embedded in a note into Markdown using a **local** vision-capable LLM. Every design decision below follows from a small set of convictions: your notes are yours, a transcription should never put your existing text at risk, and you should be able to *see* the model working. The sections that follow unpack each of those.
 
-## Why local and offline
+## Why local by default
 
-The plugin talks only to an OpenAI-compatible vision endpoint that **you** configure and run — for example [LM Studio](https://lmstudio.ai), [Ollama](https://ollama.com), or an MLX server on your own machine. Image data goes to that endpoint and nowhere else. There is no cloud service in the loop, no telemetry, and no VPN to stand up; the plugin works fully offline.
+The plugin talks only to an OpenAI-compatible vision endpoint that **you** configure and run — for example [LM Studio](https://lmstudio.ai), [Ollama](https://ollama.com), or an MLX server on your own machine. Image data goes to that endpoint and nowhere else. With a local server there is no cloud service in the loop and the plugin works without an internet connection; there is no telemetry. If you enter a server in your network or a hosted provider instead, your images go there.
 
 This is a deliberate stance rather than a missing feature. The images you are most likely to transcribe — scanned letters, photographed pages of a notebook, screenshots of private documents — are exactly the material you would least want to hand to a third-party API. Keeping the work local means the question *"where did my data go?"* has a single, boring, trustworthy answer: to the server you started, on hardware you control.
 
-That local server is the **trust anchor** of the whole design. The plugin does not ask you to trust Anthropic, a model host, or the plugin author with your image content; it asks you to trust the endpoint you already decided to run. Everything else — the requests, the streamed responses, the notes that get written — is downstream of that one decision, and you made it. The security posture is covered more formally in [`../../SECURITY.md`](../../SECURITY.md), but the short version is: the vault is the only place your transcripts live, and the endpoint you chose is the only place your images travel. That endpoint is local unless you decide otherwise: with the LLM Endpoint Manager you can add a Claude (Anthropic API) entry and pick it by hand, and then your images go to Anthropic. "Automatic" never picks it.
+That local server is the **trust anchor** of the whole design. The plugin does not ask you to trust Anthropic, a model host, or the plugin author with your image content; it asks you to trust the endpoint you already decided to run. Everything else — the requests, the streamed responses, the notes that get written — is downstream of that one decision, and you made it. The security posture is covered more formally in [`../../SECURITY.md`](../../SECURITY.md), but the short version is: the vault is the only place your transcripts live, and the endpoint you chose is the only place your images travel. That endpoint is local unless you decide otherwise: you can enter a server elsewhere, or add a Claude (Anthropic API) entry with the LLM Endpoint Manager and pick it by hand, and then your images go to Anthropic. "Automatic" never picks it.
 
 A practical consequence worth internalising: because *you* choose the endpoint and model, quality and behaviour are yours to tune. A small model on a laptop and a large model on a workstation produce different transcripts from the same page, and neither is the plugin's "opinion" — they are your model's. More on that in *On choosing models and endpoints* below.
 
 ## Why non-destructive and idempotent
 
-The single most important promise the plugin makes is that **your original note is never overwritten**. When you transcribe an image, the plugin does two distinct things:
+The single most important promise the plugin makes is that **your original note is never rewritten**. When you transcribe an image, the plugin does two distinct things:
 
 1. It writes **one transcript note per image** — a new file containing the Markdown the model produced, with a `transcribed_by` frontmatter field recording the model that actually did the work.
 2. It **replaces the image embed** in the source note with an embed of that new transcript note. The surrounding text you wrote by hand is left exactly as it was.

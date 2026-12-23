@@ -3,7 +3,7 @@
   "name": "Image to Markdown",
   "version": "0.42.4",
   "minAppVersion": "1.15.1",
-  "description": "Transcribe images and PDFs in a note to Markdown with a local vision LLM — fully offline, non-destructive, streaming into the sidebar.",
+  "description": "Transcribe images and PDFs in a note to Markdown with a vision LLM you choose — local by default, non-destructive, streaming into the sidebar.",
   "author": "Johannes Kaindl",
   "authorUrl": "https://github.com/johannes-kaindl",
   "helpUrl": "https://git.jkaindl.de/jkaindl/image-to-markdown",
