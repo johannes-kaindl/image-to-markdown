@@ -10,7 +10,7 @@
  * ohne die der Strom des Plugins ausbleibt). Kein Text wird bearbeitet.
  *
  * Zwei Fehlerarten, nie vermischt: **Modell daneben** (`Error`: Text oder Lauf passt nicht, neuer Anlauf, gezählt) und
- * **Treiber erkennt den Zustand nicht** (`ErkennungsFehler`: sofort rot, Abbruch, HTML der Stelle nach `LISTING_DIAGNOSE`).
+ * **Treiber erkennt den Zustand nicht** (`ErkennungsFehler`: sofort rot, Abbruch, Fensterbild und HTML nach `LISTING_DIAGNOSE`).
  *
  * ```bash
  * npm run build && npm run shots -- --setup
@@ -33,9 +33,9 @@ import { corsDurchreicher, type CorsDurchreicher } from "../../../tools/obsidian
 import { bereichSetzen, dunkelBereit, herkunftAus, nimmMotiv, schriftAn, sequenzSchrift, type Herkunft, type Motiv } from "../../../tools/obsidian-cdp/listing.js";
 import type { Schritt } from "../../../tools/obsidian-cdp/sequenz.js";
 import { aufnehmen, ergebnisSchreiben } from "../../../tools/obsidian-cdp/sequenz-aufnahme.js";
-import type { Rect } from "../../../tools/obsidian-cdp/shot.js";
+import { capture, type Rect } from "../../../tools/obsidian-cdp/shot.js";
 import { requireEigenerBuild, stagingVaultDir } from "../../../tools/obsidian-cdp/vault.js";
-import { CLIP, kurzName, mussLaden, schriftImClip, textFehler, type GeladenesModell, type Textart, type VorhandenesModell } from "./listing-kern.js";
+import { CLIP, kurzName, lageAblegen, mussLaden, schriftImClip, textFehler, type GeladenesModell, type Textart, type VorhandenesModell } from "./listing-kern.js";
 
 const PLUGIN_ID = "image-to-markdown";
 const REPO_NAME = "image-to-markdown";
@@ -75,9 +75,11 @@ const ablage = (): string => env.LISTING_DIAGNOSE ?? join(cwd(), OUT_DIR);
 class ErkennungsFehler extends Error {}
 
 async function unerkannt(cdp: Cdp, was: string): Promise<ErkennungsFehler> {
-  const html = await cdp.evaluate<string>(`return (document.querySelector(${q(SIDEBAR)}) ?? document.querySelector(".workspace"))?.outerHTML ?? document.body.outerHTML;`).catch(() => "");
+  const html = await cdp.evaluate<string>(`return (document.querySelector(".workspace") ?? document.body).outerHTML;`).catch(() => "");
+  const bild = await capture(cdp).catch(() => null);
   mkdirSync(ablage(), { recursive: true });
   writeFileSync(join(ablage(), "unerkannt.html"), html);
+  if (bild) writeFileSync(join(ablage(), "unerkannt.png"), bild);
   return new ErkennungsFehler(was);
 }
 
@@ -221,6 +223,32 @@ async function rolle(cdp: Cdp, selektor: string, rand = 8): Promise<void> {
   await sleep(350);
 }
 
+/**
+ * Für die eingebettete Notiz: warten, bis alle Bilder geladen sind und `selektor` stillsteht, dann JEDEN rollenden Vorfahren so weit
+ * rollen, dass `selektor` mit `rand` oben steht. Am Ende der Notiz bleibt der Rollweg stehen, das Folgende ist dann ohnehin zu sehen.
+ */
+async function rolleNachOben(cdp: Cdp, selektor: string, rand = 12): Promise<void> {
+  await warte(cdp, `[...document.querySelectorAll(${q(`${LESEN} img`)})].every((i) => i.complete && i.naturalWidth > 0)`, "nicht alle Bilder der Notiz sind geladen");
+  const ok = await cdp.evaluate<boolean>(`
+    const finde = () => document.querySelector(${q(selektor)});
+    let vorher = null, ruhig = 0;
+    for (let i = 0; i < 40 && ruhig < 3; i++) {
+      const y = finde()?.getBoundingClientRect().y ?? null;
+      ruhig = y !== null && y === vorher ? ruhig + 1 : 0;
+      vorher = y;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    const el = finde();
+    if (!el || ruhig < 3) return false;
+    for (let s = el.parentElement; s; s = s.parentElement) {
+      if (s.scrollHeight > s.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(s).overflowY)) s.scrollTop += el.getBoundingClientRect().top - s.getBoundingClientRect().top - ${rand};
+    }
+    return true;
+  `);
+  if (!ok) throw await unerkannt(cdp, `${selektor} fehlt in der Notiz oder steht nicht still`);
+  await sleep(350);
+}
+
 const rectVon = (cdp: Cdp, selektor: string): Promise<Rect | null> =>
   cdp.evaluate<Rect | null>(`const e = [...document.querySelectorAll(${q(selektor)})].find((x) => x.getBoundingClientRect().width > 1); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height };`);
 
@@ -233,7 +261,8 @@ async function rectMuss(cdp: Cdp, selektor: string): Promise<Rect> {
 async function ganzIm(cdp: Cdp, box: Rect, selektor: string): Promise<void> {
   const r = await rectMuss(cdp, selektor);
   if (r.x < box.x - 1 || r.y < box.y - 1 || r.x + r.width > box.x + box.width + 1 || r.y + r.height > box.y + box.height + 1) {
-    throw await unerkannt(cdp, `${selektor} steht nicht ganz im Ausschnitt`);
+    const masse = (x: Rect): string => [x.x, x.y, x.width, x.height].map(Math.round).join(",");
+    throw await unerkannt(cdp, `${selektor} steht nicht ganz im Ausschnitt (Stelle ${masse(r)}; Ausschnitt ${masse(box)}; x,y,Breite,Höhe)`);
   }
 }
 
@@ -361,7 +390,8 @@ async function mitAnlaeufen<T>(name: string, anlaeufe: number, lauf: (n: number)
     try {
       return await lauf(n);
     } catch (e) {
-      if (e instanceof ErkennungsFehler) throw e;
+      // Ein Fehler mit `code` kommt vom System (Datei, Netz des Treibers), nicht vom Modell: kein neuer Anlauf.
+      if (e instanceof ErkennungsFehler || (e as NodeJS.ErrnoException).code) throw e;
       letzter = e as Error;
       console.log(`      · ${name}, Anlauf ${n}: ${letzter.message}`);
     }
@@ -525,7 +555,7 @@ async function lageSchreiben(cdp: Cdp, name: string, box: Rect, dichte: number):
     }
     return aus;
   `);
-  writeFileSync(join(cwd(), OUT_DIR, `${name}.lage.json`), `${JSON.stringify(stellen, null, 2)}\n`);
+  lageAblegen(join(cwd(), OUT_DIR), name, stellen);
 }
 
 const motiv = (v: Vorlage, mobil: boolean): Motiv<Cdp> => {
@@ -626,12 +656,16 @@ async function sequenz(cdp: Cdp, s: typeof BREIT, herkunft: Herkunft): Promise<s
         await cdp.evaluate(`document.querySelectorAll(".notice").forEach((n) => n.remove()); return true;`);
       } },
       { key: "Notiz", kind: "key", target: "notiz", halt: 1, aktion: async () => {
-        const letzter = `${LESEN} .markdown-embed li:last-of-type`;
-        const r = await rectMuss(cdp, letzter);
-        // Passt die Liste nicht ganz ins Fenster, rollt der Treiber die Notiz so weit wie ein Nutzer.
-        if (r.y + r.height > box.y + box.height - 8) await rolle(cdp, `${LESEN} .markdown-embed`, 4);
-        await ganzIm(cdp, box, letzter);
-        await lage("notiz", `${LESEN} .markdown-embed`);
+        // Bild, Einbettung und Liste passen nicht zusammen ins Fenster: die Notiz rollt wie von Hand bis zur Überschrift der Transkription.
+        const embed = `${LESEN} .markdown-embed`;
+        const hatUeberschrift = await cdp.evaluate<boolean>(`return !!document.querySelector(${q(`${embed} h1`)});`);
+        const anfang = `${embed} ${hatUeberschrift ? "h1" : "ul"}`;
+        await rolleNachOben(cdp, anfang);
+        await ganzIm(cdp, box, anfang);
+        await ganzIm(cdp, box, `${embed} li:last-of-type`);
+        const oben = await rectMuss(cdp, anfang);
+        const liste = await rectMuss(cdp, `${embed} ul`);
+        stellen.notiz = [liste.x - box.x, oben.y - box.y, liste.width, liste.y + liste.height - oben.y].map((n) => Math.round(n * DICHTE));
         await ohneAdresse(cdp, box);
       } },
     ];

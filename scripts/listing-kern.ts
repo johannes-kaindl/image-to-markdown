@@ -1,7 +1,9 @@
 /**
  * Der reine Teil von `listing.ts`: welches Modell geladen werden darf, ob eine echte Antwort das zeigt, was das Bild behauptet,
- * und wie groß Schrift im Clip ankommt. Ohne Obsidian und ohne `lms` testbar (`tests/listing-kern.test.ts`).
+ * wie groß Schrift im Clip ankommt und wohin die Lage der Stellen geschrieben wird. Ohne Obsidian und ohne `lms` testbar (`tests/listing-kern.test.ts`).
  */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 export interface GeladenesModell { identifier: string; type?: string }
 export interface VorhandenesModell { modelKey: string; type?: string; vision?: boolean }
@@ -48,3 +50,11 @@ export function schriftImClip(bildPx: number, breite: number, hoehe: number): nu
 
 /** Dateiname-tauglich, damit Messläufe mehrerer Modelle nebeneinander liegen. */
 export const kurzName = (id: string): string => id.replace(/[^a-z0-9]+/gi, "-");
+
+/** `<name>.lage.json` neben dem Bild. Legt den Ordner an: die Lage entsteht vor dem Bild, in einem frischen Lauf gibt es ihn noch nicht. */
+export function lageAblegen(outDir: string, name: string, stellen: Record<string, number[]>): string {
+  mkdirSync(outDir, { recursive: true });
+  const pfad = join(outDir, `${name}.lage.json`);
+  writeFileSync(pfad, `${JSON.stringify(stellen, null, 2)}\n`);
+  return pfad;
+}

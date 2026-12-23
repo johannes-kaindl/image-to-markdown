@@ -1,6 +1,10 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
-import { kurzName, mussLaden, schriftImClip, textFehler } from "../scripts/listing-kern";
+import { kurzName, lageAblegen, mussLaden, schriftImClip, textFehler } from "../scripts/listing-kern";
 
 const ls = [{ modelKey: "a/vision", vision: true }, { modelKey: "a/code", vision: false }];
 
@@ -41,4 +45,21 @@ describe("schriftImClip", () => {
 
 describe("kurzName", () => {
   it("ersetzt Trenner", () => expect(kurzName("google/gemma-4-31b")).toBe("google-gemma-4-31b"));
+});
+
+describe("lageAblegen", () => {
+  it("legt den fehlenden Ordner an, schreibt und überschreibt", () => {
+    const basis = mkdtempSync(join(tmpdir(), "lage-"));
+    try {
+      const outDir = join(basis, "out", "listing");
+      expect(existsSync(outDir)).toBe(false);
+      const pfad = lageAblegen(outDir, "vorher", { bild: [1, 2, 3, 4] });
+      expect(pfad).toBe(join(outDir, "vorher.lage.json"));
+      expect(JSON.parse(readFileSync(pfad, "utf-8"))).toEqual({ bild: [1, 2, 3, 4] });
+      lageAblegen(outDir, "vorher", {});
+      expect(JSON.parse(readFileSync(pfad, "utf-8"))).toEqual({});
+    } finally {
+      rmSync(basis, { recursive: true, force: true });
+    }
+  });
 });
