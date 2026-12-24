@@ -4,6 +4,26 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Added
+
+- Prompt preset “diagram → Mermaid”: the answer is checked and asked for again until it is valid; an invalid diagram is never written by itself.
+- Request history, off by default: keeps earlier requests and results as files in a vault folder.
+- The layout of the settings can be chosen, and the command that opens the sidebar is now called “Open sidebar”.
+
+### Changed
+
+- The PDF part is loaded with the first PDF instead of at startup.
+
+### Fixed
+
+- Stored versions of a file follow a rename or move.
+- A locked key now names the reason instead of an internal code, and long options in the PDF settings no longer run off the screen on phones.
+
+### Security
+
+- Requests to a model server no longer follow a redirect to another address. Before, your text and the API key could be sent on to that address. A server entered as `http://` that redirects to `https://` is now refused: enter the `https://` address.
+- On phones and tablets, a server that needs an API key must now allow CORS. Without a key nothing changes there.
+
 ## [0.42.6] — 2026-12-23
 
 ### Fixed
