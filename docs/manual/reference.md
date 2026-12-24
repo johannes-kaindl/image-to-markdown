@@ -17,7 +17,7 @@ Registered under Obsidian's command palette (`Cmd/Ctrl-P`). The displayed comman
 | Command id | Name (EN) | Name (DE) | Behaviour |
 | --- | --- | --- | --- |
 | `transcribe-active-note` | "Transcribe images in the active note" | "Bilder der aktiven Notiz transkribieren" | Batch-transcribes every supported embedded image of the active note without opening the sidebar. PDFs are skipped here (a notice points to the sidebar). With no active note, shows a notice ("No active note." / "Keine aktive Notiz."). |
-| `open-sidebar` | "Open image transcription" | "Bildtranskription öffnen" | Reveals the "Image transcription" sidebar view (creates it in the right leaf if not already open). |
+| `open-sidebar` | "Open sidebar" | "Seitenleiste öffnen" | Reveals the "Image transcription" sidebar view (creates it in the right leaf if not already open). |
 | `file-versions` | "Versions of this file" | "Stände dieser Datei anzeigen" | Lists the earlier versions of the active file that the plugin saved before writing, compares them with today and restores one. A frontmatter migration appears as a run that can be restored as a whole. Not available without an active file. |
 | `toggle-thinking` | "Toggle thinking" | "Denken umschalten" | Switches the thinking of the model in the open sidebar off and on; a notice names the new level. Without an open sidebar it says so and opens nothing. |
 

@@ -83,7 +83,7 @@ Image to Markdown turns the embedded images and PDFs of an Obsidian note — sca
 - **Configurable frontmatter mapping.** Every frontmatter key written into generated notes — plus the `type` value itself — can be remapped to your own vault's schema under **"Frontmatter mapping"** in settings (e.g. `kind` → `type`), consistently across transcript, PDF and description notes. Changing a key later offers to **migrate existing notes vault-wide** — a per-note diff preview with a three-way confirm (migrate & apply / apply without migrating / cancel).
 - **Bilingual UI (English / Deutsch)** — every user-facing string follows Obsidian's language setting; English is canonical, German is provided automatically. The language is detected once when the plugin loads (reload to switch).
 - **Command "Transcribe images in the active note"** (id `transcribe-active-note`) — batch transcription without opening the sidebar.
-- **Command "Open image transcription"** (id `open-sidebar`) — opens the sidebar view.
+- **Command "Open sidebar"** (id `open-sidebar`) — opens the sidebar view.
 - **Command "Transcribe image under cursor"** (id `transcribe-image-under-cursor`) — transcribes only the image at the cursor.
 - **Hand over to a crew** (setting under Storage) — a new note can be passed to a [Vault Crews](https://github.com/johannes-kaindl/vault-crews) crew, which files or processes it.
 - **Command "Toggle thinking"** (id `toggle-thinking`) — switches the thinking of the model in the open sidebar off and on without the mouse.
@@ -122,7 +122,7 @@ Then copy `main.js`, `manifest.json`, and `styles.css` into `<vault>/.obsidian/p
 
 1. Point the plugin at your local vision server (see [Configuration](#configuration) below) and make sure the model is loaded.
 2. Open a note that contains embedded images or PDFs.
-3. Click the ribbon icon **"Image → Markdown"** (or run the command **"Open image transcription"**) to open the **"Image transcription"** sidebar. The embedded images and PDFs appear as a preselected checkbox list; unsupported formats are disabled.
+3. Click the ribbon icon **"Image → Markdown"** (or run the command **"Open sidebar"**) to open the **"Image transcription"** sidebar. The embedded images and PDFs appear as a preselected checkbox list; unsupported formats are disabled.
 4. Click **"Transcribe"**. The selected images and PDF pages run one after another and the Markdown streams in live. For reasoning models, expand the thinking block to watch the model reason; use the copy button to grab the raw Markdown.
 5. Click **"Create note"** to write the selected result, or **"Apply"** to write every finished transcript at once. Each image or PDF becomes one transcript note, and its embed in the source note is replaced by an embed of the new note.
 

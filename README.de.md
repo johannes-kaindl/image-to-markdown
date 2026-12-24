@@ -83,7 +83,7 @@ Image to Markdown wandelt eingebettete Bilder und PDFs einer Obsidian-Notiz — 
 - **Konfigurierbares Frontmatter-Mapping.** Alle Frontmatter-Schlüssel der erzeugten Notizen — plus der `type`-Wert selbst — lassen sich unter „Frontmatter-Mapping" in den Einstellungen an dein eigenes Vault-Schema anpassen (z. B. `kind` → `type`) — einheitlich für Transkript-, PDF- und Beschreibungs-Notizen. Beim späteren Ändern eines Keys wird eine **vaultweite Migration** der bestehenden Notizen angeboten — mit Diff-Vorschau pro Notiz und Drei-Wege-Bestätigung (migrieren & anwenden / ohne Migration anwenden / abbrechen).
 - **Zweisprachige Oberfläche (Deutsch / English)** — alle nutzersichtbaren Texte folgen der Sprach-Einstellung von Obsidian; Englisch ist kanonisch, Deutsch wird automatisch geliefert. Die Sprache wird einmalig beim Laden des Plugins erkannt (zum Wechseln neu laden).
 - **Command** „Bilder der aktiven Notiz transkribieren" (`transcribe-active-note`) — Batch-Transkription ohne Sidebar.
-- **Command** „Bildtranskription öffnen" (`open-sidebar`) — öffnet die Sidebar.
+- **Command** „Seitenleiste öffnen“ (`open-sidebar`) — öffnet die Sidebar.
 - **Command** „Bild unter dem Cursor transkribieren" (`transcribe-image-under-cursor`) — nur das Bild an der Schreibmarke.
 - **An eine Crew übergeben** (Einstellung unter Speicherung) — eine neue Notiz kann an eine [Vault-Crews](https://github.com/johannes-kaindl/vault-crews)-Crew gehen, die sie ablegt oder weiterverarbeitet.
 - **Command** „Denken umschalten" (`toggle-thinking`) — schaltet das Denken des Modells in der offenen Sidebar ohne Maus aus und an.
@@ -121,7 +121,7 @@ Danach `main.js`, `manifest.json` und `styles.css` nach `<vault>/.obsidian/plugi
 
 1. Das Plugin auf den lokalen Vision-Server ausrichten (siehe [Konfiguration](#konfiguration) weiter unten) und sicherstellen, dass das Modell geladen ist.
 2. Eine Notiz mit eingebetteten Bildern oder PDFs öffnen.
-3. Auf das Ribbon-Icon **„Image → Markdown"** klicken (oder den Command **„Bildtranskription öffnen"** ausführen), um die Sidebar **„Bildtranskription"** zu öffnen. Die eingebetteten Bilder und PDFs erscheinen als vorausgewählte Checkbox-Liste; nicht unterstützte Formate sind deaktiviert.
+3. Auf das Ribbon-Icon **„Image → Markdown"** klicken (oder den Command **„Seitenleiste öffnen“** ausführen), um die Sidebar **„Bildtranskription"** zu öffnen. Die eingebetteten Bilder und PDFs erscheinen als vorausgewählte Checkbox-Liste; nicht unterstützte Formate sind deaktiviert.
 4. Auf **„Transkribieren"** klicken. Die ausgewählten Bilder und PDF-Seiten laufen nacheinander, das Markdown streamt live ein. Bei Reasoning-Modellen den Gedanken-Block aufklappen, um dem Modell beim Denken zuzusehen; über den Kopier-Button das rohe Markdown übernehmen.
 5. Mit **„Notiz anlegen"** das gewählte Ergebnis schreiben oder mit **„Anwenden"** alle fertigen Transkripte auf einmal. Jedes Bild und jede PDF wird zu einer Transkript-Notiz, und sein Embed in der Quellnotiz wird durch einen Embed der neuen Notiz ersetzt.
 

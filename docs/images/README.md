@@ -70,7 +70,7 @@ From `src/vendor/kit-app/image-to-markdown/strings.ts` and the kit modules under
 - Stream: **"Thinking…"** · **"Done: {label}"** · **"Copy answer"** · preview: **"Preview of round n"** · **"Thoughts"** · **"Copy thoughts"** · list **"Rounds"**
 - Footer: **"Create note"** / **"Update note"** / **"Save description"** · **"Apply"** · **"Versions"** · **"Discard"**
 - List: **"✓ transcript exists"** / **"✓ description exists"** · **"open"** · **"{name} — unsupported"** · PDF range **"Page [ ] to [ ]"**
-- Commands **"Open image transcription"**, **"Transcribe images in the active note"**, **"Toggle thinking"**, **"Versions of this file"**
+- Commands **"Open sidebar"**, **"Transcribe images in the active note"**, **"Toggle thinking"**, **"Versions of this file"**
 - Settings pages **"Recognition"**, **"PDF"**, **"Frontmatter mapping"**, **"Storage"**, **"Appearance"**, **"Connection"**
 
 ## Store listing

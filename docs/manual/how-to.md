@@ -53,7 +53,7 @@ Use this when you want every supported image in the active note transcribed in o
 
 Every supported image is transcribed, one transcript note is written per image, and each image embed is replaced by an embed of its transcript note. Unsupported formats are skipped with a notice (see [Handle iPhone / HEIC images](#handle-iphone--heic-images)). The run is non-destructive and idempotent, so already-transcribed images are not processed again.
 
-> Tip: there is also a command **"Bildtranskription öffnen"** (Open image transcription) if you would rather pick images individually and watch the transcription stream live.
+> Tip: there is also a command **"Open sidebar"** if you would rather pick images individually and watch the transcription stream live.
 
 ---
 
@@ -210,7 +210,7 @@ Use this when a note contains an embedded PDF and you want a Markdown transcript
 > **Note:** PDFs are handled exclusively through the sidebar. The editor context menu and the "Transcribe images" batch command do not process PDFs — open the sidebar first.
 
 1. Open the note that embeds the PDF you want to transcribe.
-2. Click the ribbon icon **"Image → Markdown"** (or run the command **"Open image transcription"**) to open the **"Image transcription"** sidebar. The PDF appears in the list alongside any images, with a page-range widget — **"Page" [from] "to" [to]** ("Seite" [von] "bis" [bis]) — built from two number fields. (The total page count itself is shown in the row's tooltip on hover.)
+2. Click the ribbon icon **"Image → Markdown"** (or run the command **"Open sidebar"**) to open the **"Image transcription"** sidebar. The PDF appears in the list alongside any images, with a page-range widget — **"Page" [from] "to" [to]** ("Seite" [von] "bis" [bis]) — built from two number fields. (The total page count itself is shown in the row's tooltip on hover.)
 3. *(Optional)* Adjust the **page range** in those two fields if you only need a subset of pages. The default covers all pages. On mobile, keep the range short to stay within memory limits.
 4. Make sure the PDF checkbox is selected and click **"Transcribe"** ("Transkribieren"). The pages run one after another; the sidebar lists each one as waiting, running or done.
 5. Click **"Create note"** ("Notiz anlegen") or **"Apply"** ("Anwenden"). One transcript note is written for the whole PDF, and the PDF embed in the source note is replaced by an embed of the new note.
@@ -240,7 +240,7 @@ Use this when your note references an image or PDF as a plain link — `[[scan.p
 The plugin recognises both embed syntax (`![[x]]` / `![alt](x)`) and plain link syntax (`[[x]]` / `[text](x)`) for images and PDFs. Plain links appear in the sidebar with a **"linked"** ("verlinkt") badge next to the file name.
 
 1. Open the note containing the plain link.
-2. Open the sidebar (**"Image → Markdown"** ribbon icon or **"Open image transcription"** command). The linked image or PDF appears in the list with the **"linked"** badge.
+2. Open the sidebar (**"Image → Markdown"** ribbon icon or **"Open sidebar"** command). The linked image or PDF appears in the list with the **"linked"** badge.
 3. Select its checkbox and click **"Transcribe"** ("Transkribieren"). Transcription proceeds exactly as for an embed.
 4. Click **"Create note"** ("Notiz anlegen") to write the transcript note.
 
@@ -253,7 +253,7 @@ The plugin recognises both embed syntax (`![[x]]` / `![alt](x)`) and plain link 
 Use this when you have opened a PDF or image file **directly** in Obsidian — not embedded in a note, but as the active file itself — and you want to transcribe it without first embedding it in a note.
 
 1. Open the PDF or image directly in Obsidian (for example via the file explorer or a link that resolves to the media file itself).
-2. Click the ribbon icon **"Image → Markdown"** (or run the command **"Open image transcription"**) to open the **"Image transcription"** sidebar. Because the active file is itself the source, the sidebar shows a single entry labelled **"this file"** ("diese Datei") instead of scanning a note's embeds.
+2. Click the ribbon icon **"Image → Markdown"** (or run the command **"Open sidebar"**) to open the **"Image transcription"** sidebar. Because the active file is itself the source, the sidebar shows a single entry labelled **"this file"** ("diese Datei") instead of scanning a note's embeds.
 3. *(PDF only)* Adjust the page range if needed. The default covers all pages.
 4. Click **"Transcribe"** ("Transkribieren"). Transcription streams exactly as for an embedded source.
 5. Click **"Create note"** ("Notiz anlegen") to write the transcript note.

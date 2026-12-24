@@ -53,7 +53,7 @@
  * die zwei Punkte, die zwingend einen Lauf brauchen, hinter `--with-model`.
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { boxAround, capture } from "../../../tools/obsidian-cdp/shot.js";
 import { argv, cwd } from "node:process";
@@ -68,6 +68,8 @@ import {
   entferneFakeManager,
   installFakeManager,
   istAbgebrochen,
+  messeAlleEinstellungsSeiten,
+  oeffnePluginEinstellungen,
   openExisting,
   pollUntil,
   requireVisible,
@@ -195,9 +197,101 @@ async function mitClaudeManager<T>(cdp: Cdp, fn: (c: { claudeUrl: string; lokalU
   }
 }
 
+/** Nur mit `I2M_VORHER_MAIN=<main.js eines früheren Baus>`: Median der Ladezeit (Plugin aus/ein, 9 Läufe) und Größe, vorher und jetzt. Ohne die Variable leer. */
+async function messeLadezeit(cdp: Cdp): Promise<string> {
+  const vorherPfad = process.env.I2M_VORHER_MAIN;
+  if (!vorherPfad) return "";
+  const basis = await cdp.evaluate<string>(`return app.vault.adapter.basePath + "/" + app.vault.configDir + "/plugins/" + ${JSON.stringify(PLUGIN_ID)} + "/main.js";`);
+  const jetzt = readFileSync(basis);
+  const messe = async (): Promise<number> => cdp.evaluate<number>(`
+    const zeiten = [];
+    for (let i = 0; i < 9; i++) {
+      await app.plugins.disablePlugin(${JSON.stringify(PLUGIN_ID)});
+      const t = performance.now();
+      await app.plugins.enablePlugin(${JSON.stringify(PLUGIN_ID)});
+      zeiten.push(performance.now() - t);
+    }
+    return zeiten.sort((a, b) => a - b)[4];
+  `);
+  try {
+    writeFileSync(basis, readFileSync(vorherPfad));
+    const a = await messe();
+    writeFileSync(basis, jetzt);
+    const b = await messe();
+    return ` · Ladezeit (Median aus 9): vorher ${a.toFixed(1)} ms (${readFileSync(vorherPfad).length} Byte), jetzt ${b.toFixed(1)} ms (${jetzt.length} Byte)`;
+  } finally {
+    writeFileSync(basis, jetzt);
+    await cdp.evaluate(`await app.plugins.disablePlugin(${JSON.stringify(PLUGIN_ID)}); await app.plugins.enablePlugin(${JSON.stringify(PLUGIN_ID)}); return true;`);
+  }
+}
+
+/** Welle 50: Aufbau der Einstellungsseite (Gestalt `jump`): Menü, Zeile „Settings layout“, ein Sprung bewegt die Rollposition. */
+async function messeAufbau(cdp: Cdp): Promise<Ergebnis> {
+  const e = await oeffnePluginEinstellungen(cdp, PLUGIN_ID);
+  try {
+    const r = await e.sicht.evaluate<{ menu: number; zeile: string | null; wert: string | null; vor: number; nach: number; fokus: string | null }>(`
+      const w = document.querySelector(".modal.mod-settings") ?? document.body;
+      const menu = [...w.querySelectorAll(".okit-overview-jump")];
+      const name = (el) => el.querySelector(".setting-item-name")?.textContent?.trim() ?? "";
+      const zeile = [...w.querySelectorAll(".setting-item")].find((x) => /^(Settings layout|Aufbau der Einstellungen)$/.test(name(x)));
+      let roll = (menu.at(-1) ?? w).parentElement;
+      while (roll && !(roll.scrollHeight > roll.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(roll).overflowY))) roll = roll.parentElement;
+      const vor = roll ? roll.scrollTop : -1;
+      menu.at(-1)?.click();
+      await new Promise((x) => setTimeout(x, 1000));
+      return { menu: menu.length, zeile: zeile ? name(zeile) : null, wert: zeile?.querySelector("select")?.value ?? null, vor, nach: roll ? roll.scrollTop : -1,
+        fokus: (activeDocument.activeElement?.textContent ?? "").trim().slice(0, 60) };
+    `);
+    return { ok: r.menu >= 2 && r.zeile !== null && r.wert === "jump" && r.nach > r.vor, detail: `Menüzeilen ${r.menu} · Zeile ${r.zeile} = ${r.wert} · Rollposition ${r.vor} → ${r.nach} · Fokus „${r.fokus}“` };
+  } finally {
+    await e.schliessen();
+  }
+}
+
+/** Welle 50: ein Bild mit dem Preset „mermaid“ über den Befehl transkribieren; `gueltig` sagt, ob eine Notiz entstehen soll. Alles Angelegte wird gelöscht. */
+async function messeDiagramm(cdp: Cdp, antwort: string, gueltig: boolean): Promise<Ergebnis> {
+  const stub = await startFakeChat({ content: antwort });
+  const vor = await verbindungVorher(cdp);
+  const notiz = "Smoke diagram.md";
+  let vorhanden: string[] = [];
+  try {
+    await setzeFakeEndpunkt(cdp, stub.url, "google/gemma-4-e4b");
+    vorhanden = await cdp.evaluate<string[]>(`return app.vault.getFiles().map((f) => f.path);`);
+    const embed = await cdp.evaluate<string>(`const t = await app.vault.adapter.read(${JSON.stringify(NOTIZ.bilder)}); return (t.match(/!\\[\\[[^\\]]+\\.(png|jpe?g|webp)[^\\]]*\\]\\]|!\\[[^\\]]*\\]\\([^)]+\\.(png|jpe?g|webp)\\)/i) ?? [""])[0];`);
+    if (!embed) throw new Error("kein Bild-Embed in der Fixture-Notiz");
+    await cdp.evaluate(`const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}]; p.settings.promptPreset = "mermaid"; await app.vault.create(${JSON.stringify(notiz)}, ${JSON.stringify("# Diagram\n\n")} + ${JSON.stringify(embed)} + "\\n"); return true;`);
+    await openExisting(cdp, notiz, "source");
+    await cdp.evaluate(`document.querySelectorAll(".notice").forEach((n) => n.remove()); app.commands.executeCommandById(${JSON.stringify(PLUGIN_ID + ":transcribe-active-note")}); return true;`);
+    const fertig = await pollUntil<string>(cdp, `const t = [...document.querySelectorAll(".notice")].map((n) => n.textContent).join(" | "); return /Transcribed|transcribed|could not be read|skipped/.test(t) ? t : null;`, 60_000, 250);
+    await new Promise((r) => setTimeout(r, 800));
+    const stand = await cdp.evaluate<{ neu: string[]; inhalt: string; quelle: string }>(`
+      const alt = new Set(${JSON.stringify(vorhanden)});
+      const neu = app.vault.getFiles().map((f) => f.path).filter((p) => !alt.has(p) && p !== ${JSON.stringify(notiz)});
+      let inhalt = ""; for (const p of neu) inhalt += await app.vault.adapter.read(p);
+      return { neu, inhalt, quelle: await app.vault.adapter.read(${JSON.stringify(notiz)}) };
+    `);
+    const meldung = String(fertig ?? "(keine Meldung)");
+    const anfragen = stub.bodies.length;
+    const ok = gueltig
+      ? stand.neu.length === 1 && stand.inhalt.includes("```mermaid\nflowchart TD") && anfragen === 1
+      : stand.neu.length === 0 && stand.quelle.includes(embed) && /Mermaid diagram could not be read/.test(meldung) && anfragen === 3;
+    return { ok, detail: `${anfragen} Anfrage(n) · neue Dateien ${JSON.stringify(stand.neu)} · Meldung: ${meldung.slice(0, 220)}` };
+  } finally {
+    await cdp.evaluate(`
+      const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}]; p.settings.promptPreset = "default";
+      const alt = new Set(${JSON.stringify(vorhanden)});
+      if (alt.size) for (const f of app.vault.getFiles()) if (!alt.has(f.path)) await app.vault.delete(f);
+      return true;
+    `).catch(() => undefined);
+    await stub.close();
+    await stelleVerbindungWieder(cdp, vor);
+  }
+}
+
 const PUNKTE = [
   "A1", "A2", "B1", "B2", "C1", "C2", "B3", "D1", "E1", "E2", "E3", "F1", "F2", "F3", "CL1", "CL2", "CL3",
   "N1", "N2", "N3", "N4", "N5", "N6", "ML1", "ML2", "ML3", "ML4", "ML5", "ML6", "ML7", "ML8", "ML9", "ML10", "LK1", "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8", "V9", "R1", "P1", "P1b", "P2", "P2b", "G1", "G2", "G3",
+  "DG1", "DG2", "HI1", "MF1", "PD1", "SM1", "SM2",
 ] as const;
 type PunktName = (typeof PUNKTE)[number];
 
@@ -1902,6 +1996,112 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
       } finally { await stelleGWieder(cdp); }
     },
   },
+  // ── Welle 50: Diagramm-Preset, Auftrags-Verlauf, Modellfilter, pdf.js bei Bedarf, Einstellungs-Aufbau ──
+  {
+    key: "DG1",
+    titel: "Preset „Diagramm → Mermaid“: eine gültige Antwort landet als ```mermaid-Block in der Transkript-Notiz (eine Anfrage)",
+    run: (cdp) => messeDiagramm(cdp, "```mermaid\nflowchart TD\n  A --> B\n```", true),
+  },
+  {
+    key: "DG2",
+    titel: "Preset „Diagramm → Mermaid“: eine ungültige Antwort zeigt die Meldung, transcribe-active-note schreibt nichts (drei Anfragen)",
+    run: (cdp) => messeDiagramm(cdp, "```mermaid\nflowchart TD\n  A -->\n```", false),
+  },
+  {
+    key: "HI1",
+    titel: "Frühere Aufträge: ohne Aufbewahrung kein Befehl; mit Aufbewahrung 5 zeigt der Dialog nach einem Lauf den Eintrag",
+    async run(cdp) {
+      const stub = await startFakeChat();
+      const vor = await verbindungVorher(cdp);
+      const ordner = "Image to Markdown/History";
+      try {
+        await setzeFakeEndpunkt(cdp, stub.url, "google/gemma-4-e4b");
+        // Frische Seitenleiste: ein Punkt davor kann sie auf einer inzwischen gelöschten Notiz festhalten.
+        await cdp.evaluate(`app.workspace.getLeavesOfType(${JSON.stringify(VIEW_TYPE)})[0]?.view?.desk?.panelHost.discard(); app.workspace.detachLeavesOfType(${JSON.stringify(VIEW_TYPE)}); await new Promise((r) => setTimeout(r, 500)); app.commands.executeCommandById(${JSON.stringify(PLUGIN_ID + ":open-sidebar")}); await new Promise((r) => setTimeout(r, 1000)); return true;`);
+        await zeigeNotiz(cdp, NOTIZ.bilder);
+        const befehl = `app.commands.executeCommandById(${JSON.stringify(PLUGIN_ID + ":open-request-history")})`;
+        const aus = await cdp.evaluate<boolean>(`app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].settings.promptHistoryKeep = 0; return app.commands.commands[${JSON.stringify(PLUGIN_ID + ":open-request-history")}].checkCallback(true) === true;`);
+        await cdp.evaluate(`const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}]; p.settings.promptHistoryKeep = 5; await p.saveSettings(); return true;`);
+        await cdp.evaluate(`${DESK} leeren(); waehleEins(); await lauf(); return true;`);
+        await new Promise((r) => setTimeout(r, 1500));
+        const r = await cdp.evaluate<{ an: boolean; zeilen: number; text: string; dateien: number }>(`
+          const an = !!${befehl};
+          await new Promise((x) => setTimeout(x, 1500));
+          for (let i = 0; i < 40 && !document.querySelector(".okit-chat-archive-row"); i++) await new Promise((x) => setTimeout(x, 200));
+          const modal = document.querySelector(".modal-container > .prompt, .modal-container > .modal");
+          const zeilen = modal ? modal.querySelectorAll(".okit-chat-archive-row").length : 0;
+          const text = modal ? modal.textContent.slice(0, 200) : "(kein Dialog)";
+          const dateien = app.vault.getFiles().filter((f) => f.path.startsWith(${JSON.stringify(ordner + "/")})).length;
+          modal?.parentElement?.querySelector(".modal-bg")?.click();
+          return { an, zeilen, text, dateien };
+        `);
+        return { ok: !aus && r.an && r.zeilen >= 1, detail: `ohne Aufbewahrung ausführbar: ${aus} · mit 5: ${r.an} · Zeilen ${r.zeilen} · Dateien im Verlauf ${r.dateien} · Dialog: ${r.text}` };
+      } finally {
+        await cdp.evaluate(`
+          const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
+          p.settings.promptHistoryKeep = 0; await p.saveSettings();
+          const o = app.vault.getAbstractFileByPath("Image to Markdown");
+          if (o) await app.vault.delete(o, true);
+          app.workspace.getLeavesOfType(${JSON.stringify(VIEW_TYPE)})[0]?.view?.desk?.panelHost.discard();
+          return true;
+        `).catch(() => undefined);
+        await stub.close();
+        await stelleVerbindungWieder(cdp, vor);
+      }
+    },
+  },
+  {
+    key: "MF1",
+    titel: "Einstellungen mit Manager: die Modellzeile führt ein Modell mit vision:no nicht (Gegenprobe: ohne das Merkmal steht es da)",
+    async run(cdp) {
+      const lesen = async (vision: "no" | "yes"): Promise<string[]> => {
+        await installFakeManager(cdp, {
+          endpunkte: [{ id: "mf", label: "Fake-MF", url: MGR_URL, models: ["mf-sieht", "mf-blind"], defaultModel: "mf-sieht", capabilities: ["chat", "vision"],
+            modellInfo: { "mf-blind": { vision } as never } }],
+          invalidiere: [PLUGIN_ID],
+        });
+        try {
+          const e = await oeffnePluginEinstellungen(cdp, PLUGIN_ID);
+          try {
+            await oeffneUnterseite(e.sicht, SEITE_VERBINDUNG);
+            await new Promise((r) => setTimeout(r, 1200));
+            return await e.sicht.evaluate<string[]>(`
+              const w = document.querySelector(".modal.mod-settings") ?? document.body;
+              return [...w.querySelectorAll("select option")].map((o) => o.textContent).filter((t) => /mf-/.test(t));
+            `);
+          } finally { await e.schliessen(); }
+        } finally { await entferneManager(cdp); }
+      };
+      const nein = await lesen("no");
+      const ja = await lesen("yes");
+      const hat = (l: string[], m: string): boolean => l.some((t) => t.includes(m));
+      return { ok: hat(nein, "mf-sieht") && !hat(nein, "mf-blind") && hat(ja, "mf-blind"), detail: `vision:no → ${JSON.stringify(nein)} · vision:yes → ${JSON.stringify(ja)}` };
+    },
+  },
+  {
+    key: "PD1",
+    titel: "pdf.js läuft erst beim ersten PDF: nach dem Neuladen kein pdfjsLib, nach dem Öffnen der PDF-Notiz ja",
+    async run(cdp) {
+      const neu = `await app.plugins.disablePlugin(${JSON.stringify(PLUGIN_ID)}); delete window.pdfjsLib; delete window.pdfjsWorker; await app.plugins.enablePlugin(${JSON.stringify(PLUGIN_ID)}); await new Promise((r) => setTimeout(r, 800));`;
+      await closeExtraLeaves(cdp);
+      const vorher = await cdp.evaluate<string>(`${neu} return typeof window.pdfjsLib;`);
+      await cdp.evaluate(`app.commands.executeCommandById(${JSON.stringify(PLUGIN_ID + ":open-sidebar")}); await new Promise((r) => setTimeout(r, 800)); return true;`);
+      await zeigeNotiz(cdp, NOTIZ.pdf);
+      const da = await pollUntil<boolean>(cdp, `return !!document.querySelector(${JSON.stringify(PDF_VON)});`, 20_000, 400);
+      const nachher = await cdp.evaluate<string>(`return typeof window.pdfjsLib;`);
+      const zeiten = await messeLadezeit(cdp);
+      return { ok: vorher === "undefined" && !!da && nachher === "object", detail: `nach Neuladen: ${vorher} · PDF-Seitenfeld: ${!!da} · danach: ${nachher}${zeiten}` };
+    },
+  },
+  {
+    key: "SM1",
+    titel: "Einstellungen (Desktop): Sprungmenü, Zeile „Settings layout“, ein Sprung rollt, kein waagrechter Überlauf",
+    async run(cdp) {
+      const u = await messeAlleEinstellungsSeiten(cdp, PLUGIN_ID, { lage: "Desktop" });
+      const a = await messeAufbau(cdp);
+      return { ok: a.ok && u.messung.urteil === "gruen" && u.gegenprobe.urteil === "gruen", detail: `${a.detail} · Überlauf: ${u.messung.detail}` };
+    },
+  },
 ];
 
 // --- Endpunkt-Quelle (Welle 8): Fake-Manager im Plugin-Slot ------------------------------------
@@ -2231,6 +2431,38 @@ async function messeEinstellungen(cdp: Cdp): Promise<{ baustein: boolean; zeilen
   }
 }
 
+/** SM2, als Letztes: die Handy-Emulation lädt Obsidian neu, die bisherige Verbindung ist danach tot. Stellt die Emulation immer zurück (das Profil behält sie). */
+async function messeTelefon(alt: Cdp, port: number, vault: string, bilanz: ReturnType<typeof createBilanz>): Promise<void> {
+  const titel = "Einstellungen (Handy-Emulation): Sprungmenü, Zeile „Settings layout“, ein Sprung rollt, kein waagrechter Überlauf";
+  let cdp = alt;
+  const neuAnhaengen = async (mobil: boolean): Promise<void> => {
+    await cdp.evaluate(`app.emulateMobile(${mobil}); return true;`).catch(() => undefined);
+    try { cdp.close(); } catch { /* Kontext schon weg */ }
+    let neu: Cdp | null = null;
+    for (let i = 0; i < 20 && !neu; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      neu = await attachTo("workspace", port, vault).catch(() => null);
+    }
+    if (!neu) throw new Error("nach dem Neuladen kein Fenster");
+    cdp = neu;
+    await bereiteInstanzVor(cdp, { pluginIds: [PLUGIN_ID], nurVault: vault, sprache: "en" });
+  };
+  try {
+    await neuAnhaengen(true);
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await new Promise((r) => setTimeout(r, 1500));
+    const u = await messeAlleEinstellungsSeiten(cdp, PLUGIN_ID, { lage: "Handy" });
+    const a = await messeAufbau(cdp);
+    bilanz.record("SM2", a.ok && u.messung.urteil === "gruen" && u.gegenprobe.urteil === "gruen", `${titel}\n      ${a.detail} · Überlauf: ${u.messung.detail} · Gegenprobe ${u.gegenprobe.urteil}`);
+  } catch (e) {
+    bilanz.unmeasured("SM2", `${titel}\n      ${(e as Error).message}`);
+  } finally {
+    await cdp.send("Emulation.clearDeviceMetricsOverride").catch(() => undefined);
+    await neuAnhaengen(false).catch(() => undefined);
+    cdp.close();
+  }
+}
+
 async function main(): Promise<void> {
   const args = parseArgs(argv.slice(2));
   const port = Number(args.value("port"));
@@ -2376,7 +2608,7 @@ async function main(): Promise<void> {
     // dieselbe Zeile ein Eingriff; deshalb steht sie hier begruendet und nicht beilaeufig.
     await zustand.schliesse();
     if (istAbgebrochen()) return;   // das Modul druckt die Bilanz und beendet den Prozess selbst
-    cdp.close();
+    await messeTelefon(cdp, port, vault, bilanz);
   }
 
   bilanz.abschluss();
