@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+## [0.43.0] — 2026-12-24
+
 ### Added
 
 - Prompt preset “diagram → Mermaid”: the answer is checked and asked for again until it is valid; an invalid diagram is never written by itself.
