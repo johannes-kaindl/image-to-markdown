@@ -157,6 +157,8 @@ Default-Prompt:
 
 Die Seite **Verbindung** zeigt außerdem einen **Verbindungs-Status** mit „**Verbindung prüfen**" sowie eine **„Vision-Fähigkeit"**-Zeile mit „**Vision testen**"-Button, der aktiv prüft, ob das gewählte Modell wirklich Bilder lesen kann — Details im [Handbuch](https://github.com/johannes-kaindl/image-to-markdown/blob/main/docs/manual/reference.md#vision-capability-detection).
 
+Auf derselben Seite liegt die zugeklappte Gruppe **„Modell je Funktion“**: ein eigenes Modell zum Beschreiben von Bildern und eines für Seiten mit eingebettetem PDF-Text. Beim eingebetteten PDF-Text geht kein Bild mit, dort genügt ein Textmodell. Ein gewähltes Modell gilt an dem Endpunkt, an dem du es gewählt hast; an einem anderen nimmt die Funktion das Modell des Plugins. Ohne Wahl nimmt alles das Modell des Plugins.
+
 ## Command line
 
 Das Plugin meldet Befehle am Command Line Interface von Obsidian an (dort in den allgemeinen Einstellungen einzuschalten; es gibt die Schnittstelle seit Obsidian 1.12.2, dieses Plugin braucht ohnehin 1.16.2). Aufruf: `obsidian <befehl>`, gegen die laufende Desktop-App, Antworten auf Englisch (ein Fehlertext vom Modellserver kommt in der Sprache der App). `vault=<Name>` steht **vor** dem Befehl: Ein Plugin-Befehl in einem Vault, der nicht der Standard-Vault ist, wird nur so erreicht, ohne antwortet das CLI `Error: Command … not found`. Für Skripte `format=json` anhängen und `ok` lesen: Der Exit-Code des CLI ist auch bei Fehlern 0 (`obsidian-shell run` macht daraus 20).

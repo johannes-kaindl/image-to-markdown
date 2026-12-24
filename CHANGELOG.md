@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Added
+
+- "Model per function" in the connection settings: a separate model for describing images and one for pages with embedded PDF text. It applies to the endpoint it was chosen for.
+
+### Fixed
+
+- When the server refuses a request without an image (embedded PDF text, refining) with HTTP 400, the message no longer blames a model that cannot read images.
+
 ## [0.42.6] — 2026-12-23
 
 ### Fixed
