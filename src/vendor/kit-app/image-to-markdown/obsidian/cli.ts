@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/apps/image-to-markdown/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/image-to-markdown/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // The plugin's actions at the Obsidian CLI (`image-to-markdown:<name>`), under the contract of the kit (`cli-actions`).
 // Each action translates parameters into the call the surface or the plugin API makes and the result into an answer; the work
 // itself is in `main.ts`, `ocr_provider.ts`, `describe_provider.ts` and `fm_migration.ts`. All actions only read. The answers are
@@ -6,7 +6,7 @@
 import { endpointErrorSentence } from "../../../kit/endpoint-source";
 import { cliTargetFile } from "../../../kit-obsidian/cli-actions";
 import type { CliAction, CliCall } from "../../../kit-obsidian/cli-actions";
-import { CliActionError, CLI_DEADLINE_MS, cliCount, cliStateText, cliWithDeadline, type CliOutcome } from "../../../kit/cli-contract";
+import { CliActionError, CLI_DEADLINE_MS, cliCount, cliChoiceParam, cliStateText, cliWithDeadline, type CliOutcome } from "../../../kit/cli-contract";
 import type { DescribeLength, DescribeProviderApi, DescribeProviderError } from "../../../kit/describe-provider";
 import type { OcrProviderApi, OcrProviderError } from "../../../kit/ocr-provider";
 import { redactText } from "../../../kit/redact";
@@ -25,7 +25,7 @@ export interface ImageCliDeps {
   api: OcrProviderApi & DescribeProviderApi;
   ocrMethod(): ImageToMarkdownSettings["ocrMethod"];
   /** The check behind the status line of the sidebar: resolves the endpoint anew. */
-  checkConnection(): Promise<{ config: unknown; model: string; backend: string; reason?: string }>;
+  checkConnection(): Promise<{ kind: "manager" | "local"; config: unknown; model: string; backend: string; reason?: string }>;
   /** Why the last resolution gave no endpoint (an `ApiErrorCode` of the manager). */
   resolveReason(): string | undefined;
   endpointSource(): "manager" | "local";
@@ -114,23 +114,19 @@ async function extractText(deps: ImageCliDeps, call: CliCall): Promise<CliOutcom
 }
 
 const LENGTHS: readonly DescribeLength[] = ["short", "normal", "long"];
-const LANGUAGES: readonly string[] = ["en", "de"];
+const LANGUAGES = ["en", "de"] as const;
 
 function describeOptions(values: CliCall["values"]): { language?: string; length?: DescribeLength; categories?: string[] } {
-  const { language, length, categories } = values;
-  if (language !== undefined && !LANGUAGES.includes(language)) {
-    throw new CliActionError("usage", `parameter "language" has to be one of ${LANGUAGES.join(", ")}`);
-  }
-  if (length !== undefined && !(LENGTHS as readonly string[]).includes(length)) {
-    throw new CliActionError("usage", `parameter "length" has to be one of ${LENGTHS.join(", ")}`);
-  }
+  const { categories } = values;
+  const language = cliChoiceParam(values, "language", LANGUAGES);
+  const length = cliChoiceParam(values, "length", LENGTHS);
   const list = categories === undefined ? undefined : splitList(categories);
   if (list !== undefined && list.length === 0) {
     throw new CliActionError("usage", 'parameter "categories" names no category', "Give a comma-separated list, or leave it away to use the categories of the settings.");
   }
   return {
     ...(language === undefined ? {} : { language }),
-    ...(length === undefined ? {} : { length: length as DescribeLength }),
+    ...(length === undefined ? {} : { length }),
     ...(list === undefined ? {} : { categories: list }),
   };
 }
@@ -156,7 +152,8 @@ async function describeImage(deps: ImageCliDeps, call: CliCall): Promise<CliOutc
 async function checkConnection(deps: ImageCliDeps): Promise<CliOutcome> {
   const source = await bounded(deps, () => deps.checkConnection());
   const reachable = source.config !== null;
-  const via = deps.endpointSource();
+  // Die Quelle der Auflösung, nicht „ist der Manager da“: eine gesperrte Wahl bleibt Manager-Sache, auch wenn er fehlt (`strictChoice`).
+  const via = source.kind;
   const chosen = via === "manager" && !reachable ? chosenFailed(source.reason) : undefined;
   const from = via === "manager" ? "the LLM Endpoint Manager" : "the endpoint list of the plugin";
   return {

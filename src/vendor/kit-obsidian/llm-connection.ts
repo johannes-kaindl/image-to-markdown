@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/obsidian/llm-connection.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/obsidian/llm-connection.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die LLM-Anbindung eines Fachplugins als EINE Komposition: Endpunkt-Quelle (Manager oder lokale
  *  Liste mit Schlüsselbund), gemerkte Auflösung, Modellliste, Anfrage-Parameter je Modus, Client mit
  *  Transport und Fristen, Prüfung der Antwort und beide Settings-Abschnitte.
@@ -69,8 +69,7 @@ import {
 } from "../kit/endpoint-source";
 import {
   createChatClient, JIT_FIRST_CHUNK_TIMEOUT_MS, DEFAULT_IDLE_TIMEOUT_MS,
-  type ChatClient, type ChatResult, type ChatTiming, type ChatWireMessage, type SseTransport,
-} from "./chat-client";
+  type ChatClient, type ChatResult, type ChatTiming, type ChatWireMessage, type SseTransport, type ResponseSchema } from "./chat-client";
 import { requestUrlTransport, transportFor, TransportMissingError, xhrSseTransport } from "./chat-transport";
 import { splitCallOverrides } from "../kit/override-guard";
 import { adoptUnknownOverrides } from "../kit/unknown-overrides";
@@ -261,6 +260,8 @@ export interface CompleteHandlers {
   /** Überschreibt die Denkstufe aus den Settings für diesen Aufruf. */
   thinking?: ThinkingLevel;
   mode?: ModeId;
+  /** Erwartetes JSON der Antwort, für Aufrufe im Modus `structured` (`ChatRequest.responseSchema`, samt Wiederholung ohne Schema bei HTTP 400). */
+  responseSchema?: ResponseSchema;
   /** Felder, die über die Profil-Parameter gemischt werden (z. B. `stop`). */
   overrides?: Record<string, unknown>;
 }
@@ -393,7 +394,8 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
       manager, local, capability: o.capability, caller: o.caller,
       ...(anthropicTransports() ? { transports: anthropicTransports() } : {}),
       ...(autoTransports() ? { autoTransports: autoTransports() } : {}),
-      ...(manager && s.choice ? { choice: s.choice } : {}),
+      // Ohne Manager gilt die Wahl nur mit `strictChoice` (sie sperrt dann die lokale Liste); sonst bliebe ein Modellname des Managers an der lokalen Zeile hängen.
+      ...((manager || (o.strictChoice && s.choice?.endpointId)) && s.choice ? { choice: s.choice } : {}),
       ...(o.strictChoice ? { strictChoice: true } : {}),
       backendOf,
     }, async (cfg) => (o.managerOnly ? false : probeOf(cfg)));
@@ -464,7 +466,16 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
     pending = p;
     return p;
   }
-  const resolve = (opts?: { force?: boolean }): Promise<EndpointSourceResult> => resolveInternal(opts, false);
+  /** `strictChoice`: eine gemerkte oder noch laufende Auflösung kann von vor der Wahl oder von der lokalen Liste stammen. */
+  const misfit = (r: EndpointSourceResult): boolean => {
+    const wanted = o.strictChoice ? o.getSettings().choice?.endpointId : undefined;
+    return !!wanted && r.config !== null && (r.kind !== "manager" || (r.endpointId !== undefined && r.endpointId !== wanted));
+  };
+  const resolve = async (opts?: { force?: boolean }): Promise<EndpointSourceResult> => {
+    let r = await resolveInternal(opts, false);
+    if (misfit(r)) r = await resolveInternal({ force: true }, false);
+    return misfit(r) ? { ...r, kind: "manager", config: null, model: "", sentModel: "", reason: "unreachable" } : r;
+  };
   // `pending` hält die Auflösung nur, solange sie läuft; danach bewahrt `last` die lokale.
   function invalidate(): void { pending = null; last = null; client = null; freshSinceInvalidate = false; modelCache.clear(); settingsCache.clear(); }
 
@@ -634,13 +645,17 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
     const params: Record<string, unknown> = { ...resolved.params, ...call.kept };
     const dropped = overrideDroppedDeviation(call.dropped);
     const dropNotice: Deviation[] = dropped ? [dropped] : [];
-    session.recordRequest(params);
-    const how = { notice: h.notices !== false };
+    // Ein Aufruf mit eigenem Modell oder eigener Denkstufe gehört nicht zur eingestellten Anfrage: die Ansicht „Anfrage“ (Werte und Abweichungen) bleibt, gemeldet wird trotzdem.
+    const own = (h.model !== undefined && h.model !== "" && h.model !== (pendingModel ?? resolved0.model))
+      || (h.thinking !== undefined && h.thinking !== thinkingFor(settings, mode));
+    if (!own) session.recordRequest(params);
+    const how = { notice: h.notices !== false, ...(own ? { record: false } : {}) };
     session.report(dropNotice, how);
 
     const messages = req.messages ?? req.buildMessages?.(src) ?? [];
     const raw = await chat.complete({
       endpoint: src.config, model: src.sentModel || src.model, messages, params,
+      ...(h.responseSchema ? { responseSchema: h.responseSchema } : {}),
       ...(wantStream !== undefined ? { stream: wantStream } : {}),
       ...(h.includeUsage !== undefined ? { includeUsage: h.includeUsage } : {}),
       ...((h.restoreContent ?? o.restoreContent) !== undefined ? { restoreContent: h.restoreContent ?? o.restoreContent } : {}),
@@ -664,6 +679,7 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
       finishReason: "length", truncated: true, streamed: true, timing: raw.timing,
       ...(raw.usage ? { usage: raw.usage } : {}),
       ...(raw.redactions !== undefined ? { redactions: raw.redactions } : {}),
+      ...(raw.retriedWithoutSchema !== undefined ? { retriedWithoutSchema: raw.retriedWithoutSchema } : {}),
     };
     return { ...result, facts, deviations, source: src, ...(src.transport === "shortcuts" ? {} : { params: { ...params } }) };
   }
@@ -674,8 +690,9 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
     const rerender = (): void => { containerEl.empty(); renderSettings(containerEl, input); };
     // Bei managerOnly gibt es keine lokale Liste: der Kit-Default-Text ohne diesen Satz (ein eigener Text des Konsumenten bleibt).
     const isKitDefault = (t: string): boolean => t === LLM_CONNECTION_STRINGS_EN.endpointSource.managedDesc || t === LLM_CONNECTION_STRINGS_DE.endpointSource.managedDesc;
-    const sourceStrings = o.managerOnly && isKitDefault(strings.endpointSource.managedDesc)
-      ? { ...strings.endpointSource, managedDesc: strings.managedDescManagerOnly }
+    const desc = o.managerOnly ? strings.managedDescManagerOnly : o.strictChoice ? strings.managedDescStrict : undefined;
+    const sourceStrings = desc !== undefined && isKitDefault(strings.endpointSource.managedDesc)
+      ? { ...strings.endpointSource, managedDesc: desc }
       : strings.endpointSource;
     // Noch nie aufgelöst (Tab als Erstes geöffnet): im Hintergrund auflösen und einmal neu zeichnen.
     if (!freshSinceInvalidate && pending === null) void resolve().then(rerender).catch(() => { /* source() bleibt neutral */ });

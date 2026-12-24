@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/obsidian/prompt-panel-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/obsidian/prompt-panel-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Texte des Auftrags-Fensters (`prompt-panel.ts`), Deutsch und Englisch vollständig, formatneutral.
 // Herkunft: svg-studio@0.1.4 `src/i18n/strings.ts` (`panelStrings()` und die Schlüssel `panel.*`, `run.aborted`, `run.start`, `accept.backupFailed`),
 // dort an das Format gebunden („Neues SVG“, „Panel“); hier ohne Format. Das Plugin überschreibt, was fachlich seins ist: Platzhalter, Beispiele,
@@ -54,6 +54,8 @@ export interface PromptPanelStrings {
   statusWaiting: (name: string) => string;
   /** Meldung (Notice), wenn ein Lauf ohne Fenster mit einem Ergebnis endet. */
   noticeDone: (name: string) => string;
+  /** Beim Entladen des Plugins: `n` nicht übernommene Runden gehen mit der Sitzung verloren. */
+  noticeUnapplied: (name: string, n: number) => string;
   /** Der Schnappschuss vor dem Überschreiben ist fehlgeschlagen; es wurde nichts geschrieben. */
   snapshotFailed: (path: string, reason: string) => string;
   /** Nach einem Zurückholen nannte `deps.retarget` eine andere Datei: das Ziel bleibt, Übernehmen bricht ab. `path` ist die Datei des Ziels, `other` die genannte. */
@@ -101,6 +103,7 @@ export const PROMPT_PANEL_STRINGS_EN: PromptPanelStrings = {
   statusRunning: (name) => `${name}: running`,
   statusWaiting: (name) => `${name}: result waiting`,
   noticeDone: (name) => `${name}: the result is ready. Open the window to review it.`,
+  noticeUnapplied: (name, n) => `${name}: ${n} unapplied result(s) left the window because the plugin was unloaded.`,
   snapshotFailed: (path, reason) => `Could not back up ${path} first: ${reason}`,
   retargetOtherFile: (path, other) => `After restoring, the target pointed to ${other} instead of ${path}. Bring ${path} to the front and restore the version again; your rounds stay. Or discard the rounds and open the window on the file you want.`,
 };
@@ -144,6 +147,7 @@ export const PROMPT_PANEL_STRINGS_DE: PromptPanelStrings = {
   statusRunning: (name) => `${name}: läuft`,
   statusWaiting: (name) => `${name}: Ergebnis wartet`,
   noticeDone: (name) => `${name}: Das Ergebnis liegt vor. Öffne das Fenster, um es zu prüfen.`,
+  noticeUnapplied: (name, n) => `${name}: ${n} nicht übernommene(s) Ergebnis(se) sind beim Entladen des Plugins aus dem Fenster verschwunden.`,
   snapshotFailed: (path, reason) => `Die Sicherung von ${path} vorab ist fehlgeschlagen: ${reason}`,
   retargetOtherFile: (path, other) => `Nach dem Zurückholen zeigte das Ziel auf ${other} statt auf ${path}. Hole ${path} nach vorn und hole den Stand noch einmal zurück; deine Runden bleiben. Oder verwirf die Runden und öffne das Fenster auf der gewünschten Datei.`,
 };

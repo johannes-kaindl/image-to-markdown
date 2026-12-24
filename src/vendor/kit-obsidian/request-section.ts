@@ -1,10 +1,10 @@
-// vendored from obsidian-kit@0.162.1, src/obsidian/request-section.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/obsidian/request-section.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, Setting } from "obsidian";
 import { buildStatus, paintStatus, type StatusParts } from "./status-indicator";
 import { collapsibleSection, type CollapsibleStorage } from "./collapsible";
 import { copyToClipboard } from "./clipboard";
 import type { RequestSession } from "./request-session";
-import type { ApiErrorCode, EndpointTransport } from "../kit/endpoint-source";
+import type { EndpointTransport, SourceReason } from "../kit/endpoint-source";
 import { isModelLoaded, type LoadedModel } from "../kit/capabilities";
 import {
   BACKENDS, FAMILY_IDS, resolveRequestParams, resolveThinkingLevel, thinkingFor, thinkingLevels, validateOverride, withThinkingLevel,
@@ -31,7 +31,7 @@ export interface RequestSectionState {
   transport?: EndpointTransport;
   /** Seit 0.87.0: der Grund der Auflösung (`EndpointSourceResult.reason`), wenn sie einen trägt: eine verwaiste Wahl (`disabled`, `not-found`, `secret-missing`)
    *  fiel auf „Automatisch“ zurück, oder es gibt keinen Endpunkt. Die Modellzeile zeigt daraus das Warnzeichen mit Grund. */
-  reason?: ApiErrorCode;
+  reason?: SourceReason;
 }
 export interface RequestSectionStrings {
   title: string;

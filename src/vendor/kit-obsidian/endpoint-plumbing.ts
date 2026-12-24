@@ -1,9 +1,10 @@
-// vendored from obsidian-kit@0.162.1, src/obsidian/endpoint-plumbing.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/obsidian/endpoint-plumbing.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die Verdrahtung der lokalen Endpunkt-Liste, die `createLlmConnection` (Chat) und `createLlmConnection` mit
  *  `capability: "embedding"` gemeinsam brauchen: der synchrone `persist`-Wächter, Erreichbarkeit und Modellliste einer Zeile
  *  (`GET /v1/models`, 5 s), die hydrierte Kopie mit Schlüssel und die Modellwahl eines Panels. Eigenes Modul statt zwei
  *  Kopien (Bibliothek ab Eins). Origin: der Block in `llm-connection.ts` bis 0.53.0. */
-import { requestUrl, type App } from "obsidian";
+import type { App } from "obsidian";
+import { createSafeRedirectRequest } from "./safe-redirect-request";
 import { normalizeEndpoint } from "../kit/endpoint";
 import { errorMessage } from "../kit/error-message";
 import { applyEndpointEdit, authHeaders, EndpointInsecureError, type EndpointConfig } from "../kit/endpoint_config";
@@ -115,7 +116,8 @@ export function createEndpointPlumbing<S extends PlumbingSettings>(o: EndpointPl
       if (!(e instanceof EndpointInsecureError)) throw e;
       return { status: classifyEndpointStatus({ kind: "error", message: "the key is not sent unencrypted to this address" }), ids: [] };
     }
-    const request = requestUrl({ url: `${normalizeEndpoint(cfg.url)}/v1/models`, headers, throw: false });
+    // Mit Schlüssel: kein Sprung auf einen fremden Ursprung (am Desktop Node, mobil `fetch` ohne Folgen).
+    const request = createSafeRedirectRequest({ crossOrigin: "refuse", withoutNode: "fetch" })({ url: `${normalizeEndpoint(cfg.url)}/v1/models`, headers, throw: false });
     const timeout = new Promise<"timeout">((resolve) => { o.clock.setTimeout(() => resolve("timeout"), PROBE_TIMEOUT_MS); });
     try {
       const res = await Promise.race([request, timeout]);

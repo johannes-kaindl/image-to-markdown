@@ -1,8 +1,8 @@
-// vendored from code-kit@0.131.1, src/ts/web/svg-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.145.0, src/ts/web/svg-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { CSS_RISKY, CSS_RISKY_PLAIN, DEFAULT_MAX_ATTRIBUTES, isLocalRef, normalizeUrlRef, trimUrlLikeBrowser } from "./safe-markdown";
 import { cssFragmentIds, decodeFragmentId, parseCssDeclarations, parseCssRules, type CssRule } from "./css-rules";
 import { errorMessage } from "./error-message";
-import { HAIRLINE_PX, MEETING_MIN_VERTICES, meetingCost, RASTER_COST_REFERENCE_WIDTH_PX, SPARSE_SHAPE_MAX_ROWS, SPARSE_SHAPE_MAX_VERTICES, parseViewBoxSize, roundJoinCost, strokeEdgeRows, svgPathMeasure } from "./svg-size";
+import { HAIRLINE_PX, MEETING_MIN_VERTICES, meetingCost, RASTER_COST_REFERENCE_WIDTH_PX, SPARSE_SHAPE_MAX_ROWS, SPARSE_SHAPE_MAX_VERTICES, parseViewBoxSize, roundJoinCost, strokeEdgeRows, svgIntrinsicSize, svgPathMeasure } from "./svg-size";
 
 /** Checks SVG text written by a model (or any untrusted source) BEFORE it is shown or stored. The guard REJECTS: it
  *  returns every problem it finds and never repairs, strips or rewrites the input. A silently cleaned SVG shows
@@ -128,8 +128,11 @@ export interface SvgGuardOptions {
  *  `sparseEdgeRows` (Welle 46) is the part of `edgeRows` from shapes that are cheap per row: drawn where they stand (not through a reference), no paint
  *  server, no mask, filter, blend mode or `isolation` on the shape or around it, few vertices and short (`SPARSE_SHAPE_MAX_VERTICES`,
  *  `SPARSE_SHAPE_MAX_ROWS` in `pure/svg-size`); `rasterRenderCost` weighs it lower.
+ *  `gradientPx` (Welle 50) are the pixels at the reference width that the drawn shapes and glyphs fill or stroke with a gradient (an upper bound, per shape
+ *  or glyph at most the picture; a shape whose size CSS sets counts as the picture; twice as many where `linearRGB` is named); NOT part of `cost`,
+ *  `rasterRenderCost` charges them for a canvas.
  *  `lineCost` also holds the extra for round joins and caps (`roundJoinCost`), which is part of `cost`. */
-export type SvgGuardResult = { ok: true; svg: SVGSVGElement; cost: number; lineCost?: number; edgeRows?: number; sparseEdgeRows?: number; bom?: true } | { ok: false; problems: SvgProblem[] };
+export type SvgGuardResult = { ok: true; svg: SVGSVGElement; cost: number; lineCost?: number; edgeRows?: number; sparseEdgeRows?: number; gradientPx?: number; bom?: true } | { ok: false; problems: SvgProblem[] };
 
 /** The weights of the render-cost model. Unit: about one microsecond of drawing time in Chromium at a picture width of
  *  `referenceWidthPx`, rounded UP from the measurement so the estimate errs on the side of rejecting.
@@ -501,7 +504,7 @@ function isRelevant(name: string, value: string, always = false): boolean {
   const kind = kindOf(name);
   if (kind === null) return false;
   const lc = value.toLowerCase();
-  if (kind === "paint") return always || lc.includes("url(") || lc.includes("var(");
+  if (kind === "paint") return always || lc.includes("url(") || lc.includes("var(") || lc.includes("context-");
   if (kind === "dash") return true; // `none` matters too: it switches an inherited dash off
   if (kind === "blend") return lc.trim() !== "normal";
   if (kind === "isolation") return lc.trim() !== "auto";
@@ -620,6 +623,95 @@ function cssLengthPx(token: string): number {
   return factor === undefined ? 1000 : Math.max(0, Number(m[1]) * factor);
 }
 
+/** A paint value every engine accepts and that names no paint server: only such a value replaces what an element inherits (an invalid one is
+ *  ignored by the browser, which then inherits). Deliberately short; whatever is not listed counts as if it inherited. */
+const PLAIN_PAINT = /^(?:none|transparent|currentcolor|black|white|red|green|blue|gray|grey|silver|yellow|orange|purple|navy|teal|olive|lime|aqua|maroon|fuchsia|#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8}))$/i;
+/** Does the element's own `style=` or attribute (the style first) replace the inherited `fill`/`stroke`? */
+function replacesPaint(el: Element, decls: ReadonlyArray<readonly [string, string]>, slot: "fill" | "stroke"): boolean {
+  if (decls.some(([n]) => n.toLowerCase() === "all")) return false;
+  const own = decls.filter(([n]) => n.toLowerCase() === slot);
+  if (own.length > 0) return own.every(([, v]) => PLAIN_PAINT.test(v.trim()));
+  const attr = el.getAttribute(slot);
+  return attr !== null && PLAIN_PAINT.test(attr.trim());
+}
+
+/** The CSS properties that set the size of a shape (`inline-size` and `block-size` are the logical names; `rx` and `ry` of a rect only round its corners). */
+const SIZE_PROPERTIES: Readonly<Record<string, ReadonlySet<string>>> = {
+  rect: new Set(["width", "height", "inline-size", "block-size"]),
+  circle: new Set(["r"]),
+  ellipse: new Set(["rx", "ry"]),
+};
+/** The geometry attributes of a shape that are lengths (the others take plain numbers). */
+const LENGTH_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = { rect: ["width", "height"], circle: ["r"], ellipse: ["rx", "ry"], line: ["x1", "y1", "x2", "y2"] };
+/** A unit that hangs on a font size (`em`, `ex`, `ch`, `cap`, `ic`, `lh` and the root forms `rem`, …), which the walk does not resolve. */
+const FONT_RELATIVE = /[\d.]r?(?:em|ex|ch|cap|ic|lh)(?![a-z])/i;
+/** `size-adjust` of an `@font-face` or `font-size-adjust` scale the glyphs away from the font size (`text-size-adjust` does not count). */
+const SIZE_ADJUST = /(?:^|[^-\w])(?:font-)?size-adjust\s*:/i;
+/** A dash period so short that every dashed shape counts `maxDashes`. */
+const WORST_DASH_PERIOD = 1e-9;
+/** Do these declarations set the size of a box? */
+function sizes(decls: ReadonlyArray<readonly [string, string]>): boolean {
+  return decls.some(([n]) => /^(?:width|height|inline-size|block-size)$/i.test(n));
+}
+
+/** The smallest length a percentage (of a dash) can be of: the normalized diagonal of the smallest viewport, whichever content it holds (the root,
+ *  inner `<svg>`, `<symbol>`, `<marker>`, `<pattern>`, and what a `<use>` sizes). 0 when one of them cannot be read. */
+function percentBasis(all: readonly Element[], byId: ReadonlyMap<string, Element>, box: { boxW: number; boxH: number }, cssSizes: boolean): number {
+  const root = all[0];
+  const used = new Set(all.filter((el) => el.localName === "use").flatMap((el) => hrefTargets(el, byId)));
+  const plain = (raw: string | null): number => {
+    const t = (raw ?? "").trim();
+    return /^(?:\d*\.\d+|\d+\.?)(?:e[+-]?\d+)?(?:px)?$/.test(t) ? parseFloat(t) : 0;
+  };
+  const diagonal = (w: number, h: number): number => Math.sqrt((w * w + h * h) / 2);
+  let min = Infinity;
+  for (const el of all) {
+    const name = el.namespaceURI === SVG_NS ? el.localName : "";
+    const vb = parseViewBox(el.getAttribute("viewBox"));
+    if (el === root) {
+      if (vb !== null) min = Math.min(min, diagonal(vb.w, vb.h));
+      else {
+        // a side that is given and cannot be read (`.006in`, `.04em`, `50%`) can be any length: a percentage is then of nothing (basis 0)
+        const side = (n: "width" | "height", missing: number): number => { const t = (el.getAttribute(n) ?? "").trim(); return t === "" || t === "100%" ? missing : plain(t); };
+        const w = side("width", box.boxW), h = side("height", box.boxH);
+        min = Math.min(min, cssSizes || w === 0 || h === 0 ? 0 : diagonal(w, h));
+      }
+      continue;
+    }
+    if (name === "symbol" && !used.has(el)) continue; // never drawn
+    if ((name === "svg" || name === "symbol" || name === "marker" || name === "pattern") && vb !== null) { min = Math.min(min, diagonal(vb.w, vb.h)); continue; }
+    // without a viewBox: what the element (or the `<use>` that draws it) is given; nothing given means the viewport around it
+    const names = name === "marker" ? ["markerWidth", "markerHeight"] : name === "svg" || name === "symbol" || (name === "use" && hrefTargets(el, byId).some((to) => to.localName === "svg" || to.localName === "symbol")) ? ["width", "height"] : null;
+    if (names === null) continue;
+    if (cssSizes) return 0;
+    const given = names.map((n) => el.getAttribute(n));
+    if (name === "marker") { min = Math.min(min, diagonal(given[0] === null ? 3 : plain(given[0] ?? null), given[1] === null ? 3 : plain(given[1] ?? null))); continue; }
+    if (given.every((g) => g === null || g.trim() === "100%")) continue;
+    const [w = 0, h = 0] = given.map((g) => plain(g));
+    if (given.some((g) => g !== null && g.trim() !== "100%" && plain(g) === 0)) return 0;
+    min = Math.min(min, diagonal(w, h));
+  }
+  return min;
+}
+
+/** A selector list that reaches no shape. */
+const ROOT_ONLY_SELECTOR = /^\s*(?:svg|:root)\s*(?:,\s*(?:svg|:root)\s*)*$/i;
+
+/** A font size in user units when it is a plain absolute length, else `null` (relative units, keywords, `calc()`, `var()`). */
+function plainFontSize(value: string): number | null {
+  const m = /^\s*((?:\d*\.\d+|\d+\.?)(?:e[+-]?\d+)?)\s*(px|pt|pc|mm|cm|in|q)?\s*(?:!\s*important\s*)?$/i.exec(value);
+  return m === null ? null : Number(m[1]) * (LENGTH_UNIT_PX[(m[2] ?? "").toLowerCase()] ?? 1);
+}
+const DEFAULT_FONT_SIZE = 16;
+const TEXT_ELEMENTS: ReadonlySet<string> = new Set(["text", "tspan", "textPath"]);
+
+/** Characters that are drawn from the element's own text nodes (children's text counts on the children). */
+function ownGlyphs(el: Element): number {
+  let n = 0;
+  for (const node of Array.from(el.childNodes)) if (node.nodeType === 3 || node.nodeType === 4) n += (node.textContent ?? "").replace(/\s+/g, "").length;
+  return n;
+}
+
 const C = SVG_RENDER_COST;
 /** Marks a custom property with more distinct values than `maxCustomValues`; `var()` of it expands to nothing the guard can follow. */
 const OVERFLOW = "\u0000overflow";
@@ -729,7 +821,7 @@ function blendCost(value: string): number {
 }
 
 /** Per-document facts the weights need: pixels per user unit at the root, the vertices of every shape and the size of the picture in user units (what a percentage is of). */
-interface Context { scale: number; vertices: Map<Element, number>; boxW: number; boxH: number }
+interface Context { scale: number; vertices: Map<Element, number>; boxW: number; boxH: number; cssSized: Set<Element> }
 
 /** What drawing this element once costs on its own: a filter primitive by its weight (the scale-dependent part of a blur, a drop
  *  shadow's blur and a morphology is added where the filter is applied, see `filterCost`), a shape by its vertices, a text by its
@@ -815,7 +907,7 @@ function userLength(raw: string | null, basis: number): number {
  *  not evaluated, so when any `<style>` sets one of them every shape counts as stroked with the largest width a sheet names, and so does a shape that is
  *  drawn through a reference (`use`, marker, pattern), which inherits from where it is used. A width that is not a plain length (`var()`, `calc()`) counts
  *  as the diagonal of the picture. */
-interface StrokeDoc { sheet: boolean; sheetWidth: number; sheetMiter: number; anyStroke: boolean; maxWidth: number; maxMiter: number; nonScaling: boolean; diag: number }
+interface StrokeDoc { innerViewport: boolean; sheet: boolean; sheetWidth: number; sheetMiter: number; anyStroke: boolean; maxWidth: number; maxMiter: number; nonScaling: boolean; diag: number }
 
 const STROKE_DECL = /(?:^|[;{\s])(stroke|stroke-width|stroke-miterlimit|vector-effect)\s*:\s*([^;}{]*)/gi;
 
@@ -848,9 +940,14 @@ function strokeDecls(el: Element): Map<string, string> {
   return out;
 }
 
-function strokeDocOf(all: Element[], diag: number): StrokeDoc {
-  const doc: StrokeDoc = { sheet: false, sheetWidth: 1, sheetMiter: 4, anyStroke: false, maxWidth: 1, maxMiter: 4, nonScaling: false, diag };
-  const width = (v: string): number => userLength(v, diag);
+/** A stroke width in user units; one that hangs on a font size, or on the viewport of an inner `<svg>` or `<symbol>`, counts as the picture's diagonal. */
+function strokeWidth(value: string, doc: Pick<StrokeDoc, "diag" | "innerViewport">): number {
+  return FONT_RELATIVE.test(value) || (doc.innerViewport && value.includes("%")) ? doc.diag : userLength(value, doc.diag);
+}
+
+function strokeDocOf(all: Element[], diag: number, innerViewport: boolean): StrokeDoc {
+  const doc: StrokeDoc = { innerViewport, sheet: false, sheetWidth: 1, sheetMiter: 4, anyStroke: false, maxWidth: 1, maxMiter: 4, nonScaling: false, diag };
+  const width = (v: string): number => strokeWidth(v, doc);
   for (const el of all) {
     if (el.namespaceURI === SVG_NS && el.localName === "style") {
       for (const m of (el.textContent ?? "").matchAll(STROKE_DECL)) {
@@ -884,7 +981,7 @@ function strokeOf(el: Element, doc: StrokeDoc, viaReference: boolean): { width: 
   }
   const stroked = (stroke !== undefined && stroke.trim().toLowerCase() !== "none") || doc.sheet || (viaReference && doc.anyStroke);
   if (!stroked) return null;
-  let w = width === undefined ? 1 : userLength(width, doc.diag);
+  let w = width === undefined ? 1 : strokeWidth(width, doc);
   let m = miter === undefined ? 4 : (numbers(miter)[0] ?? doc.diag);
   if (doc.sheet) { w = Math.max(w, doc.sheetWidth); m = Math.max(m, doc.sheetMiter); }
   if (viaReference) { w = Math.max(w, doc.maxWidth); m = Math.max(m, doc.maxMiter); }
@@ -939,25 +1036,29 @@ function shapeOutline(el: Element, ctx: Context): number {
     case "ellipse": length = 2 * Math.PI * Math.max(w("rx"), h("ry")); break;
     default: return 0;
   }
-  return length;
+  return ctx.cssSized.has(el) ? Math.max(length, 2 * (ctx.boxW + ctx.boxH)) : length;
 }
 
 /** Period of a `stroke-dasharray` in user units: the sum of the list (an odd list is repeated); 0 when there is no dash. What it cannot read
  *  (`%`, `calc()`, a unit) counts as a period of 0.01, the worst case. */
-function dashPeriod(value: string): number {
-  const v = value.trim().toLowerCase();
-  if (v === "" || v === "none") return 0;
+/** `percentBasis` is the smallest length a percentage in this document can be of (0: unknown). What cannot be read (`em`, `calc()`, such a percentage)
+ *  makes the dashes countless: under an enlargement any guessed length is far too long. */
+function dashPeriod(value: string, percentBasis: number): number {
+  const v = value.trim().toLowerCase().replace(/\s*!\s*important$/, "");
+  if (v === "" || v === "none" || v === "initial") return 0;
   const parts = v.split(/[\s,]+/).filter((t) => t !== "");
   let sum = 0;
   let unreadable = false;
   for (const t of parts) {
-    const m = /^([+-]?(?:\d*\.\d+|\d+\.?)(?:e[+-]?\d+)?)(?:px)?$/.exec(t);
-    if (m === null) { unreadable = true; continue; }
-    const x = Number(m[1]);
+    const m = /^([+-]?(?:\d*\.\d+|\d+\.?)(?:e[+-]?\d+)?)(px|pt|pc|mm|cm|in|q|%)?$/.exec(t);
+    const unit = m?.[2] ?? "";
+    const factor = unit === "%" ? percentBasis / 100 : (LENGTH_UNIT_PX[unit] ?? 1);
+    if (m === null || factor === 0) { unreadable = true; continue; }
+    const x = Number(m[1]) * factor;
     if (x < 0) return 0;
     sum += x;
   }
-  if (unreadable) return 0.01;
+  if (unreadable) return WORST_DASH_PERIOD;
   if (parts.length % 2 === 1) sum *= 2;
   return sum > 0 ? sum : 0;
 }
@@ -1005,6 +1106,8 @@ interface Effect {
   /** `filter`, `mask` or `clip-path: inherit`: the element takes the parent's value. */
   inherit: { filter?: true; mask?: true; clip?: true };
   fill?: string[]; stroke?: string[];
+  /** `fill` or `stroke` takes the paint of whoever refers to this content (`context-fill`, `context-stroke`). */
+  fillContext?: true; strokeContext?: true;
   markers: Partial<Record<"marker-start" | "marker-mid" | "marker-end", string[]>>;
   /** Dash period in user units; 0 switches a dash off. Of several declarations the smallest period counts. */
   dash?: number;
@@ -1020,12 +1123,13 @@ const newEffect = (): Effect => ({ filters: [], fnCost: 0, masks: [], clips: [],
 
 /** What a value reads as, once: `var()` expanded, lower-cased, and what is derived from it. One value is read once, however many elements carry it. */
 interface Read { value: string; lc: string; ids?: string[]; fn?: number; bound?: number; dash?: number; shapes?: { refused: string | null; shapes: number }; reported?: true }
-interface Reader { customs: ReadonlyMap<string, string[]>; read: (raw: string) => Read | null }
-function makeReader(customs: ReadonlyMap<string, string[]>): Reader {
+interface Reader { customs: ReadonlyMap<string, string[]>; percentBasis: number; read: (raw: string) => Read | null }
+function makeReader(customs: ReadonlyMap<string, string[]>, percentBasis: number): Reader {
   const cache = new Map<string, Read | null>();
   const budget = { left: C.varWork };
   return {
     customs,
+    percentBasis,
     read(raw: string): Read | null {
       const known = cache.get(raw);
       if (known !== undefined) return known;
@@ -1055,18 +1159,18 @@ function singleVar(raw: string): { name: string; fallback: string | null } | nul
 }
 
 /** The period of a dash array that comes through `var()`: of the values the custom property has in the document the smallest counts, the cascade is not evaluated. */
-function dashOf(rd: Read, raw: string, customs: ReadonlyMap<string, string[]>): number {
+function dashOf(rd: Read, raw: string, { customs, percentBasis }: Reader): number {
   if (rd.dash !== undefined) return rd.dash;
   const one = singleVar(raw);
   let p: number;
-  if (one === null) p = dashPeriod(rd.value);
+  if (one === null) p = dashPeriod(rd.value, percentBasis);
   else {
     // (a custom property with too many values never gets here: `read` refused the value)
     const known = customs.get(one.name);
     // the fallback counts too: it applies wherever no declaration does
     const candidates = [...(known ?? []), ...(one.fallback !== null ? [one.fallback] : [])];
     p = 0;
-    for (const c of candidates) { const q = dashPeriod(c); if (q > 0 && (p === 0 || q < p)) p = q; }
+    for (const c of candidates) { const q = dashPeriod(c, percentBasis); if (q > 0 && (p === 0 || q < p)) p = q; }
   }
   rd.dash = p;
   return p;
@@ -1097,6 +1201,11 @@ function clipFunctions(value: string, kind: "clip" | "mask"): { refused: string 
  *  limits is a problem, not work. `null` when nothing in it is read. */
 function effectOf(decls: ReadonlyArray<readonly [string, string]>, reader: Reader, problems: SvgProblem[], element: string): Effect | null {
   let fx: Effect | null = null;
+  // of several declarations of one property in a block all count, each id as often as the one that names it most often (the later
+  // one may be invalid or lose to `!important`); collected here and written once, so many declarations stay linear
+  const filters = new Map<string, number>(), masks = new Map<string, number>(), clips = new Map<string, number>();
+  const markers: Partial<Record<keyof Effect["markers"], Set<string>>> = {};
+  const paints: Partial<Record<"fill" | "stroke", Set<string>>> = {};
   for (const [name, raw] of decls) {
     const kind = kindOf(name);
     if (kind === null || kind === "custom" || !isRelevant(name, raw, true)) continue;
@@ -1126,13 +1235,21 @@ function effectOf(decls: ReadonlyArray<readonly [string, string]>, reader: Reade
       case "scale": f.scaleBound = Math.max(f.scaleBound, lc === "none" ? 1 : /^[\d.\s+eE-]+$/.test(lc) ? largest(numbers(lc).map(Math.abs)) : 1000); break;
       case "blend": f.blend = blendCost(rd.value); break;
       case "isolation": f.isolated = true; break;
-      case "dash": { const p = dashOf(rd, raw, reader.customs); f.dash = f.dash === undefined || f.dash === 0 ? p : p === 0 ? f.dash : Math.min(f.dash, p); break; }
+      case "dash": { if (/^(?:inherit|unset|revert(?:-layer)?)$/.test(lc)) break; const p = dashOf(rd, raw, reader); f.dash = f.dash === undefined || f.dash === 0 ? p : p === 0 ? f.dash : Math.min(f.dash, p); break; }
       case "animation": f.animated = lc !== "none"; break;
-      case "paint": if (lc !== "inherit" && lc !== "unset" && lc !== "revert") f[name.toLowerCase().endsWith("stroke") ? "stroke" : "fill"] = idsOf(); break;
+      case "paint": {
+        if (lc === "inherit" || lc === "unset" || lc === "revert") break;
+        const slot = name.toLowerCase().endsWith("stroke") ? "stroke" : "fill";
+        // every declaration counts, the cascade is not evaluated: of several, all references are kept
+        const into = (paints[slot] ??= new Set());
+        for (const id of idsOf()) into.add(id);
+        if (lc.includes("context-")) f[`${slot}Context`] = true;
+        break;
+      }
       case "filter":
         // `inherit` takes the parent's filter (100 rects with filter="inherit" in a blurred <g> drew 5.4 s, counted as nothing); `unset` and `revert` are `none`
-        if (lc === "inherit") { f.inherit.filter = true; f.filters = []; f.fnCost = 0; break; }
-        f.filters = idsOf(); f.fnCost = rd.fn ??= cssFilterCost(rd.value); break;
+        if (lc === "inherit") { f.inherit.filter = true; break; }
+        mostOften(filters, idsOf()); f.fnCost = Math.max(f.fnCost, rd.fn ??= cssFilterCost(rd.value)); break;
       case "mask": case "clip": {
         const shape = (rd.shapes ??= clipFunctions(rd.value, kind));
         if (shape.refused !== null) {
@@ -1141,18 +1258,27 @@ function effectOf(decls: ReadonlyArray<readonly [string, string]>, reader: Reade
           rd.reported = true;
           break;
         }
-        if (lc === "inherit") { f.inherit[kind] = true; if (kind === "mask") f.masks = []; else { f.clips = []; f.clipShapes = 0; } break; }
+        if (lc === "inherit") { f.inherit[kind] = true; break; }
         // only the properties that name a mask image set the masks: a longhand such as `mask-repeat` after `mask: url(#m)` must not clear them
-        if (kind === "mask") { if (MASK_IMAGE_PROPERTIES.has(name.replace(/^-(?:webkit|moz)-/, ""))) f.masks = idsOf(); }
-        else { f.clips = idsOf(); f.clipShapes = shape.shapes; }
+        if (kind === "mask") { if (MASK_IMAGE_PROPERTIES.has(name.replace(/^-(?:webkit|moz)-/, ""))) mostOften(masks, idsOf()); }
+        else { mostOften(clips, idsOf()); f.clipShapes = Math.max(f.clipShapes, shape.shapes); }
         break;
       }
       default: {
         // marker, marker-start, marker-mid, marker-end
         if (lc !== "none" && lc !== "initial" && !lc.includes("url(")) break; // inherit, unset, revert: keep what the parent has
-        for (const slot of kind === "marker" ? (["marker-start", "marker-mid", "marker-end"] as const) : [kind]) f.markers[slot] = lc.includes("url(") ? idsOf() : [];
+        for (const slot of kind === "marker" ? (["marker-start", "marker-mid", "marker-end"] as const) : [kind]) {
+          const into = (markers[slot] ??= new Set());
+          if (lc.includes("url(")) for (const id of idsOf()) into.add(id);
+        }
       }
     }
+  }
+  if (fx !== null) {
+    fx.filters = occurrences(filters); fx.masks = occurrences(masks); fx.clips = occurrences(clips);
+    if (paints.fill !== undefined) fx.fill = Array.from(paints.fill);
+    if (paints.stroke !== undefined) fx.stroke = Array.from(paints.stroke);
+    for (const slot of ["marker-start", "marker-mid", "marker-end"] as const) { const set = markers[slot]; if (set !== undefined) fx.markers[slot] = Array.from(set); }
   }
   return fx;
 }
@@ -1237,13 +1363,14 @@ function occurrences(counts: ReadonlyMap<string, number>): string[] {
 }
 
 /** Estimated drawing cost of the whole document, or `"cycle"`; pushes the problems the collection finds on the way. */
-interface CostParts { cost: number; lineCost: number; edgeRows: number; sparseEdgeRows: number }
+interface ShapeParts { rows: number; sparse: number; fixed: number; gradient: number }
+interface CostParts { cost: number; lineCost: number; edgeRows: number; sparseEdgeRows: number; gradientPx: number }
 
 function renderCost(root: Element, all: Element[], byId: ReadonlyMap<string, Element>, problems: SvgProblem[]): CostParts | number | "cycle" {
   const doc = root.ownerDocument;
   const vb = parseViewBox(root.getAttribute("viewBox"));
   const widthAttr = Number(/^\s*([+-]?(?:\d*\.\d+|\d+\.?)(?:e[+-]?\d+)?)\s*(?:px)?\s*$/i.exec(root.getAttribute("width") ?? "")?.[1] ?? C.defaultWidth);
-  const ctx: Context = { scale: pixelScale(root), vertices: new Map(), boxW: vb?.w ?? (widthAttr > 0 ? widthAttr : C.defaultWidth), boxH: vb?.h ?? C.defaultWidth / 2 };
+  const ctx: Context = { scale: pixelScale(root), vertices: new Map(), boxW: vb?.w ?? (widthAttr > 0 ? widthAttr : C.defaultWidth), boxH: vb?.h ?? C.defaultWidth / 2, cssSized: new Set() };
   for (const el of all) { const v = vertexCount(el); if (v > 0) ctx.vertices.set(el, v); }
   // Where every element stands in document order and how many elements its subtree has: "a contains b" is a comparison, and the deepest nesting of the tree is known.
   const position = new Map<Element, number>();
@@ -1304,7 +1431,19 @@ function renderCost(root: Element, all: Element[], byId: ReadonlyMap<string, Ele
   const sheetGeometry = rules.map((r) => geometry(r.decls)).find((n) => n !== undefined);
   if (sheetGeometry !== undefined) problems.push({ code: "unsafe-css", element: "style", detail: geometryDetail(sheetGeometry) });
 
-  const reader = makeReader(customs);
+  // A size that CSS sets is not read: such a shape counts as large as the picture (outline, gradient area, dashes).
+  const sheetNames = new Set(rules.flatMap((r) => (ROOT_ONLY_SELECTOR.test(r.selector) ? [] : r.decls.map(([n]) => n.toLowerCase()))));
+  // A length the walk cannot resolve counts the same way: in a font-relative unit, or a percentage where an inner `<svg>` or `<symbol>` sets another
+  // viewport (also for content that is only referenced from there, so for every percentage of such a document).
+  const innerViewport = all.some((el) => el !== root && el.namespaceURI === SVG_NS && (el.localName === "svg" || el.localName === "symbol"));
+  for (const el of all) {
+    const lengths = el.namespaceURI === SVG_NS ? (LENGTH_ATTRIBUTES[el.localName] ?? []) : [];
+    if (lengths.some((n) => { const v = el.getAttribute(n) ?? ""; return FONT_RELATIVE.test(v) || (innerViewport && v.includes("%")); })) ctx.cssSized.add(el);
+    const wanted = el.namespaceURI === SVG_NS ? SIZE_PROPERTIES[el.localName] : undefined;
+    if (wanted !== undefined && ([...wanted].some((n) => sheetNames.has(n)) || (inline.get(el) ?? []).some(([n]) => wanted.has(n.toLowerCase())))) ctx.cssSized.add(el);
+  }
+
+  const reader = makeReader(customs, percentBasis(all, byId, ctx, sizes(rules.flatMap((r) => r.decls)) || Array.from(inline.values()).some(sizes)));
   let styleCost = 0;
   let relevantRules = 0;
   let pairs = 0;
@@ -1368,7 +1507,9 @@ function renderCost(root: Element, all: Element[], byId: ReadonlyMap<string, Ele
   }
 
   // ── per element, parents first: what it asks for, how much it enlarges a unit, what it inherits ──
-  interface Merged { fx: Effect; fill?: string[]; stroke?: string[]; markers: Effect["markers"]; dash?: number }
+  const sheetPaints = (slot: "fill" | "stroke"): boolean => rules.some((r) => r.decls.some(([n]) => n.toLowerCase() === slot || n.toLowerCase() === "all"));
+  const sheetPaint = { fill: sheetPaints("fill"), stroke: sheetPaints("stroke") };
+  interface Merged { fx: Effect; fillGradient: boolean; strokeGradient: boolean; fillContext: boolean; strokeContext: boolean; fill?: string[]; stroke?: string[]; markers: Effect["markers"]; dash?: number }
   const merged = new Map<Element, Merged>();
   const scaleOf = new Map<Element, number>(); // pixels per user unit where the element stands in the tree
   const plainOf = new Map<Element, number>(); // the same, without what only a marker or a pattern does to its own content
@@ -1389,8 +1530,11 @@ function renderCost(root: Element, all: Element[], byId: ReadonlyMap<string, Ele
     const fx = newEffect();
     // of several declarations the one that names an id most often counts (the cascade picks one of them); inside one, every entry counts
     const filters = new Map<string, number>(), masks = new Map<string, number>(), clips = new Set<string>();
-    const m: Merged = { fx, markers: {} };
+    // a gradient any declaration names, or the parent's: the cascade is not evaluated, so this errs towards counting
+    const isGradient = (id: string): boolean => /^(?:linear|radial)Gradient$/.test(byId.get(id)?.localName ?? "");
+    const m: Merged = { fx, markers: {}, fillContext: pm?.fillContext === true || list.some((e) => e.fillContext === true), strokeContext: pm?.strokeContext === true || list.some((e) => e.strokeContext === true), fillGradient: pm?.fillGradient === true || list.some((e) => e.fill?.some(isGradient) === true), strokeGradient: pm?.strokeGradient === true || list.some((e) => e.stroke?.some(isGradient) === true) };
     const slotSets: Record<"marker-start" | "marker-mid" | "marker-end", Set<string>> = { "marker-start": new Set(), "marker-mid": new Set(), "marker-end": new Set() };
+    const paintSets: Partial<Record<"fill" | "stroke", Set<string>>> = {};
     for (const e of list) {
       mostOften(filters, e.filters);
       mostOften(masks, e.masks);
@@ -1402,8 +1546,13 @@ function renderCost(root: Element, all: Element[], byId: ReadonlyMap<string, Ele
       fx.bound = Math.max(fx.bound, e.bound);
       fx.scaleBound = Math.max(fx.scaleBound, e.scaleBound);
       if (e.animated) fx.animated = true;
-      if (e.fill !== undefined) m.fill = e.fill;
-      if (e.stroke !== undefined) m.stroke = e.stroke;
+      // of several paints every reference is kept (the cascade is not evaluated: specificity, !important, order, media, invalid values)
+      for (const slot of ["fill", "stroke"] as const) {
+        const ids = e[slot];
+        if (ids === undefined) continue;
+        const into = (paintSets[slot] ??= new Set());
+        for (const id of ids) into.add(id);
+      }
       // the cascade is not evaluated (specificity, !important, order): of several periods the smallest counts, a dash is off only if every declaration says so
       if (e.dash !== undefined) m.dash = m.dash === undefined || m.dash === 0 ? e.dash : e.dash === 0 ? m.dash : Math.min(m.dash, e.dash);
       for (const s of ["marker-start", "marker-mid", "marker-end"] as const) { const v = e.markers[s]; if (v !== undefined) { m.markers[s] ??= []; for (const id of v) slotSets[s].add(id); } }
@@ -1414,6 +1563,14 @@ function renderCost(root: Element, all: Element[], byId: ReadonlyMap<string, Ele
         if (e.inherit.clip === true) { for (const id of pm.fx.clips) clips.add(id); fx.clipShapes = Math.max(fx.clipShapes, pm.fx.clipShapes); }
       }
     }
+    if (paintSets.fill !== undefined) m.fill = Array.from(paintSets.fill);
+    if (paintSets.stroke !== undefined) m.stroke = Array.from(paintSets.stroke);
+    // the inherited paint stays unless the element's own attribute or `style=` replaces it and no style sheet could say otherwise
+    for (const slot of ["fill", "stroke"] as const) {
+      const own = m[slot], from = pm?.[slot];
+      if (own === undefined || from === undefined || from.length === 0) continue;
+      if (sheetPaint[slot] || !replacesPaint(el, inline.get(el) ?? [], slot)) m[slot] = [...new Set([...own, ...from])];
+    }
     fx.filters = occurrences(filters); fx.masks = occurrences(masks); fx.clips = Array.from(clips);
     for (const s of ["marker-start", "marker-mid", "marker-end"] as const) if (m.markers[s] !== undefined) m.markers[s] = Array.from(slotSets[s]);
     idTotal += fx.filters.length + fx.masks.length + fx.clips.length + (m.fill?.length ?? 0) + (m.stroke?.length ?? 0) + (m.markers["marker-start"]?.length ?? 0) + (m.markers["marker-mid"]?.length ?? 0) + (m.markers["marker-end"]?.length ?? 0);
@@ -1421,8 +1578,20 @@ function renderCost(root: Element, all: Element[], byId: ReadonlyMap<string, Ele
 
     if (m.fill === undefined) m.fill = pm?.fill;
     if (m.stroke === undefined) m.stroke = pm?.stroke;
-    if (m.dash === undefined) m.dash = pm?.dash;
-    for (const s of ["marker-start", "marker-mid", "marker-end"] as const) m.markers[s] ??= pm?.markers[s];
+    // what is inherited always counts, as for the paints: the element's own dash or marker may be invalid, lose to `!important` or
+    // hold only in print or on hover. Of two dash periods the smaller one, of the markers both.
+    const inheritedDash = pm?.dash ?? 0;
+    if (m.dash === undefined || (inheritedDash > 0 && (m.dash === 0 || inheritedDash < m.dash))) m.dash = pm?.dash;
+    for (const s of ["marker-start", "marker-mid", "marker-end"] as const) {
+      const own = m.markers[s], from = pm?.markers[s];
+      if (own === undefined || own.length === 0) m.markers[s] = from ?? own;
+      else if (from !== undefined && from.length > 0) {
+        m.markers[s] = [...new Set([...own, ...from])];
+        // the merged list is a new one: it counts towards the reference limit, so a deep chain of markers stays bounded
+        idTotal += (m.markers[s]?.length ?? 0) - own.length;
+      }
+    }
+    if (idTotal > C.maxEdges) return stop(`the document names more than ${String(C.maxEdges)} references`);
 
     // How many pixels one user unit is here: the root's scale, times every transform on the way, times what the walk cannot follow.
     const svgNs = el.namespaceURI === SVG_NS;
@@ -1479,6 +1648,8 @@ function renderCost(root: Element, all: Element[], byId: ReadonlyMap<string, Ele
   const shapeTotal = totalsOf(new Map(all.filter((el) => SHAPES.has(el.localName)).map((el) => [el, 1])));
   const anyDash = Array.from(merged.values()).some((m) => (m.dash ?? 0) > 0);
   const lengthTotal = anyDash ? totalsOf(new Map(all.map((el) => [el, shapeLength(el, ctx)]))) : new Map<Element, number>();
+  const patterns = new Set<Element>();
+  for (const m of merged.values()) for (const id of [...(m.fill ?? []), ...(m.stroke ?? [])]) { const p = byId.get(id); if (p?.localName === "pattern") patterns.add(p); }
   let edgeCount = 0;
   for (const el of all) {
     const m = merged.get(el) as Merged;
@@ -1509,6 +1680,8 @@ function renderCost(root: Element, all: Element[], byId: ReadonlyMap<string, Ele
     }
     if (SHAPES.has(el.localName)) {
       for (const pat of [m.fill, m.stroke]) for (const id of pat ?? []) { const to = byId.get(id); if (to?.localName === "pattern") list.push({ to, times: 1, add: 0, level: true }); }
+      // `context-fill` / `context-stroke` may be any pattern of the document
+      if (m.fillContext || m.strokeContext) for (const to of patterns) if (!inside(to, el)) list.push({ to, times: 1, add: 0, level: true });
       const period = m.dash ?? 0;
       if (period > 0) addExtra(el, C.dashBase + C.dashPerDash * Math.min((lengthTotal.get(el) ?? 0) / period, C.maxDashes));
     }
@@ -1533,7 +1706,7 @@ function renderCost(root: Element, all: Element[], byId: ReadonlyMap<string, Ele
   if (findCycle(root, edges)) return "cycle";
   addExtra(root, styleCost);
   const shape = (el: Element): boolean => el.namespaceURI === SVG_NS && SHAPES.has(el.localName) && el.localName !== "text";
-  const strokeDoc = strokeDocOf(all, Math.hypot(ctx.boxW, ctx.boxH));
+  const strokeDoc = strokeDocOf(all, Math.hypot(ctx.boxW, ctx.boxH), innerViewport);
   const mayBeRound = roundTest(all);
   const minDash = Array.from(merged.values()).reduce((min, m) => ((m.dash ?? 0) > 0 && (min === 0 || (m.dash ?? 0) < min) ? (m.dash ?? 0) : min), 0);
   // What is drawn into a layer (a mask, a filter, a blend mode, `isolation`, on the element or around it) is not cheap per row: none of it is sparse.
@@ -1545,8 +1718,20 @@ function renderCost(root: Element, all: Element[], byId: ReadonlyMap<string, Ele
   }
   /** What one drawn instance of a shape adds: its edge rows, the part of them that is sparse, and the extra that does not grow with the size of the picture
    *  (`fixed`: round joins and caps, or segments that meet). */
-  const shapeParts = new Map<Element, { rows: number; sparse: number; fixed: number }>();
-  const geometryOf = (el: Element): { rows: number; sparse: number; fixed: number } => {
+  const shapeParts = new Map<Element, ShapeParts>();
+  // the picture at the reference width: no shape paints more, however large it is
+  const intrinsic = svgIntrinsicSize({ width: root.getAttribute("width"), height: root.getAttribute("height"), viewBox: root.getAttribute("viewBox") });
+  const aspect = Math.max(vb === null ? 0 : vb.h / vb.w, intrinsic === null ? 0 : intrinsic.height / intrinsic.width) || ctx.boxH / ctx.boxW;
+  const picturePx = C.referenceWidthPx * C.referenceWidthPx * aspect;
+  // a `<use>` can set a gradient its target does not show in the tree; only then does referenced content count without one of its own (a marker's content
+  // has the scale of a whole picture, so counting it in every document with a gradient would refuse ordinary arrows)
+  const uses = all.filter((el) => el.localName === "use").map((el) => merged.get(el) as Merged);
+  const useFill = uses.some((u) => u.fillGradient), useStroke = uses.some((u) => u.strokeGradient);
+  // `context-fill` / `context-stroke` takes the paint of whoever refers to the content: a gradient anywhere counts
+  const anyGradient = Array.from(merged.values()).some((m) => m.fillGradient || m.strokeGradient);
+  const gradientFill = (m: Merged, via: boolean): boolean => m.fillGradient || (m.fillContext && anyGradient) || (via && useFill);
+  const gradientStroke = (m: Merged, via: boolean): boolean => m.strokeGradient || (m.strokeContext && anyGradient) || (via && useStroke);
+  const geometryOf = (el: Element): ShapeParts => {
     let g = shapeParts.get(el);
     if (g !== undefined) return g;
     const via = referenced.has(el);
@@ -1561,6 +1746,9 @@ function renderCost(root: Element, all: Element[], byId: ReadonlyMap<string, Ele
     let rows = outline * px;
     let fixed = 0;
     let reach = 0;
+    // a closed outline of length P encloses at most P² / 4π; an open path or polyline is closed by a chord no longer than itself
+    const closed = el.localName === "rect" || el.localName === "circle" || el.localName === "ellipse" || el.localName === "polygon";
+    let painted = !gradientFill(m, via) ? 0 : ctx.cssSized.has(el) ? picturePx : (outline * px) ** 2 / (closed ? 4 * Math.PI : Math.PI);
     if (stroke !== null) {
       // `vector-effect: non-scaling-stroke` draws the width in screen pixels: in user units it is then width ÷ px, larger when px < 1
       const width = strokeDoc.nonScaling ? Math.max(stroke.width, stroke.width / px) : stroke.width;
@@ -1568,15 +1756,49 @@ function renderCost(root: Element, all: Element[], byId: ReadonlyMap<string, Ele
       rows = (outline + strokeEdgeRows(outline, joins, width, stroke.miter, strokeDoc.diag)) * px;
       if (mayBeRound(el, via)) fixed = roundJoinCost(joins, width * px);
       if (!(width * px <= HAIRLINE_PX)) reach = width;
+      // outline × width, plus a square of the width per cap and join, a long miter (up to half the limit) times that
+      const miter = Math.max(1, Math.min(stroke.miter, strokeDoc.diag / width) / 2);
+      if (gradientStroke(m, via)) painted += (outline * px + joins * width * px * miter) * width * px;
     }
     // the larger of the two, not the sum: round joins and meeting segments are two estimates of the same drawing
     if ((ctx.vertices.get(el) ?? 0) >= MEETING_MIN_VERTICES) fixed = Math.max(fixed, meetingCost(segmentsOf(el), reach));
     const plainPaint = (m.fill?.length ?? 0) === 0 && (m.stroke?.length ?? 0) === 0;
     const sparse = !via && plainPaint && !layered.has(el) && (ctx.vertices.get(el) ?? 0) + 2 * pieces <= SPARSE_SHAPE_MAX_VERTICES && rows <= SPARSE_SHAPE_MAX_ROWS;
-    g = { rows, sparse: sparse ? rows : 0, fixed };
+    g = { rows, sparse: sparse ? rows : 0, fixed, gradient: Math.min(painted, picturePx) };
     shapeParts.set(el, g);
     return g;
   };
+  // Font sizes, parents first: `null` when unreadable. A style sheet that sets one is not matched to elements: the largest value it names counts.
+  const sheetFonts = rules.flatMap((r) => r.decls.filter(([n]) => /^(?:font|font-size|all)$/i.test(n)).map(([n, v]) => (n.toLowerCase() === "font-size" ? plainFontSize(v) : null)));
+  const fontOf = new Map<Element, number | null>();
+  const adjusted = all.some((el) => el.hasAttribute("font-size-adjust") || SIZE_ADJUST.test(el.getAttribute("style") ?? (el.localName === "style" ? el.textContent ?? "" : "")));
+  for (const el of all) {
+    const parent = el.parentElement;
+    let size: number | null = parent === null ? DEFAULT_FONT_SIZE : (fontOf.get(parent) ?? null);
+    const style = (inline.get(el) ?? []).filter(([n]) => /^(?:font|font-size|all)$/i.test(n));
+    const attr = el.getAttribute("font-size");
+    if (style.length > 0) size = style.every(([n]) => n.toLowerCase() === "font-size") ? style.reduce<number | null>((max, [, v]) => { const q = plainFontSize(v); return q === null || max === null ? null : Math.max(max, q); }, 0) : null;
+    else if (attr !== null) size = plainFontSize(attr);
+    fontOf.set(el, size);
+  }
+  /** The pixels a gradient paints in the glyphs of one text element: characters × (font size + stroke width)², each at most the picture (glyphs can
+   *  be stacked); the whole picture per character when the size cannot be read or `textLength` stretches the glyphs. */
+  const glyphGradient = (el: Element): number => {
+    const m = merged.get(el) as Merged;
+    const via = referenced.has(el);
+    const filled = gradientFill(m, via), stroked = gradientStroke(m, via);
+    if (!filled && !stroked) return 0;
+    const n = ownGlyphs(el);
+    if (n === 0) return 0;
+    const px = via ? Math.max(scaleOf.get(el) ?? ctx.scale, docPx) : scaleOf.get(el) ?? ctx.scale;
+    let size = fontOf.get(el) ?? null;
+    if (size !== null && sheetFonts.length > 0) size = sheetFonts.reduce<number | null>((max, q) => (q === null || max === null ? null : Math.max(max, q)), size);
+    for (let at: Element | null = el; at !== null && TEXT_ELEMENTS.has(at.localName); at = at.parentElement) if (/spacingAndGlyphs/i.test(at.getAttribute("lengthAdjust") ?? "")) size = null;
+    if (size === null || adjusted) return n * picturePx;
+    const stroke = stroked ? strokeOf(el, strokeDoc, via) : null;
+    return n * Math.min(((size + (stroke?.width ?? 0)) * px) ** 2, picturePx);
+  };
+  const isText = (el: Element): boolean => el.namespaceURI === SVG_NS && TEXT_ELEMENTS.has(el.localName);
   const fixedOf = (el: Element, drawn: boolean): number => (drawn && shape(el) ? geometryOf(el).fixed : 0);
   const total = accumulate(root, (el, drawn) => ownCost(el, ctx, drawn) + (drawn ? (extra.get(el) ?? 0) : 0) + fixedOf(el, drawn), (el) => edges.get(el) ?? [], C.feImageLevels, true);
   if (total === "cycle") return total;
@@ -1585,8 +1807,11 @@ function renderCost(root: Element, all: Element[], byId: ReadonlyMap<string, Ele
   const lineCost = accumulate(root, (el, drawn) => (drawn && shape(el) ? C.vertex * (ctx.vertices.get(el) ?? 0) : 0) + fixedOf(el, drawn), bare, C.feImageLevels, true);
   const edgeRows = accumulate(root, (el, drawn) => (drawn && shape(el) ? geometryOf(el).rows : 0), bare, C.feImageLevels, true);
   const sparseEdgeRows = accumulate(root, (el, drawn) => (drawn && shape(el) ? geometryOf(el).sparse : 0), bare, C.feImageLevels, true);
-  if (lineCost === "cycle" || edgeRows === "cycle" || sparseEdgeRows === "cycle") return "cycle";
-  return { cost: total, lineCost, edgeRows, sparseEdgeRows };
+  const gradientPx = accumulate(root, (el, drawn) => (!drawn ? 0 : shape(el) ? geometryOf(el).gradient : isText(el) ? glyphGradient(el) : 0), bare, C.feImageLevels, true);
+  if (lineCost === "cycle" || edgeRows === "cycle" || sparseEdgeRows === "cycle" || gradientPx === "cycle") return "cycle";
+  // Interpolating in linear RGB costs twice as much per pixel: counted as twice the area (any mention, the property is inherited).
+  const linear = all.some((el) => /linearrgb/i.test(el.getAttribute("color-interpolation") ?? "") || /(?:^|[;{\s])color-interpolation\s*:\s*linearrgb/i.test(el.getAttribute("style") ?? (el.localName === "style" ? el.textContent ?? "" : "")));
+  return { cost: total, lineCost, edgeRows, sparseEdgeRows, gradientPx: linear ? 2 * gradientPx : gradientPx };
 }
 
 /** Asked of the PROTOTYPE, with the element as receiver: a field of a form cannot stand in front of it (`web/leave-tree`, `domGet`; not imported, so that
@@ -1682,6 +1907,8 @@ export function checkSvg(input: string, options: SvgGuardOptions = {}): SvgGuard
       problems.push({ code: "forbidden-element", element: name, detail: `<${name}> is not on the allowlist of SVG elements` });
     }
     if (name === "style" && el.namespaceURI === SVG_NS) {
+      // an element inside <style> is refused: its text is not what a browser applies
+      if (el.firstElementChild !== null) problems.push({ code: "forbidden-element", element: el.firstElementChild.localName, detail: "an element inside <style> is not allowed" });
       for (const reason of cssReasons(el.textContent ?? "")) problems.push({ code: "unsafe-css", element: name, detail: `<style> contains ${reason}` });
     }
 
@@ -1732,7 +1959,7 @@ export function checkSvg(input: string, options: SvgGuardOptions = {}): SvgGuard
   else if (expanded > maxElements) problems.push({ code: "too-many-elements", detail: `${expanded} rendered instances (every <use> expanded) exceed the limit of ${maxElements}` });
 
   let cost = 0;
-  let parts: { lineCost: number; edgeRows: number; sparseEdgeRows: number } | null = null;
+  let parts: Omit<CostParts, "cost"> | null = null;
   // a <use> expansion past the element limit is refused already: the cost walk would only repeat the answer on a document built to be big
   if (expanded !== "cycle" && !(expanded > maxElements)) {
     let r: CostParts | number | "cycle";
@@ -1744,7 +1971,7 @@ export function checkSvg(input: string, options: SvgGuardOptions = {}): SvgGuard
     if (r === "cycle") problems.push({ code: "unsafe-markup", detail: "a reference (mask, clip-path, filter, marker or feImage) refers back to an element that contains it" });
     else {
       const c = typeof r === "number" ? r : r.cost;
-      if (typeof r !== "number") parts = { lineCost: r.lineCost, edgeRows: r.edgeRows, sparseEdgeRows: r.sparseEdgeRows };
+      if (typeof r !== "number") parts = { lineCost: r.lineCost, edgeRows: r.edgeRows, sparseEdgeRows: r.sparseEdgeRows, gradientPx: r.gradientPx };
       cost = c;
       // `!(c <= max)`: a NaN from absurd input is rejected, not waved through
       if (!(c <= maxRenderCost)) problems.push({ code: "too-costly", kind: "cost", cost: c, limit: maxRenderCost, detail: Number.isFinite(c) ? `estimated render cost ${String(Math.round(c))} exceeds the limit of ${String(maxRenderCost)} (about ${String(Math.round(c / 1000))} ms of Chromium drawing time at ${String(C.referenceWidthPx)} px width, limit ${String(Math.round(maxRenderCost / 1000))} ms)` : `estimated render cost unbounded exceeds the limit of ${String(maxRenderCost)}` });

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/apps/image-to-markdown/core/prompts.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/image-to-markdown/core/prompts.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { t } from "../../../kit/i18n";
 import { IMAGE_TO_MARKDOWN_STRINGS_DE, IMAGE_TO_MARKDOWN_STRINGS_EN } from "../strings";
 
@@ -10,7 +10,7 @@ export const SHIPPED_VISION_PROMPTS: string[] = [IMAGE_TO_MARKDOWN_STRINGS_EN["p
 
 /** Verfügbare Prompt-Presets. Reihenfolge = Dropdown-Reihenfolge; "default" zuerst.
  *  "default" nutzt den editierbaren settings.visionPrompt; die übrigen sind feste Built-ins. */
-export const PROMPT_PRESETS = ["default", "tables", "handwriting", "math", "code"] as const;
+export const PROMPT_PRESETS = ["default", "tables", "handwriting", "math", "code", "mermaid"] as const;
 
 export function isPromptPreset(id: string): boolean {
   return (PROMPT_PRESETS as readonly string[]).includes(id);

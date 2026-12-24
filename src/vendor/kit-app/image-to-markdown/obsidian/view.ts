@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/apps/image-to-markdown/obsidian/view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/image-to-markdown/obsidian/view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Die Seitenleiste im Auftrags-Fenster des Kits (`buildPromptPanel`). Der Rahmen trägt Ziel, Modellzeile, Auftragsfeld, „Abbrechen“ und „Alle abbrechen“, Gedankenblock, Kopieren, Runden, Übernehmen,
 // Verwerfen, „Stände“ und Schließen; hier steht nur das Eigene: Verbindungsstatus, Preset, Modus, Bild-Auswahl, gescheiterte Karten, Vorschau je Karte und Kategorie/Tags. Ablauf und Sitzung: `./desk`.
 import { Component, ItemView, setIcon, type WorkspaceLeaf } from "obsidian";
@@ -93,6 +93,14 @@ export class ImgToMdView extends ItemView {
   }
 
   /** Ziel von `registerThinkingCommand`. */
+  openHistory(): boolean {
+    return this.panel?.openHistory() === true;
+  }
+
+  refreshHistory(): void {
+    this.panel?.refreshControls();
+  }
+
   thinkingTarget(): { toggleThinking(): Promise<ModelBarThinkingResult> } | null {
     return this.panel;
   }

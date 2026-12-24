@@ -1,22 +1,27 @@
-// vendored from obsidian-kit@0.162.1, src/obsidian/chat-transport.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-/** Die zwei Transporte für `chat-client`: XHR für den Stream, `requestUrl` für die Anfrage ohne
+// vendored from obsidian-kit@0.167.0, src/obsidian/chat-transport.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+/** Die zwei Transporte für `chat-client`: `fetch` für den Stream, `requestUrl`/Node für die Anfrage ohne
  *  Stream (Fallback). Beide erfüllen `SseTransport`.
  *
- *  **Warum XHR:** Obsidians `requestUrl` kann nicht streamen, und `fetch` liefert in der
- *  Desktop-Runtime keinen verlässlichen Teil-Stream (PROF-OBS-12); `XMLHttpRequest` mit
- *  `onprogress` ist der erlaubte Streaming-Primitive. Herkunft: die Koda-Linie
- *  (`kuro-gamification/src/llm/XhrSseTransport.ts` → koda-agent, neurovim-obsidian), gehärtet um
- *  das, was die Varianten einzeln hatten: Vorab-Prüfung des Signals (neurovim, vault-crews),
- *  `StreamNetworkError` als Fallback-Auslöser (vault-crews, slide-deck) und das Abräumen des
- *  `abort`-Listeners in JEDEM Ausgang (vault-rag ließ ihn nach jedem Stream hängen).
+ *  **Weiterleitungen (Welle 50, Sicherheit):** eine Anfrage trägt Nachrichten und Schlüssel. Sie geht nie
+ *  an einen anderen Ursprung als den eingetragenen; im selben Ursprung wird die Weiterleitung befolgt. Die
+ *  Ablehnung ist ein `TransportError` (`redirect-cross-origin`, `redirect-downgrade`) und löst keinen Fallback aus.
  *
- *  **Warum `requestUrl` als Fallback:** es läuft im Hauptprozess und sendet keinen `Origin` —
- *  ein Server mit Origin-/CORS-Prüfung, der den XHR abweist, beantwortet es. Es kennt weder
- *  Abbruch noch Frist: bei Abbruch lehnt der Transport sofort ab, die Anfrage läuft im
- *  Hintergrund zu Ende und ihr Ergebnis verfällt. */
+ *  **Warum `fetch` statt XHR:** `XMLHttpRequest` folgt 307/308 selbst, samt Körper und `x-api-key`, und hat
+ *  keinen Schalter dagegen. `fetch` mit `redirect: "manual"` hält an, läuft durch denselben Netzstapel (Proxy,
+ *  Zertifikate, `Origin`) und streamt. Es nennt das Ziel nicht: am Desktop stellt Node die Anfrage neu und prüft
+ *  jeden Sprung; mobil (ohne Node) endet jede Weiterleitung als Fehler. Der Name `xhrSseTransport` bleibt.
+ *  `window.fetch`, nicht `activeWindow.fetch`: ein Stream, der an einem abgetrennten Fenster hängt, bricht ab, wenn der Nutzer es schließt.
+ *  `StreamNetworkError` als Fallback-Auslöser stammt aus der XHR-Linie (vault-crews, slide-deck).
+ *
+ *  **Fallback:** er sendet keinen `Origin`, ein Server mit Origin-/CORS-Prüfung beantwortet ihn. Am Desktop
+ *  geht er über Node (`postWithoutForeignRedirect`); Grenze: ohne den Proxy des Wirts. Mobil geht eine Anfrage
+ *  MIT Schlüssel nur über `fetch` mit `redirect: "manual"` (`fetchWithoutRedirect`): der Server muss CORS erlauben.
+ *  **Grenze:** ohne Schlüssel bleibt mobil `requestUrl`, das Weiterleitungen selbst folgt; dabei gehen die Nachrichten
+ *  an das neue Ziel. `requestUrl` kennt weder Abbruch noch Frist. */
 import { requestUrl } from "obsidian";
 import type { SseTransport, ChatWireMessage } from "./chat-client";
 import type { ShortcutsBridge } from "./shortcuts-bridge";
+import { canCheckRedirects, fetchWithoutRedirect, hasCredentials, postWithoutForeignRedirect, TransportError } from "./safe-redirect-request";
 
 function namedError(message: string, name: string): Error {
   const e = new Error(message);
@@ -24,41 +29,45 @@ function namedError(message: string, name: string): Error {
   return e;
 }
 
-export const xhrSseTransport: SseTransport = {
-  postStream(url, body, headers, onChunk, signal) {
-    return new Promise<number>((resolve, reject) => {
-      if (signal.aborted) { reject(namedError("aborted", "AbortError")); return; }
-      const xhr = new XMLHttpRequest();
-      let seen = 0;
-      const pump = (): void => {
-        const text = xhr.responseText;
-        if (text.length > seen) {
-          const next = text.slice(seen);
-          seen = text.length;
-          onChunk(next);
-        }
-      };
-      const onAbort = (): void => {
-        cleanup();
-        xhr.abort();
-        reject(namedError("aborted", "AbortError"));
-      };
-      const cleanup = (): void => signal.removeEventListener("abort", onAbort);
+const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
 
-      xhr.open("POST", url, true);
-      xhr.setRequestHeader("Content-Type", "application/json");
-      for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
-      xhr.onprogress = pump;
-      xhr.onload = (): void => { cleanup(); pump(); resolve(xhr.status); };
-      xhr.onerror = (): void => { cleanup(); reject(namedError(`network error POST ${url}`, "StreamNetworkError")); };
-      xhr.onabort = (): void => { cleanup(); reject(namedError("aborted", "AbortError")); };
-      signal.addEventListener("abort", onAbort, { once: true });
-      xhr.send(JSON.stringify(body));
-    });
+export const xhrSseTransport: SseTransport = {
+  async postStream(url, body, headers, onChunk, signal) {
+    if (signal.aborted) throw namedError("aborted", "AbortError");
+    const payload = JSON.stringify(body);
+    const allHeaders = { "Content-Type": "application/json", ...headers };
+    const broken = (): Error => (signal.aborted ? namedError("aborted", "AbortError") : namedError(`network error POST ${url}`, "StreamNetworkError"));
+    let res: Response;
+    try {
+      res = await window.fetch(url, { method: "POST", headers: allHeaders, body: payload, signal, redirect: "manual" });
+    } catch {
+      throw broken();
+    }
+    // Der Browser verbirgt Status und Ziel (`opaqueredirect`, Status 0); andere `fetch`-Fassungen (Node) liefern die 3xx-Antwort selbst.
+    if (res.type === "opaqueredirect" || REDIRECT_STATUS.has(res.status)) {
+      const status = await postWithoutForeignRedirect(url, payload, allHeaders, onChunk, signal);
+      if (status !== null) return status;
+      throw new TransportError("desktop-required", `the server at ${url} answered with a redirect; this device cannot check where it leads, so nothing further was sent. Enter the final address.`);
+    }
+    const reader = res.body?.getReader();
+    const decoder = new TextDecoder();
+    for (;;) {
+      let part: ReadableStreamReadResult<Uint8Array> | undefined;
+      try {
+        part = await reader?.read();
+      } catch {
+        throw broken();
+      }
+      const done = part === undefined || part.done === true;
+      const text = done ? decoder.decode() : decoder.decode(part?.value, { stream: true });
+      if (text !== "") onChunk(text);
+      if (done) return res.status;
+    }
   },
 };
 
 export const requestUrlTransport: SseTransport = {
+  redirectSafe: canCheckRedirects,
   postStream(url, body, headers, onChunk, signal) {
     return new Promise<number>((resolve, reject) => {
       if (signal.aborted) { reject(namedError("aborted", "AbortError")); return; }
@@ -69,13 +78,7 @@ export const requestUrlTransport: SseTransport = {
         reject(namedError("aborted", "AbortError"));
       };
       signal.addEventListener("abort", onAbort, { once: true });
-      requestUrl({
-        url,
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...headers },
-        body: JSON.stringify(body),
-        throw: false,
-      }).then(
+      sendWhole(url, JSON.stringify(body), { "Content-Type": "application/json", ...headers }, signal).then(
         (res) => {
           signal.removeEventListener("abort", onAbort);
           if (settled) return;
@@ -93,6 +96,17 @@ export const requestUrlTransport: SseTransport = {
     });
   },
 };
+
+/** Die ganze Antwort auf einmal: am Desktop über Node mit geprüften Weiterleitungen, sonst `requestUrl`. */
+async function sendWhole(url: string, body: string, headers: Record<string, string>, signal: AbortSignal): Promise<{ status: number; text: string }> {
+  let text = "";
+  const status = await postWithoutForeignRedirect(url, body, headers, (t) => { text += t; }, signal);
+  if (status !== null) return { status, text };
+  // Ohne Node folgte `requestUrl` einer Weiterleitung samt Schlüssel: mit Schlüssel nur der Weg, der sie ablehnt.
+  const params = { url, method: "POST", headers, body, throw: false };
+  const res = hasCredentials(params) ? await fetchWithoutRedirect(params, signal) : await requestUrl(params);
+  return { status: res.status, text: res.text };
+}
 
 function contentToText(content: unknown): string {
   if (typeof content === "string") return content;

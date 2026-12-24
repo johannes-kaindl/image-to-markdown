@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/obsidian/panel-accept.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/obsidian/panel-accept.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: 3d-codeblocks `src/obsidian/panel-accept.ts:20-287` (Übernehmen im Prompt-Panel, Spec Modell per Prompt § 6.3/§ 5), dazu
 // `json-editor/src/obsidian/repair-flow.ts:70-76` (Anhangpfad nie überschreiben, Text und binär) — Kit-Kandidat aus der Extraktionsprüfung SVG Studio
 // (2026-11-02, Gegenleser K6). Das Format steckt in `AcceptSpec` (Zaun-Sprache, Berechnung, Prüfung, Haken vor dem Schreiben), die Texte in
@@ -66,6 +66,9 @@ import type { ChangeFeedback, ChangeReviewHook, ChangeReviewRequest } from "../k
 import type { ProposalScope } from "../kit/critic-proposal";
 import { BlockChangedError, writeBlockBody, type WritePorts } from "../kit/block-writer";
 import { editAtomic, readNoteText, sameNoteText, swapNote } from "../kit/note-edit";
+import { ensureDir } from "../kit/ensure-dir";
+import { firstFreeNameAsync } from "../kit/filename-policy";
+import { visibleVaultPath } from "../kit/visible-path";
 import { createNote } from "./create-note";
 import { fenceRefusal, insertAtCursor, UnclosedFenceError, type InsertWhere } from "./insert-at-cursor";
 import { pathReserved, reservePath } from "./path-reservation";
@@ -197,24 +200,33 @@ const normBody = (t: string): string => t.replace(/\r\n/g, "\n").replace(/\n$/, 
 
 export type CreateAttachmentResult =
   | { ok: true; file: TFile; path: string }
-  | { ok: false; code: "exists" | "error"; path: string; message: string };
+  | { ok: false; code: "exists" | "invalid-folder" | "error"; path: string; message: string };
 
 /** Legt eine Anhangdatei an und überschreibt nie: der Pfad kommt von Obsidian (`getAvailablePathForAttachment`, Anhangordner der Notiz oder der
  *  Standardordner bei `notePath: null`), und ein Pfad, den Vault oder Adapter schon kennen (auch in anderer Schreibweise), wird abgelehnt, falls die
  *  Pfadvergabe ihn übersieht. `ArrayBuffer` geht über `createBinary`. Wirft nie.
  *  Gleichzeitige Aufrufe (seit Welle 38, B2): Obsidians `create`/`createBinary` überschreiben bei zwei gleichzeitigen Aufrufen mit demselben Pfad still (Pilot `auswahl-notiz` B2, erster Lauf: beide ok,
  *  ein Inhalt verloren). Der Pfad wird darum zwischen Prüfung und Anlegen reserviert (`path-reservation`); legt ein anderer Aufruf ihn gerade an, wird auf dessen Ende gewartet und Obsidian neu nach dem
- *  Pfad gefragt (dann gibt es `Name 1.ext`). Ein Pfad, der danach immer noch reserviert ist (mehr als acht Runden), wird mit `exists` abgelehnt. */
+ *  Pfad gefragt (dann gibt es `Name 1.ext`). Ein Pfad, der danach immer noch reserviert ist (mehr als acht Runden), wird mit `exists` abgelehnt.
+ *  `folder` (seit Welle 50, DrawPad Skizzen-Ordner; leer oder fehlend = wie oben): die Datei entsteht in diesem Ordner statt im Anhangordner, fehlende Ordner werden angelegt, ein belegter Name weicht auf
+ *  `Name 2.ext` aus. Der Ordner muss ein sichtbarer, vault-relativer Pfad sein (`visibleVaultPath`: nicht absolut, kein `.`/`..`, nichts Verstecktes) und `name` darf dann keinen Trenner tragen, sonst `invalid-folder`. */
 export async function createAttachmentFile(
   app: App,
-  o: { name: string; notePath: string | null; content: string | ArrayBuffer },
+  o: { name: string; notePath: string | null; content: string | ArrayBuffer; folder?: string },
 ): Promise<CreateAttachmentResult> {
+  let folder: string | null = null;
+  if (o.folder !== undefined && o.folder !== "") {
+    folder = /^\s*([\\/]|[A-Za-z]:)/.test(o.folder) || o.folder.split(/[\\/]/).some((part) => part.trim() === ".") ? null : visibleVaultPath(o.folder.replace(/\\/g, "/"));
+    if (folder === null || /[\\/]/.test(o.name)) return { ok: false, code: "invalid-folder", path: o.folder, message: `invalid folder: ${o.folder}` };
+  }
   let path = "";
   let release: (() => void) | null = null;
   const onDisk = async (p: string): Promise<boolean> => app.vault.getAbstractFileByPath(p) !== null || (await app.vault.adapter.exists(p));
   try {
     for (let i = 0; ; i++) {
-      path = await app.fileManager.getAvailablePathForAttachment(o.name, o.notePath ?? "");
+      path = folder === null
+        ? await app.fileManager.getAvailablePathForAttachment(o.name, o.notePath ?? "")
+        : await firstFreeNameAsync(`${folder}/${o.name}`, "file", async (p) => pathReserved(app, p) !== null || (await onDisk(p)));
       // Reservieren ohne `await` nach der Pfadvergabe; danach erst auf der Platte nachsehen (der zweite Gurt, falls die Pfadvergabe einen belegten Pfad übersieht).
       release = reservePath(app, path);
       if (release !== null) break;
@@ -222,7 +234,10 @@ export async function createAttachmentFile(
       await pathReserved(app, path);
     }
     if (await onDisk(path)) return { ok: false, code: "exists", path, message: `${path} already exists` };
+    if (folder !== null) await ensureDir(app.vault.adapter, folder);
     const file = typeof o.content === "string" ? await app.vault.create(path, o.content) : await app.vault.createBinary(path, o.content);
+    // Obsidian liefert `null`, wenn die geschriebene Datei nicht im Index steht. Sie liegt dann auf der Platte: `exists`, damit niemand daneben eine zweite anlegt.
+    if (!file) return { ok: false, code: "exists", path, message: `${path} was written but is not indexed` };
     return { ok: true, file, path };
   } catch (error) {
     return { ok: false, code: "error", path, message: errorMessage(error) };

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/obsidian/run-restore-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/obsidian/run-restore-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Dialog „Lauf zurückholen“ (Welle 42, K-A, Design Runde A, F2). Herkunft: settings-assistant `src/obsidian/restore-modal.ts` (hier im Kit unter `src/apps/settings-assistant/`, bestes Exemplar laut Spec),
 // gehoben mit dem Ablauf aus `apply-service.ts`/`snapshots.ts` (Sicherungslauf davor, `force` nur für angehakte geänderte Dateien, beim ersten Fehler anhalten).
 //
@@ -56,6 +56,7 @@ class RunRestoreModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("okit-titled-modal");
     this.titleEl.setText(this.strings.title);
     for (const r of this.rows) {
       const state = this.strings.state[r.decision];

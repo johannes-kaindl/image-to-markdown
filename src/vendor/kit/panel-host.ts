@@ -1,4 +1,4 @@
-// vendored from code-kit@0.131.1, src/ts/pure/panel-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.145.0, src/ts/pure/panel-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Origin: obsidian-plugins `svg-studio/src/obsidian/panel/shell.ts` (svg-studio@0.1.4) — the state and the run of the panel shell: `session`, `offered`,
 // `kept`, `noEndpoint`, `applying` (Z. 168-182), `run`/`runInner`/`stop`/`settle` (Z. 280-359), `apply` (Z. 361-390), `discard`/`startNew` (Z. 398-416)
 // and the target rule of `setTarget` (Z. 580-595). The drawing (Z. 184-264 and 418-573) stays with the frame; this module is the part that has no DOM.
@@ -19,9 +19,9 @@
 //   session nor `live()` and calls no listener.
 // - The host does not throw to the outside (apart from a programming error of the caller): a throw of `run` becomes status `error`, a throw of `write`
 //   becomes `{ ok: false, message }` with the lock released, a throw of a listener is caught and swallowed (a broken frame must not stop the host).
-// - The draft (the text of the instruction field) stays on error, abort and `no-endpoint` and is cleared only by a result that is a round, and then only
-//   if it is still the sent instruction (since 0.91.0: text typed during the run stays, B11). A run that
-//   `start` was given an `exec` for (a hint the panel offers, such as a repair) did not come from the field, so it neither takes over nor clears the draft.
+// - The draft (the text of the instruction field) stays after EVERY result, also one that is a round: the person can copy or change what was sent
+//   (the frame marks it, so typing replaces it). Text typed during the run stays too (B11). Of the host's own calls only `destroy` empties it: `startNew`, `discard`, a successful `accept` and `setSession` leave it standing. A run that
+//   `start` was given an `exec` for (a hint the panel offers, such as a repair) did not come from the field, so it does not take over the draft.
 // - After `accept` ok a fresh session begins on `offered ?? retarget ?? old target`, in that order: the offered target was chosen by the person, the
 //   `retarget` only keeps the fingerprint of a block current.
 // - A second `accept` without an `await` in between writes once (`applying` is set before the first suspension).
@@ -31,8 +31,7 @@
 //   `abortCurrent` aborts only the running target (the next one starts), `abortAll` (and `abort`) also drops the waiting ones. A target whose run fails or answers aborted does not stop
 //   the queue; `no-endpoint` does (every following target would meet the same state), the rest is marked aborted. The session target is not moved to the queued target: the run reads
 //   `call.queued.target`. An offer made during the queue is held until it is drained. The finished queue stays readable until the next `enqueue` on an idle host, `start`, `discard`,
-//   `startNew`, a successful `accept` or `destroy`. The draft: `enqueue` with `instruction` (and without `exec`) takes it over like `start`; it is cleared only when every target of
-//   that batch is done and the draft is still the instruction, and stays on any failure or abort. Without `instruction` the draft is not touched.
+//   `startNew`, a successful `accept` or `destroy`. The draft: `enqueue` with `instruction` (and without `exec`) takes it over like `start`; it stays, as after `start`. Without `instruction` the draft is not touched.
 //
 // Purity: no `obsidian`, no DOM, no timer, no I/O; `write` and `run` are the caller's.
 
@@ -196,8 +195,8 @@ export function createPanelHost<S extends PanelSession<unknown>>(o: PanelHostOpt
   const slot = createRunSlot();
   const listeners = new Set<{ fn: (event: HostEvent) => void }>();
   const targetListeners = new Set<{ fn: (entry: HostQueueEntry) => void }>();
-  /** One batch of `enqueue`: the draft rule is per batch. */
-  interface Batch { instruction: string; ownsDraft: boolean; exec: ((call: HostRunCall<S>) => Promise<HostRunResult<S>>) | undefined }
+  /** One batch of `enqueue`. */
+  interface Batch { instruction: string; exec: ((call: HostRunCall<S>) => Promise<HostRunResult<S>>) | undefined }
   interface Item { entry: HostQueueEntry; batch: Batch }
   let items: Item[] = [];
   /** The item of the running run; `null` for a plain run (and without a run). */
@@ -257,11 +256,6 @@ export function createPanelHost<S extends PanelSession<unknown>>(o: PanelHostOpt
       emitTarget(item);
     }
   }
-  /** The draft of a batch goes when every target of it is done and it is still what was sent. */
-  function settleDraft(batch: Batch): void {
-    if (batch.ownsDraft && draft === batch.instruction && items.every((i) => i.batch !== batch || i.entry.state === "done")) draft = "";
-  }
-
   /** Starts the next waiting target if the slot is free. */
   function advance(): boolean {
     if (destroyed || applying || switching || slot.running()) return false;
@@ -269,7 +263,7 @@ export function createPanelHost<S extends PanelSession<unknown>>(o: PanelHostOpt
     if (item === undefined) return false;
     const r = slot.begin();
     if (r === null) return false;
-    begin(item.batch.instruction, item.batch.exec ?? ((call) => o.run(call)), false, r, item);
+    begin(item.batch.instruction, item.batch.exec ?? ((call) => o.run(call)), r, item);
     return true;
   }
 
@@ -290,7 +284,7 @@ export function createPanelHost<S extends PanelSession<unknown>>(o: PanelHostOpt
     reasoning = "";
   }
 
-  function begin(instruction: string, exec: (call: HostRunCall<S>) => Promise<HostRunResult<S>>, ownsDraft: boolean, r: Run, item: Item | null): void {
+  function begin(instruction: string, exec: (call: HostRunCall<S>) => Promise<HostRunResult<S>>, r: Run, item: Item | null): void {
     noEndpoint = null;
     resetBuffers();
     setStatusInner("checking", o.strings.running(o.model()));
@@ -322,15 +316,11 @@ export function createPanelHost<S extends PanelSession<unknown>>(o: PanelHostOpt
             else if (res.kind === "aborted") mark(item, "aborted", o.strings.aborted);
             else if (res.kind === "no-endpoint") mark(item, "error", res.detail);
             else mark(item, "error", res.message);
-            if (res.ok) settleDraft(item.batch);
           }
           if (res.ok) {
             session = res.session;
             answer = "";
             setStatusInner("ok", res.message);
-            // Only the draft that was SENT is cleared: what the person typed into the field during the run stays (B11, lingotuner GUI smoke 2026-11-25:
-            // the clear took text typed while the model ran). A draft typed back to exactly the sent text is what was sent, and goes.
-            if (ownsDraft && draft === instruction) draft = "";
             emit("session", "live");
           } else if (res.kind === "aborted") {
             setStatusInner("idle", o.strings.aborted);
@@ -440,7 +430,7 @@ export function createPanelHost<S extends PanelSession<unknown>>(o: PanelHostOpt
       if (r === null) return false;
       if (exec === undefined) draft = instruction;
       const cleared = dropQueue();
-      begin(instruction, exec ?? ((call) => o.run(call)), exec === undefined, r, null);
+      begin(instruction, exec ?? ((call) => o.run(call)), r, null);
       // After `begin`: a listener that aborts on this event then meets the run as it stands.
       if (cleared) emit("queue");
       return true;
@@ -454,7 +444,7 @@ export function createPanelHost<S extends PanelSession<unknown>>(o: PanelHostOpt
       if (slot.running() && current === null) return false;
       const instruction = options?.instruction ?? "";
       const ownsDraft = options?.instruction !== undefined && options.exec === undefined;
-      const batch: Batch = { instruction, ownsDraft, exec: options?.exec };
+      const batch: Batch = { instruction, exec: options?.exec };
       const idle = !running() && waitingItems().length === 0;
       locked(() => {
         if (idle) items = [];

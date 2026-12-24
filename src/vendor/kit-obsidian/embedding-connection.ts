@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/obsidian/embedding-connection.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/obsidian/embedding-connection.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die Embedding-Anbindung eines Fachplugins (`createLlmConnection({ capability: "embedding" })`): Endpunkt-Quelle (Manager oder
  *  lokale Liste mit Schlüsselbund), gemerkte Auflösung mit Index-Passung, Modellliste, ein `Embedder` (code-kit) und der
  *  Settings-Abschnitt für Quelle und Liste. Schmaler als die Chat-Verbindung: kein Modus, kein Anfrage-Abschnitt, kein Streaming,
@@ -39,6 +39,7 @@ import { createEmbeddingClient, EmbeddingError, type EmbedTransport, type Embedd
 import type { TimeoutTimers } from "../kit/timeout";
 import { describeModel, resolveEndpointSource, type EndpointChoice, type EndpointSourceResult, type LlmEndpointManagerApi } from "../kit/endpoint-source";
 import { realClock, type ClockPort } from "./clock";
+import { postWithoutForeignRedirect, fetchWithoutRedirect, hasCredentials } from "./safe-redirect-request";
 import { buildEndpointList } from "./endpoint-list";
 import { prepareLocalEndpoints } from "./endpoint-secrets";
 import { createEndpointPlumbing, managerModelList } from "./endpoint-plumbing";
@@ -56,6 +57,9 @@ export interface EmbeddingConnectionOptions {
   pluginId: string;
   caller: string;
   capability: "embedding";
+  /** Kein Ersatz für einen ausdrücklich gewählten Manager-Endpunkt, den der Manager nicht liefert (`EndpointSourceInput.strictChoice`, wie `createLlmConnection`):
+   *  die Auflösung endet in `no-endpoint` mit dem Grund in `source.reason`, nichts wird an einen anderen Endpunkt geschickt. Ohne Manager gilt die lokale Liste wie bisher. */
+  strictChoice?: boolean;
   getSettings(): EmbeddingConnectionSettings;
   persist(patch: Partial<EmbeddingConnectionSettings>): Promise<void>;
   /** Führt das Plugin mehr als eine lokale Endpunkt-Liste (etwa Chat und Embedding), liefert dies die jeweils übrigen. Ohne sie kann eine
@@ -75,12 +79,16 @@ export interface EmbeddingConnectionOptions {
   isSearchOnly?: (cfg: EndpointConfig) => boolean;
   /** Index-Passung (Closure über den Index-Stand des Plugins). Fehlt sie, passt jede Zeile mit Modell. */
   accept?: (cfg: EndpointConfig, model: string) => EmbeddingAccept;
+  /** Liefert sie `true`, sendet `embed` nichts, wenn `accept` das aufgelöste Modell ablehnt (`skipped-model`), sondern wirft `EmbeddingError` Kind `no-endpoint`.
+   *  Gefragt wird je Aufruf, nach der Auflösung: auch ein Endpunktwechsel zwischen der Prüfung des Plugins und dem Aufruf bringt so keine fremden Vektoren.
+   *  Als Funktion, damit ein Neuaufbau des Index mit neuem Modell sie abschalten kann. Fehlt sie, bettet `embed` wie bisher ein. */
+  rejectSkippedModel?: () => boolean;
   embed?: {
     /** Texte je Anfrage (Default 32). */
     batchSize?: number;
     /** Frist je Anfrage in ms (nur mit Timern wirksam; `clock` ist der Default-Timer). */
     requestTimeoutMs?: number;
-    /** Default: `requestUrl` (kein Abbruch, siehe Modulkopf). */
+    /** Default: wie `requestUrl`, aber ohne Weiterleitung auf einen fremden Ursprung (Desktop mit Abbruch). */
     transport?: EmbedTransport;
     timers?: TimeoutTimers;
   };
@@ -116,9 +124,19 @@ export interface EmbeddingConnection {
   hideSettings(): void;
 }
 
-const requestUrlEmbedTransport: EmbedTransport = async (req) => {
-  const res = await requestUrl({ url: req.url, method: req.method, headers: req.headers, body: req.body, throw: false });
+/** Textabschnitte und Schlüssel gehen nie an einen anderen Ursprung als den eingetragenen (Welle 50): am Desktop über Node mit geprüften Weiterleitungen, ohne
+ *  den Proxy des Wirts, mit Abbruch über `signal`. Mobil mit Schlüssel nur `fetch` ohne Folgen (braucht CORS), ohne Schlüssel `requestUrl`: dort folgen die Textabschnitte einer Weiterleitung. */
+const guardedEmbedTransport: EmbedTransport = async (req) => {
+  let text = "";
+  const signal = req.signal ?? new AbortController().signal;
+  const status = await postWithoutForeignRedirect(req.url, req.body, req.headers, (t) => { text += t; }, signal);
   let json: unknown = null;
+  if (status !== null) {
+    try { json = JSON.parse(text) as unknown; } catch { json = null; }
+    return { status, json };
+  }
+  const params = { url: req.url, method: req.method, headers: req.headers, body: req.body, throw: false };
+  const res = hasCredentials(params) ? await fetchWithoutRedirect(params, req.signal) : await requestUrl(params);
   try { json = res.json; } catch { json = null; }
   return { status: res.status, json };
 };
@@ -150,7 +168,7 @@ export function createEmbeddingConnection(o: EmbeddingConnectionOptions): Embedd
 
   async function resolveManager(manager: LlmEndpointManagerApi, s: EmbeddingConnectionSettings): Promise<EmbeddingResolution> {
     const src = await resolveEndpointSource({
-      manager, local: [], capability: "embedding", caller: o.caller, ...(s.choice ? { choice: s.choice } : {}),
+      manager, local: [], capability: "embedding", caller: o.caller, ...(s.choice ? { choice: s.choice } : {}), ...(o.strictChoice ? { strictChoice: true } : {}),
     }, () => Promise.resolve(false));
     if (!src.config) return { source: src, state: "no-endpoint", skipped: [] };
     const model = (src.sentModel || src.model).trim();
@@ -197,7 +215,7 @@ export function createEmbeddingConnection(o: EmbeddingConnectionOptions): Embedd
         if (hit === undefined) continue;
         if (!(await probeOf(mat.config).catch(() => false))) continue;
         const src = await resolveEndpointSource({
-          manager, local: [], capability: "embedding", caller: o.caller, choice: { endpointId: entry.id, model: hit },
+          manager, local: [], capability: "embedding", caller: o.caller, choice: { endpointId: entry.id, model: hit }, ...(o.strictChoice ? { strictChoice: true } : {}),
         }, () => Promise.resolve(false));
         if (!src.config) continue;
         return { source: src, state: "active", skipped };
@@ -207,6 +225,11 @@ export function createEmbeddingConnection(o: EmbeddingConnectionOptions): Embedd
   }
 
   async function resolveLocal(s: EmbeddingConnectionSettings): Promise<EmbeddingResolution> {
+    // `strictChoice`: eine gespeicherte Manager-Wahl sperrt die lokale Liste, solange der Manager fehlt.
+    if (o.strictChoice && s.choice?.endpointId) {
+      const source = await resolveEndpointSource({ manager: null, local: [], capability: "embedding", caller: o.caller, choice: s.choice, strictChoice: true }, () => Promise.resolve(false));
+      return { source, state: "no-endpoint", skipped: [] };
+    }
     const local = o.managerOnly ? [] : prepareLocalEndpoints({
       app: o.app, pluginId: o.pluginId, list: s.endpoints, other: o.otherEndpoints?.() ?? [],
       persist: (list) => persist({ endpoints: list }),
@@ -252,7 +275,18 @@ export function createEmbeddingConnection(o: EmbeddingConnectionOptions): Embedd
     return manager ? resolveManager(manager, s) : resolveLocal(s);
   }
 
-  function resolve(opts?: { force?: boolean }): Promise<EmbeddingResolution> {
+  /** `strictChoice`: eine gemerkte oder noch laufende Auflösung kann von vor der Wahl oder von der lokalen Liste stammen. */
+  const misfit = ({ source: r }: EmbeddingResolution): boolean => {
+    const wanted = o.strictChoice ? o.getSettings().choice?.endpointId : undefined;
+    return !!wanted && r.config !== null && (r.kind !== "manager" || (r.endpointId !== undefined && r.endpointId !== wanted));
+  };
+  async function resolve(opts?: { force?: boolean }): Promise<EmbeddingResolution> {
+    let r = await resolveInternal(opts);
+    if (misfit(r)) r = await resolveInternal({ force: true });
+    return misfit(r) ? { source: { ...r.source, kind: "manager", config: null, model: "", sentModel: "", reason: "unreachable" }, state: "no-endpoint", skipped: [] } : r;
+  }
+
+  function resolveInternal(opts?: { force?: boolean }): Promise<EmbeddingResolution> {
     const manager = findEndpointManager(o.app);
     // Der Manager wird nie gemerkt (er kann jederzeit deaktiviert werden); „kein Endpunkt“ ebenso nicht.
     if (!opts?.force && !manager && last !== null && last.source.kind !== "manager") return Promise.resolve(last);
@@ -313,6 +347,7 @@ export function createEmbeddingConnection(o: EmbeddingConnectionOptions): Embedd
       const model = (pendingModel ?? (r.source.sentModel || r.source.model)).trim();
       if (!cfg || r.state === "no-endpoint") throw new EmbeddingError("no-endpoint", `Embedding: no endpoint (${r.source.reason ?? "no-endpoint"})`);
       if (model === "") throw new EmbeddingError("no-endpoint", "Embedding: no model chosen");
+      if (r.state === "skipped-model" && o.rejectSkippedModel?.() === true) throw new EmbeddingError("no-endpoint", `Embedding: the model ${model} does not fit the index (skipped-model)`);
       const key = `${normalizeEndpoint(cfg.url)}\n${cfg.apiKey ?? ""}\n${model}\n${cfg.allowInsecureHttp === true}`;
       if (!client || client.key !== key) {
         const e = o.embed ?? {};
@@ -321,7 +356,7 @@ export function createEmbeddingConnection(o: EmbeddingConnectionOptions): Embedd
           embedder: createEmbeddingClient({
             endpoint: cfg.url, model, ...(cfg.apiKey ? { apiKey: cfg.apiKey } : {}),
             ...(cfg.allowInsecureHttp === true ? { allowInsecureHttp: true } : {}),
-            transport: e.transport ?? requestUrlEmbedTransport,
+            transport: e.transport ?? guardedEmbedTransport,
             ...(e.batchSize !== undefined ? { batchSize: e.batchSize } : {}),
             ...(e.requestTimeoutMs !== undefined ? { requestTimeoutMs: e.requestTimeoutMs, timers: e.timers ?? clock } : {}),
           }),
@@ -345,14 +380,16 @@ export function createEmbeddingConnection(o: EmbeddingConnectionOptions): Embedd
     const strings = resolveLlmConnectionStrings(input);
     const rerender = (): void => { containerEl.empty(); renderSettings(containerEl, input); };
     const isKitDefault = (t: string): boolean => t === LLM_CONNECTION_STRINGS_EN.endpointSource.managedDesc || t === LLM_CONNECTION_STRINGS_DE.endpointSource.managedDesc;
-    const sourceStrings = o.managerOnly && isKitDefault(strings.endpointSource.managedDesc)
-      ? { ...strings.endpointSource, managedDesc: strings.managedDescManagerOnly }
+    const desc = o.managerOnly ? strings.managedDescManagerOnly : o.strictChoice ? strings.managedDescStrict : undefined;
+    const sourceStrings = desc !== undefined && isKitDefault(strings.endpointSource.managedDesc)
+      ? { ...strings.endpointSource, managedDesc: desc }
       : strings.endpointSource;
     if (!freshSinceInvalidate && pending === null) void resolve().then(rerender).catch(() => { /* bleibt neutral */ });
     let saved: Promise<void> = Promise.resolve();
     buildEndpointSourceSection({
       app: o.app, containerEl, capability: "embedding", caller: o.caller, pluginId: o.pluginId,
       choice: () => o.getSettings().choice ?? {},
+      ...(o.strictChoice ? { strictChoice: true } : {}),
       setChoice: async (c) => { await persist({ choice: c }); invalidate(); },
       local: () => (o.managerOnly ? [] : o.getSettings().endpoints),
       strings: sourceStrings,

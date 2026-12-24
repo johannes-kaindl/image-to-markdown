@@ -1,9 +1,8 @@
-// vendored from obsidian-kit@0.162.1, src/apps/image-to-markdown/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/image-to-markdown/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Image to Markdown — UI-Texte (EN kanonisch, DE Übersetzung; Kit-Konvention `…_STRINGS_EN/DE`). Aus image-to-markdown@0.38.0 `src/i18n.ts` gehoben (Welle 42).
 // EN und DE müssen dieselben Schlüssel tragen (Test `tests/apps/image-to-markdown/i18n.test.ts`). Die Sprache setzt `mountImageToMarkdown` mit `initPluginLanguage`, die Module lesen `t()` aus code-kit `i18n`.
 
 export const IMAGE_TO_MARKDOWN_STRINGS_EN: Record<string, string> = {
-  "cmd.openSidebar": "Open image transcription",
   "view.instructionHint": "Additional hint (optional) — with a result selected: what should change",
   "view.refineRound": "{0} · {1}",
   "view.transcribeSelection": "Transcribe selection",
@@ -26,6 +25,7 @@ export const IMAGE_TO_MARKDOWN_STRINGS_EN: Record<string, string> = {
   "view.modelLoaded": "Selected model is loaded",
   "view.modelNotLoaded": "Selected model is not loaded",
   "cmd.transcribeActive": "Transcribe images in the active note",
+  "cmd.openHistory": "Request history",
   "cmd.transcribeUnderCursor": "Transcribe image under cursor",
   "notice.noActiveNote": "No active note.",
   "notice.copied": "Copied",
@@ -50,12 +50,12 @@ export const IMAGE_TO_MARKDOWN_STRINGS_EN: Record<string, string> = {
   "settings.pdfRenderScale.name": "PDF render scale",
   "settings.pdfRenderScale.desc": "Low = faster, less memory; high = sharper page images & better OCR on small text (2.0 ≈ 144 dpi).",
   "settings.pdfPageSep.name": "PDF page separator",
-  "settings.pdfPageSep.desc": "How pages are separated in the merged transcript note.",
-  "settings.pdfPageSep.comment": "Obsidian comment %% Page N %% (hidden in reading view)",
-  "settings.pdfPageSep.heading": "Heading ## Page N",
-  "settings.pdfPageSep.rule": "Horizontal rule ---",
-  "settings.pdfPageSep.pagebreak": "Page break (HTML, for export)",
-  "settings.pdfPageSep.none": "None (seamless text)",
+  "settings.pdfPageSep.desc": "How pages are separated in the merged transcript note. An Obsidian comment (%% Page N %%) is hidden in reading view; a page break (HTML) is meant for export.",
+  "settings.pdfPageSep.comment": "Comment (hidden)",
+  "settings.pdfPageSep.heading": "Heading",
+  "settings.pdfPageSep.rule": "Rule (---)",
+  "settings.pdfPageSep.pagebreak": "Page break (HTML)",
+  "settings.pdfPageSep.none": "None",
   "settings.pdfUseTextLayer.name": "Use embedded PDF text",
   "settings.pdfUseTextLayer.desc": "When a PDF page has a real text layer, send its exact text to the model to format as Markdown instead of OCR-ing a rendered image — faster and without OCR errors. Pages without enough text (scans, figures) fall back to the vision model.",
   "settings.exportFolder.name": "Export folder",
@@ -100,6 +100,7 @@ export const IMAGE_TO_MARKDOWN_STRINGS_EN: Record<string, string> = {
   "preset.label.handwriting": "Handwriting",
   "preset.label.math": "Math → LaTeX",
   "preset.label.code": "Source code",
+  "preset.label.mermaid": "Diagram → Mermaid",
   "preset.prompt.tables":
     "Transcribe the image to Markdown. Render every table as a GitHub-Flavored Markdown table " +
     "(pipes with a header separator row), preserving all rows, columns and cell text exactly. " +
@@ -113,6 +114,11 @@ export const IMAGE_TO_MARKDOWN_STRINGS_EN: Record<string, string> = {
   "preset.prompt.code":
     "Transcribe the image to Markdown. Put source code into fenced code blocks (```), preserving " +
     "indentation, line breaks and symbols exactly. Output only the Markdown, no comments.",
+  "preset.prompt.mermaid":
+    "Turn the diagram in the image into Mermaid code. Pick the diagram type that matches the picture (mindmap, flowchart, " +
+    "sequenceDiagram, classDiagram, …). Copy every label exactly as written and keep all nodes and connections. " +
+    "Answer with exactly one ```mermaid code block and nothing else.",
+  "core.mermaidInvalid": "The Mermaid diagram could not be read: {0}",
   "view.deselectAll": "Deselect all",
   "view.selectAll": "Select all",
   "view.transcribe": "Transcribe",
@@ -219,7 +225,6 @@ export const IMAGE_TO_MARKDOWN_STRINGS_EN: Record<string, string> = {
 };
 
 export const IMAGE_TO_MARKDOWN_STRINGS_DE: Record<string, string> = {
-  "cmd.openSidebar": "Bildtranskription öffnen",
   "view.instructionHint": "Zusätzlicher Hinweis (optional) — mit gewähltem Ergebnis: was geändert werden soll",
   "view.refineRound": "{0} · {1}",
   "view.transcribeSelection": "Auswahl transkribieren",
@@ -242,6 +247,7 @@ export const IMAGE_TO_MARKDOWN_STRINGS_DE: Record<string, string> = {
   "view.modelLoaded": "Ausgewähltes Modell ist geladen",
   "view.modelNotLoaded": "Ausgewähltes Modell ist nicht geladen",
   "cmd.transcribeActive": "Bilder der aktiven Notiz transkribieren",
+  "cmd.openHistory": "Frühere Aufträge",
   "cmd.transcribeUnderCursor": "Bild unter dem Cursor transkribieren",
   "notice.noActiveNote": "Keine aktive Notiz.",
   "notice.copied": "Kopiert",
@@ -263,12 +269,12 @@ export const IMAGE_TO_MARKDOWN_STRINGS_DE: Record<string, string> = {
   "settings.pdfRenderScale.name": "PDF-Render-Auflösung",
   "settings.pdfRenderScale.desc": "Niedrig = schneller, weniger Speicher; hoch = schärfere Seitenbilder & bessere OCR bei kleinem Text (2.0 ≈ 144 dpi).",
   "settings.pdfPageSep.name": "PDF-Seitentrenner",
-  "settings.pdfPageSep.desc": "Wie Seiten in der zusammengeführten Transkript-Notiz getrennt werden.",
-  "settings.pdfPageSep.comment": "Obsidian-Kommentar %% Seite N %% (im Lesemodus unsichtbar)",
-  "settings.pdfPageSep.heading": "Überschrift ## Seite N",
+  "settings.pdfPageSep.desc": "Wie Seiten in der zusammengeführten Transkript-Notiz getrennt werden. Ein Obsidian-Kommentar (%% Seite N %%) ist im Lesemodus unsichtbar, der Seitenumbruch (HTML) ist für den Export.",
+  "settings.pdfPageSep.comment": "Kommentar (unsichtbar)",
+  "settings.pdfPageSep.heading": "Überschrift",
   "settings.pdfPageSep.rule": "Trennlinie ---",
-  "settings.pdfPageSep.pagebreak": "Seitenumbruch (HTML, für Export)",
-  "settings.pdfPageSep.none": "Keiner (nahtloser Text)",
+  "settings.pdfPageSep.pagebreak": "Seitenumbruch (HTML)",
+  "settings.pdfPageSep.none": "Keiner",
   "settings.pdfUseTextLayer.name": "Eingebetteten PDF-Text nutzen",
   "settings.pdfUseTextLayer.desc": "Hat eine PDF-Seite einen echten Text-Layer, wird ihr exakter Text ans Modell geschickt und nach Markdown formatiert, statt ein gerendertes Bild zu OCR'en — schneller und ohne OCR-Fehler. Seiten ohne genug Text (Scans, Figuren) fallen aufs Vision-Modell zurück.",
   "settings.exportFolder.name": "Export-Ordner",
@@ -312,6 +318,7 @@ export const IMAGE_TO_MARKDOWN_STRINGS_DE: Record<string, string> = {
   "preset.label.handwriting": "Handschrift",
   "preset.label.math": "Mathe → LaTeX",
   "preset.label.code": "Quellcode",
+  "preset.label.mermaid": "Diagramm → Mermaid",
   "preset.prompt.tables":
     "Transkribiere das Bild nach Markdown. Gib jede Tabelle als GitHub-Flavored-Markdown-Tabelle aus " +
     "(Pipes mit Trennzeile nach dem Kopf) und erhalte alle Zeilen, Spalten und Zellinhalte exakt. " +
@@ -325,6 +332,11 @@ export const IMAGE_TO_MARKDOWN_STRINGS_DE: Record<string, string> = {
   "preset.prompt.code":
     "Transkribiere das Bild nach Markdown. Setze Quellcode in umzäunte Codeblöcke (```) und erhalte " +
     "Einrückung, Zeilenumbrüche und Symbole exakt. Gib nur das Markdown aus, keine Kommentare.",
+  "preset.prompt.mermaid":
+    "Wandle das Diagramm im Bild in Mermaid-Code um. Wähle den Diagrammtyp, der zum Bild passt (mindmap, flowchart, " +
+    "sequenceDiagram, classDiagram, …). Übernimm jede Beschriftung wortgetreu und behalte alle Knoten und Verbindungen. " +
+    "Antworte mit genau einem ```mermaid-Codeblock und sonst nichts.",
+  "core.mermaidInvalid": "Das Mermaid-Diagramm lässt sich nicht lesen: {0}",
   "view.deselectAll": "Alle abwählen",
   "view.selectAll": "Alle auswählen",
   "view.transcribe": "Transkribieren",

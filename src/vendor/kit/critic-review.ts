@@ -1,4 +1,4 @@
-// vendored from code-kit@0.131.1, src/ts/pure/critic-review.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.145.0, src/ts/pure/critic-review.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Review the CriticMarkup of a note: read the marks and comment threads, decide each change, comment, reply, resolve, show them as cards, and collect what is still open for the next
  *  round of a model.
  *
@@ -335,6 +335,18 @@ function stripBodyComments(body: string): string {
     pos = m.end;
   }
   return out + body.slice(pos);
+}
+
+/** An open change mark with its place in the whole text (the offsets of `ReviewMark.mark` count from the body). */
+export interface OpenChangeMark { start: number; end: number; raw: string; mark: ReviewMark }
+
+/** The open changes of `model` with their places in `text`, in the order of `model.marks`. `text` is the note `model` was read from. */
+export function openChangeMarks(model: ReviewModel, text: string): OpenChangeMark[] {
+  return model.marks.map((mark) => {
+    const start = model.bodyStart + mark.mark.start;
+    const end = model.bodyStart + mark.mark.end;
+    return { start, end, raw: text.slice(start, end), mark };
+  });
 }
 
 /** The context of a card shows what foreign marks do, not their characters: read as accepted, without comments. */

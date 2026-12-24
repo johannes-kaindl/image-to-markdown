@@ -1,4 +1,4 @@
-// vendored from code-kit@0.131.1, src/ts/web/leave-tree.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.145.0, src/ts/web/leave-tree.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Takes an element out of a DOM tree — at once where that is safe, a moment later where the element holds a frame
  *  the host is still asking about. Written here for `web/remote-resources` and `web/link-guard` (code-kit, 2026-11-15);
  *  both passes drop elements through {@link defuseAndDrop} and so through {@link leaveTree}, and one element is handled once whichever pass
@@ -212,8 +212,9 @@ const XLINK_NS = "http://www.w3.org/1999/xlink";
 
 /** Attributes of `link-guard` that name an element of the HOST page by id (second review, N-A / N-B): `form` hands a button of the
  *  answer a form of the page, `commandfor` / `command` and `popovertarget` / `popovertargetaction` open or close a dialog or popover,
- *  `interestfor` opens a popover of the page on hover alone (review op40-4, Chromium 159; Welle 41). */
-export const PAGE_REFERENCES: ReadonlySet<string> = new Set(["form", "commandfor", "command", "popovertarget", "popovertargetaction", "interestfor"]);
+ *  `interestfor` opens a popover of the page on hover alone (review op40-4, Chromium 159; Welle 41). `accesskey` names no id but takes the
+ *  host's keyboard shortcut when it stands later in tree order (measured, Chromium 159; Welle 49). */
+export const PAGE_REFERENCES: ReadonlySet<string> = new Set(["form", "commandfor", "command", "popovertarget", "popovertargetaction", "interestfor", "accesskey"]);
 
 /** Attributes whose value is read as CSS: `style` and the presentation attributes that take a `url(…)`. One table for the pass of
  *  `remote-resources` (what it judges as CSS) and for {@link actsByName} (what an element over the limit loses). */
@@ -263,7 +264,9 @@ function takeActing(el: Element, acts: (local: string) => boolean, waiting: bool
   if (domCall<boolean>(el, "hasAttributeNS", XLINK_NS, "href")) domCall(el, "removeAttributeNS", XLINK_NS, "href");
   const again = waiting && parentOf(el) !== null && filledTheBound.has(el);
   const plain: string[] = [], handlers: string[] = [], others: string[] = [];
-  for (const name of domCall<string[]>(el, "getAttributeNames")) {
+  // each name once: attributes of one name in many namespaces (DOM API) would fill the bound and leave the other handlers standing
+  // (measured, Chromium 159, Welle 50); the one without namespace, the one that acts, goes by `removeAttributeNS(null, …)` below
+  for (const name of new Set(domCall<string[]>(el, "getAttributeNames"))) {
     const lower = name.toLowerCase();
     const local = lower === "xlink:href" ? "href" : lower;
     if (acts(local)) (!local.startsWith("on") ? plain : domHas(el, local) || UNEXPOSED_HANDLERS.has(local) ? handlers : others).push(name);

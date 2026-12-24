@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/obsidian/sidebar-view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/obsidian/sidebar-view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** sidebar-view — die eigene Ansicht in einer Seitenleiste zeigen: finden oder anlegen, dann aufdecken (Welle 38, Divergenz-Lauf).
  *
  *  Vertrag: `openSidebarView(workspace, viewType, opts?) → Promise<WorkspaceLeaf | null>`.
@@ -17,7 +17,7 @@
  *  übernimmt ihn beim Laden einmalig mit `adoptRenamedKey` (code-kit `pure/settings`) vor dem Mergen der Vorgaben und speichert, wenn es `true` meldet.
  *
  *  Herkunft: finance-ledger `src/main.ts:255` (Rückfall auf einen Tab, bestes Exemplar laut Divergenz-Lauf), diachronic `src/main.ts:171`, docs-mirror `src/obsidian/view.ts:177`, lingotuner `src/main.ts:315` und weitere zwölf Stellen mit demselben Ablauf; 3d-codeblocks `src/main.ts:364` (`rightSplit.expand()` statt `revealLeaf`), slide-deck `src/main.ts:218` und svg-studio `src/main.ts:246` (`setViewState` auch am vorhandenen Blatt). */
-import type { SettingDefinitionControl, Workspace, WorkspaceLeaf } from "obsidian";
+import type { Plugin, SettingDefinitionControl, Workspace, WorkspaceLeaf } from "obsidian";
 
 export interface OpenMainViewOptions {
   /** Zustand der neuen Ansicht (`ViewState.state`); ein vorhandenes Blatt behält seinen. */
@@ -83,6 +83,26 @@ export async function openSidebarView(workspace: Workspace, viewType: string, op
   }
   if (opts.reveal !== false) await workspace.revealLeaf(leaf);
   return leaf;
+}
+
+/** Der gemeinsame Name des Befehls, der die Seitenansicht öffnet (Johannes 2026-12-23: jedes Plugin mit Seitenansicht hat ihn). */
+export const OPEN_SIDEBAR_COMMAND_NAME_EN = "Open sidebar";
+export const OPEN_SIDEBAR_COMMAND_NAME_DE = "Seitenleiste öffnen";
+
+export interface OpenSidebarCommandOptions {
+  open: () => unknown;
+  /** Standard `"open-sidebar"`. Ein Plugin mit Bestandsbefehl (`open`, `open-view`, `open-panel`) behält seine Kennung: eine neue löste die Tastenkürzel. */
+  id?: string;
+  lang?: "en" | "de";
+}
+
+/** Meldet den Befehl an; `open` ruft typischerweise {@link openSidebarView}. */
+export function addOpenSidebarCommand(plugin: Pick<Plugin, "addCommand">, opts: OpenSidebarCommandOptions): void {
+  plugin.addCommand({
+    id: opts.id ?? "open-sidebar",
+    name: opts.lang === "de" ? OPEN_SIDEBAR_COMMAND_NAME_DE : OPEN_SIDEBAR_COMMAND_NAME_EN,
+    callback: () => { void opts.open(); },
+  });
 }
 
 /** Der gemeinsame Einstellungsschlüssel „Seitenleiste beim Start öffnen“. */

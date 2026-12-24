@@ -1,19 +1,13 @@
-// vendored from obsidian-kit@0.162.1, src/apps/image-to-markdown/obsidian/llm-call.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/image-to-markdown/obsidian/llm-call.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Übersetzt das Ergebnis der Kit-Verbindung (`llm.complete`) in die Form, die die View seit jeher
 // bekommt: Ergebnis oder Fehler mit nutzersichtbarem Satz. Der Kit-Client liefert nur `kind` + Servermeldung;
 // den Satz baut das Plugin (UI-STANDARD §10). Reiner Kern ohne obsidian-Import.
-import type { EndpointSourceResult } from "../../../kit/endpoint-source";
 import type { LlmResult } from "../../../kit-obsidian/llm-connection";
 import { managerErrorText, resolveLlmConnectionStrings } from "../../../kit-obsidian/llm-connection-strings";
 import { getLang, t } from "../../../kit/i18n";
 
-export interface ChatOut { content: string; reasoning: string; model: string; finishReason?: string }
-
-/** Der Satz für die Oberfläche, wenn der ausdrücklich gewählte Endpunkt ausfällt (`strictChoice`: es springt keiner ein); sonst `undefined`. */
-export function chosenFailedText(src: Pick<EndpointSourceResult, "kind" | "config" | "reason">): string | undefined {
-  if (src.kind !== "manager" || src.config !== null || src.reason === undefined || src.reason === "no-endpoint") return undefined;
-  return managerErrorText(resolveLlmConnectionStrings({ lang: getLang() }), src.reason);
-}
+/** `invalid`: warum das Mermaid-Diagramm nach allen Versuchen nicht lesbar ist (nur beim Preset „Diagramm → Mermaid“). */
+export interface ChatOut { content: string; reasoning: string; model: string; finishReason?: string; invalid?: string }
 
 /** Ergebnis oder Fehler. „Abgeschnitten ohne Text“ ist im Kit ein Ergebnis mit `finishReason:
  *  "length"` (Default-Richtlinie `truncated: "result"`) — der Aufrufer zeigt dafür die eigene
@@ -31,7 +25,7 @@ export function chatOutOrThrow(r: LlmResult): ChatOut {
   // Mit Manager nennt die Meldung den Grund, den der Manager meldet (Kit-Text je Code: Schluessel fehlt, abgeschaltet, Wahl weg, …);
   // ohne ihn der eigene Satz mit der Konfigurationsmeldung der lokalen Liste.
   if (r.kind === "no-endpoint") {
-    throw new Error(r.source.kind === "manager" ? managerErrorText(resolveLlmConnectionStrings({ lang: getLang() }), r.detail) : t("error.noEndpoint", r.detail));
+    throw new Error(r.source.kind === "manager" || r.detail === "insecure-key" ? managerErrorText(resolveLlmConnectionStrings({ lang: getLang() }), r.detail) : t("error.noEndpoint", r.detail));
   }
   if (r.kind === "timeout") throw new Error(t("chat.err.timeout", r.detail));
   if (r.kind === "network") throw new Error(t("chat.err.network", r.detail));

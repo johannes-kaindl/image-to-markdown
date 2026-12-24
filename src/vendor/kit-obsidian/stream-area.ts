@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/obsidian/stream-area.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/obsidian/stream-area.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Streaming-Antwortbereich (UI-STANDARD §8): der Bereich, in dem eine laufende
  * LLM-Antwort sichtbar wird — Gedankenblock, fertiger Text, laufender Absatz,
@@ -416,7 +416,8 @@ export const STREAM_AREA_CSS = `
   flex: 0 0 auto;
   font-size: var(--font-ui-smaller); color: var(--text-muted);
 }
-.okit-stream-reasoning > summary { cursor: var(--cursor); color: var(--text-faint); }
+.okit-stream-reasoning > summary { cursor: var(--cursor); color: var(--text-muted); }
+.is-mobile .okit-stream-reasoning > summary { min-height: calc(var(--size-4-10) + var(--size-4-1)); box-sizing: border-box; padding-block: var(--size-4-3); }
 /* Der Kopier-Knopf sitzt IN der Zusammenfassung, bleibt inline und nimmt der Zeile keine Höhe. Sein Aussehen steht in COPY_BUTTON_CSS (Baustein createCopyButton), die der Konsument einmal selbst kopiert. */
 .okit-stream-reasoning-copy { display: inline-flex; vertical-align: middle; margin-inline-start: var(--size-4-2); }
 .okit-stream-reasoning > pre {

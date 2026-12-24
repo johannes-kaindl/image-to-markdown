@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/obsidian/anthropic-transport.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/obsidian/anthropic-transport.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Transport für die native Messages-API von Anthropic (`transport: "anthropic"` am Endpunkt): ein `SseTransport`
  *  wie `createShortcutsChatTransport`, der den OpenAI-Körper des `chat-client` übersetzt, an `POST /v1/messages`
  *  schickt und die Antwort in OpenAI-SSE zurückübersetzt. `chat-client`, Schwärzung, Idle-Frist, Denkzerlegung und
@@ -24,7 +24,6 @@
  *  Meldung liest `error.message`; ein `event: error` mitten im Strom wird zum Status des Fehlertyps (429, 529, 500 …)
  *  mit dem Fehlerkörper als letzter Zeile.
  *  **Token-Zahlen:** die Übersetzung reicht `usage` durch (im Strom als Schluss-Chunk, sonst in der Completion), `chat-client` liefert sie in `usage`. */
-import { requestUrl } from "obsidian";
 import { raceAbort } from "../kit/race-abort";
 import { withTimeout } from "../kit/timeout";
 import {
@@ -34,6 +33,7 @@ import {
 } from "../kit/anthropic-wire";
 import type { SseTransport } from "./chat-client";
 import { realClock, type ClockPort } from "./clock";
+import { createSafeRedirectRequest } from "./safe-redirect-request";
 
 const CAPS_TTL_MS = 10 * 60_000;
 /** Die Liste ist nur eine Auskunft: antwortet sie nicht, geht die Anfrage nach dieser Frist ohne `effort` und `thinking` raus. `requestUrl` selbst lässt sich nicht abbrechen. */
@@ -68,8 +68,9 @@ export interface AnthropicTransportOptions {
   listTimeoutMs?: number;
 }
 
+/** Die Modell-Liste trägt den Schlüssel: eine Weiterleitung auf fremden Ursprung wird abgelehnt (am Desktop Node, mobil `fetch` ohne Folgen). */
 async function requestUrlGet(url: string, headers: Record<string, string>): Promise<{ status: number; text: string }> {
-  const r = await requestUrl({ url, method: "GET", headers, throw: false });
+  const r = await createSafeRedirectRequest({ crossOrigin: "refuse", withoutNode: "fetch" })({ url, method: "GET", headers, throw: false });
   return { status: r.status, text: r.text };
 }
 
@@ -127,6 +128,7 @@ export function createAnthropicChatTransport(opts: AnthropicTransportOptions): S
   }
 
   return {
+    ...(opts.http.redirectSafe ? { redirectSafe: () => opts.http.redirectSafe?.() === true } : {}),
     async postStream(url, body, headers, onChunk, signal) {
       if (signal.aborted) throw namedError("aborted", "AbortError");
       const base = anthropicBaseOf(url);

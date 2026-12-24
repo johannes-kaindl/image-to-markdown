@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/obsidian/endpoint-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/obsidian/endpoint-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, Setting, type App } from "obsidian";
 import { resolveModelChoice, type ModelHintKey } from "../kit/model-choice";
 import type { EndpointConfig } from "../kit/endpoint_config";
@@ -97,6 +97,9 @@ export interface EndpointSourceBaseStrings {
   saveFailed: string;
   /** Nur mit `strictChoice`: der Eintrag im Endpunkt-Dropdown für eine Wahl, die der Manager nicht mehr kennt (Vorgabe Englisch). */
   choiceGone?: string;
+  /** Nur mit `strictChoice`, ohne aktiven Manager und mit gespeicherter Wahl: Hinweistext und Knopf (Vorgabe Englisch). */
+  choiceNoManager?: string;
+  discardChoice?: string;
 }
 
 /** Alle Texte — die Form für den Default (mit Modell-Zeile). */
@@ -167,8 +170,20 @@ export function openEndpointManagerSettings(app: unknown): void {
  *  Modell + Import; sonst der lokale Listen-Editor. Der Konsument speichert nur `choice`. */
 export function buildEndpointSourceSection(opts: EndpointSourceSectionOptions): void {
   const api = findEndpointManager(opts.app);
-  if (!api) { opts.renderLocalList(); return; }
   const st = opts.strings;
+  if (!api) {
+    if (opts.strictChoice === true && opts.choice().endpointId) {
+      new Setting(opts.containerEl)
+        .setDesc(st.choiceNoManager ?? "The chosen endpoint belongs to the LLM Endpoint Manager, which is not active. Nothing is sent until you enable it or remove the choice.")
+        .addButton((b) => b.setButtonText(st.discardChoice ?? "Remove choice").onClick(() => {
+          void opts.setChoice({ endpointId: undefined, model: undefined })
+            .then(() => opts.rerender())
+            .catch(() => { new Notice(st.saveFailed); opts.rerender(); });
+        }));
+    }
+    opts.renderLocalList();
+    return;
+  }
   const choice = opts.choice();
 
   const head = new Setting(opts.containerEl).setName(st.managed).setDesc(st.managedDesc);

@@ -1,5 +1,6 @@
-// vendored from obsidian-kit@0.162.1, src/apps/image-to-markdown/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/image-to-markdown/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, PluginSettingTab, Setting, setIcon, Notice, type Plugin, type SettingDefinitionItem } from "obsidian";
+import { clampPromptHistoryKeep, DEFAULT_PROMPT_HISTORY_KEEP, promptHistorySettingDefinitions } from "../../../kit-obsidian/prompt-history";
 import type { LlmConnection } from "../../../kit-obsidian/llm-connection";
 import { VisionClient } from "../core/vision-client";
 import { modelVision } from "../../../kit/endpoint-source";
@@ -21,6 +22,9 @@ import { crewPickerSettingDefinition } from "../../../kit-obsidian/crew-picker-s
 import { fillMissingRowModels, migrateEndpointList, type EndpointConfig } from "../../../kit/endpoint_config";
 import { FolderSuggest } from "../../../kit-obsidian/folder-suggest";
 import type { EndpointChoice } from "../../../kit/endpoint-source";
+import type { SettingsLayout } from "../../../kit/shared-settings";
+
+export const PROMPT_HISTORY_DEFAULT_FOLDER = "Image to Markdown/History";
 
 export type { EndpointConfig };
 
@@ -60,6 +64,8 @@ export interface ImageToMarkdownSettings {
   request: RequestSettings;
   /** Statusleisten-Eintrag, solange ein Lauf ohne offenes Fenster läuft oder ein Ergebnis wartet. */
   showStatusBar?: boolean;
+  /** Aufbau der Einstellungsseite (Kit `settings-overview`): Menü mit Sprungmarken, Unterseiten oder eine Seite. */
+  settingsLayout: SettingsLayout;
   describeTaxonomy: string[];
   frontmatterMap: FrontmatterMap;
   /** Zielordner für neue Transkript-/Beschreibungs-Notizen; leer = neben der Quellnotiz
@@ -68,6 +74,9 @@ export interface ImageToMarkdownSettings {
   /** Crew von vault-crews, die neue Notizen bekommt; leer = keine Übergabe. */
   handoverCrew: string;
   mode: "transcribe" | "describe";
+  /** Auftrags-Verlauf (Kit `prompt-history`): Ordner (leer = Vorgabe) und Aufbewahrung; 0 = aus. */
+  promptHistoryFolder: string;
+  promptHistoryKeep: number;
   /** OCR-Weg für Bilder (Spec Baustein 4): "vision" ist der bestehende Vision-LLM-Weg,
    *  "shortcut" die Apple-Kurzbefehl-Brücke (kein Streaming, reines OCR, ohne LLM-Endpunkt,
    *  v1 ohne PDF). */
@@ -89,12 +98,15 @@ export function defaultSettings(): ImageToMarkdownSettings {
     pdfUseTextLayer: true,
     request: structuredClone(DEFAULT_REQUEST_SETTINGS),
     showStatusBar: true,
+    settingsLayout: "jump",
     // Folgt der Sprache beim Anlegen; eine gespeicherte Liste bleibt, wie sie ist (mergeSettings: gespeichert schlaegt Default).
     describeTaxonomy: t("taxonomy.default").split("|"),
     frontmatterMap: { ...DEFAULT_FM_MAP },
     exportFolder: "",
     handoverCrew: "",
     mode: "transcribe",
+    promptHistoryFolder: "",
+    promptHistoryKeep: DEFAULT_PROMPT_HISTORY_KEEP,
     ocrMethod: "vision",
     ocrShortcutName: "Extract Text (Obsidian)",
     ocrTimeoutMs: 30000,
@@ -143,6 +155,8 @@ export interface ImageSettingsHost {
   /** Der offene Tab hängt hier die Fähigkeits-Anzeige ein. */
   onSourceResolved?: () => void;
   saveSettings(): Promise<void>;
+  /** Der Verlauf-Knopf offener Ansichten folgt der Aufbewahrung. */
+  refreshHistoryControls(): void;
   setStatusBarVisible(on: boolean): void;
   testVision(model: string, dataUrl: string): Promise<boolean>;
   offerFmMigration(oldMap: FrontmatterMap, newMap: FrontmatterMap): Promise<void>;
@@ -161,7 +175,7 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
 
   constructor(app: App, plugin: Plugin, private readonly owner: ImageSettingsHost) {
     super(app, plugin);
-    installSettingsOverviewRefresh(this, () => this.areas());
+    installSettingsOverviewRefresh(this, () => this.areas(), plugin);
   }
 
   /** Vertragspflicht der Kit-Verbindung: `hideSettings()` verwirft die Modell-Listen des Tabs. Ohne
@@ -194,7 +208,19 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
   // Zeilen mit generischem Control sind deklarativ; alles Stateful (Endpunkt-Liste mit
   // Live-Erreichbarkeit, asynchron befülltes Modell-Dropdown) sind `render`-Hatches.
   getSettingDefinitions(): SettingDefinitionItem[] {
-    return settingsOverviewDefinitions({ help: { repo: "image-to-markdown" }, areas: this.areas(), lang: this.lang() });
+    return settingsOverviewDefinitions({
+      help: { repo: "image-to-markdown" }, areas: this.areas(), lang: this.lang(),
+      layout: {
+        tab: this,
+        value: () => this.owner.settings.settingsLayout,
+        onChange: async (v) => {
+          const before = this.owner.settings.settingsLayout;
+          this.owner.settings.settingsLayout = v;
+          // Scheitert das Speichern, gilt weiter der gespeicherte Stand (der Baustein meldet den Fehler und zeichnet neu).
+          try { await this.owner.saveSettings(); } catch (e) { this.owner.settings.settingsLayout = before; throw e; }
+        },
+      },
+    });
   }
 
   private lang(): "en" | "de" { return getLang() === "de" ? "de" : "en"; }
@@ -260,6 +286,19 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
             value: this.owner.settings.handoverCrew,
             onChange: async (id) => { this.owner.settings.handoverCrew = id ?? ""; await this.owner.saveSettings(); },
             strings: { lang },
+          }),
+          ...promptHistorySettingDefinitions({
+            app: this.app, lang,
+            folder: () => this.owner.settings.promptHistoryFolder,
+            keep: () => this.owner.settings.promptHistoryKeep,
+            defaultFolder: PROMPT_HISTORY_DEFAULT_FOLDER,
+            configDir: this.app.vault.configDir,
+            onChange: async (key, value) => {
+              if (key === "folder") this.owner.settings.promptHistoryFolder = String(value);
+              else this.owner.settings.promptHistoryKeep = clampPromptHistoryKeep(value);
+              await this.owner.saveSettings();
+              this.owner.refreshHistoryControls();
+            },
           }),
         ],
       },

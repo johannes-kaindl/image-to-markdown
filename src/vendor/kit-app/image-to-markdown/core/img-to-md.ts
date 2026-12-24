@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/apps/image-to-markdown/core/img-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/image-to-markdown/core/img-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { locateFrontmatter, quoteScalar, serializeFrontmatter, splitFrontmatter } from "../../../kit/frontmatter";
 import { baseName, splitFileName } from "../../../kit/rel-path";
 import { vaultDirname } from "../../../kit/vault-path";
@@ -237,7 +237,7 @@ export interface ImgToMdIO {
   createNote(path: string, content: string): Promise<string>;
   resolveImage(link: string, sourcePath: string): { path: string; ext: string } | null;
   readImageDataUrl(path: string, ext: string): Promise<string>;
-  transcribe(dataUrl: string): Promise<{ content: string; model: string; finishReason?: string }>;
+  transcribe(dataUrl: string): Promise<{ content: string; model: string; finishReason?: string; invalid?: string }>;
   notify(msg: string): void;
   /** „Änderungen prüfen“ vor dem Überschreiben: der Text, der geschrieben werden soll (auch teilweise übernommen), `null` bei Abbruch, `revise` mit der Rückmeldung für die nächste Runde. */
   confirmOverwrite?(ctx: { path: string; before: string; after: string; revisable: boolean }): Promise<OverwriteChoice>;
@@ -369,13 +369,15 @@ export async function runImgToMd(io: ImgToMdIO, sourcePath: string, opts?: { onl
     if (e.kind === "pdf") { io.notify(t("core.pdfUseSidebar", e.link)); skipped++; continue; }
     if (!SUPPORTED_EXTS.includes(resolved.ext.toLowerCase())) { io.notify(t("core.unsupportedFormat", resolved.ext, e.link)); skipped++; continue; }
     io.notify(t("core.transcribing", i + 1, embeds.length));
-    let res: { content: string; model: string; finishReason?: string };
+    let res: { content: string; model: string; finishReason?: string; invalid?: string };
     try {
       const dataUrl = await io.readImageDataUrl(resolved.path, resolved.ext);
       res = await io.transcribe(dataUrl);
     } catch (err) { io.notify(t("core.transcribeFailed", e.link, errorMessage(err))); skipped++; continue; }
     const truncated = isTruncated(res.finishReason);
     if (!res.content.trim()) { io.notify(truncated ? t("core.truncatedEmpty") : t("core.emptyTranscriptLink", e.link)); skipped++; continue; }
+    // Ein unlesbares Diagramm wird nie selbsttätig geschrieben (die Meldung hat der Aufruf schon gezeigt).
+    if (res.invalid !== undefined) { skipped++; continue; }
     // Teiltext ist gueltig und wird geschrieben — aber ungesagt saehe die Notiz vollstaendig aus.
     if (truncated) io.notify(t("core.truncatedLink", e.link));
     entries.push({ raw: e.raw, link: e.link, content: res.content, model: res.model, embed: e.embed });

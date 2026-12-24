@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/obsidian/named-list-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/obsidian/named-list-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** named-list-settings — Listen-Editor für benannte Vorlagen in den Einstellungen (Einstellungs-Angleichung Runde 1, K6, 2026-12-05).
  *
  *  Herkunft (sechs Eigenbauten, gelesen am 2026-12-06): `lingotuner` (Regler-Vorlagen `{ name, dials }`, nur Löschen), `local-image-generator` (Stile `{ id, label, suffix }`), `obsidian-transmute` (Suchen-Ersetzen-Vorlagen
@@ -194,6 +194,7 @@ class EntryModal<T extends object> extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("okit-titled-modal");
     this.titleEl.setText(this.target === null ? this.texts.newTitle : this.texts.editTitle);
     this.modalEl.addClass("okit-named-list-modal");
     let first: (() => void) | null = null;

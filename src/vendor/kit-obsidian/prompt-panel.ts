@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/obsidian/prompt-panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/obsidian/prompt-panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Rahmen der Auftrags-Fenster (K9, Welle 36): zeichnet die acht Stationen eines Fensters, das einen Auftrag an ein Modell gibt, das Ergebnis zeigt und es auf Knopfdruck schreibt.
 // Herkunft: svg-studio@0.1.4 `src/obsidian/panel/shell.ts` (`buildPanelShell`, 628 Zeilen), verschoben und auf den Halter umgebaut; die Tests stammen aus `tests/obsidian/panel-shell.test.ts`
 // (17 Tests, von happy-dom auf das Fake-DOM des Kits umgeschrieben). Spec: Cockpit `_SDD/2026-11-15-auftrags-fenster-rahmen-design`, Plan `…-plan-etappe-1-3`.
@@ -28,8 +28,8 @@
 //   Ausgenommen ist allein ein Weg mit eigenem `apply`, der nichts im Vault überschreibt (Welle 42, unten).
 // - **Änderungen prüfen (Welle 42, K-B):** mit `deps.changeReview` prüft der Nutzer jeden Vorschlag, bevor er überschreibt (`acceptPanel`, `spec.review`). Abgelehntes und Kommentare stehen danach als
 //   Block im Auftragsfeld, hinter dem eigenen Text (nur ein unverändert am Ende stehender früherer Block wird ersetzt); abgeschickt wird nichts von selbst.
-// - **Eingaben gehen nie verloren.** Das Auftragsfeld wird aus `live().draft` nur beim Aufbau und nach einem Ergebnis gefüllt, das eine Runde ist (dann ist der Entwurf leer), nie bei einem anderen Ereignis.
-//   Bei Fehler und Abbruch bleibt der Text im Feld.
+// - **Eingaben gehen nie verloren.** Das Auftragsfeld wird aus `live().draft` nur beim Aufbau gefüllt. Nach einem Ergebnis, das eine Runde ist, bleibt der abgeschickte Auftrag markiert stehen (Tippen ersetzt ihn);
+//   „Neu“ leert ihn. Was während des Laufs getippt wurde, bleibt unmarkiert stehen. Bei Fehler und Abbruch bleibt der Text im Feld.
 // - **Prüfliste und Felder werden am Ende jedes Laufs und jedes Schreibens neu gezeichnet** (Übergang von `busy()` wahr nach falsch, über `run` und `apply`; Erfolg, Abbruch, Fehler, fehlgeschlagenes Übernehmen),
 //   damit ihre Slots den Zustand selbst bestimmen: Sperren, die ein Slot setzt, bleiben seine Sache. Der Rahmen selbst sperrt beide im Lauf nur zu, nie auf (`renderControls`), und das Ereignis `session` kommt noch im
 //   Lauf, zeichnet sie also gesperrt. Ohne das Neuzeichnen blieben nach jedem Verfeinern der Ablehnen-Knopf und die Zahlenfelder gesperrt (gemessen von svg-studio am Rahmen 0.96.0). Die Vorschau wird dabei nicht
@@ -133,9 +133,11 @@ import { createCopyButton } from "./copy-button";
 import type { LlmConnection } from "./llm-connection";
 import { buildModelBar, type ModelBar, type ModelBarThinkingResult } from "./model-bar";
 import { acceptPanel, snapshotBeforeWrite, type AcceptEnv, type AcceptOutcome, type AcceptSpec } from "./panel-accept";
+import type { PromptHistoryStep } from "./prompt-history-types";
+import type { ImageInputStep } from "./prompt-images-types";
 import { resolvePromptPanelStrings, type PromptPanelStrings } from "./prompt-panel-strings";
-import { buildSnapshotBrowserButton, type SnapshotBrowserOptions } from "./snapshot-browser";
-import { changeFeedbackText, createChangeReviewHook, type ChangeReviewHookOptions } from "./change-review";
+import { buildSnapshotBrowserButton, type SnapshotBrowserOptions, type SnapshotTarget } from "./snapshot-browser";
+import type { ChangeReviewStep } from "./change-review";
 import { buildStatus, paintStatus } from "./status-indicator";
 import { buildStreamArea, type StreamArea } from "./stream-area";
 import { thinkingLevelTexts, thinkingOffTexts, type ThinkingControlOptions } from "./thinking-control";
@@ -281,7 +283,10 @@ export interface PromptPanelDeps {
   /** Kennung des Plugins für den Schnappschuss (`file-snapshot`) und für „Stände dieser Datei“ in der Fußzeile. */
   pluginId: string;
   /** Zusätze für „Stände dieser Datei“ (`snapshot-browser`): etwa ein alter Lauf-Ordner (`legacy`) oder eigene Texte; die Sprache folgt `lang`. */
-  snapshots?: Omit<SnapshotBrowserOptions, "pluginId" | "path" | "onRestored">;
+  snapshots?: Omit<SnapshotBrowserOptions, "pluginId" | "path" | "onRestored"> & {
+    /** Welche Datei „Stände dieser Datei“ zum Ziel zeigt (etwa die geschriebene `name.edit.*` statt des Originals), samt `pluginId` und `binary`; `null`: keine, der Knopf fehlt. Fehlt die Option, gilt die Datei des Ziels. */
+    target?: (t: Target) => SnapshotTarget | null;
+  };
   /** Seit Welle 45: das Ziel neu bestimmen, nachdem „Stände dieser Datei“ etwas zurückgeholt hat. Ein Block- oder Markierungs-Ziel trägt den Text von davor als Fingerabdruck, das nächste Übernehmen
    *  meldete sonst „Block geändert“. Der Plugin-Code nimmt denselben Weg wie beim Öffnen. Liefert er ein Ziel in DERSELBEN Datei (gleicher normalisierter Pfad), setzt der Rahmen es in die Sitzung, die Runden bleiben.
    *  Nennt es eine andere Datei (etwa weil der Weg die aktive Notiz liest und inzwischen eine andere vorn ist), bleibt das alte Ziel, die Statuszeile sagt es und Übernehmen darauf bricht ab, bis die Runden weg sind. Bei `null` und ohne Rückruf bleibt
@@ -291,11 +296,18 @@ export interface PromptPanelDeps {
   strings?: Partial<PromptPanelStrings>;
   /** Standard: `confirmAction` des Kits. */
   confirm?: (message: string, labels: { confirm: string; cancel: string }) => Promise<boolean>;
-  /** Welle 42 (K-B): „Änderungen prüfen“ vor dem Überschreiben (`change-review`); `mode` liest die gespeicherte Einstellung, die Sprache folgt `lang`. Fehlt die Option, schreibt der Knopf wie bisher. */
-  changeReview?: ChangeReviewHookOptions;
+  /** Welle 42 (K-B): „Änderungen prüfen“ vor dem Überschreiben (`change-review`); `mode` liest die gespeicherte Einstellung, die Sprache folgt `lang`. Fehlt die Option, schreibt der Knopf wie bisher.
+   *  Gebaut mit `changeReviewStep(...)` aus `change-review`: so zieht nur ein Träger, der prüfen lässt, die Prüf-Module in sein Bundle. */
+  changeReview?: ChangeReviewStep;
+  /** Die Bildwahl unter dem Auftragsfeld (DrawPad-Brücke 6): `createPromptImages(...).step` aus `prompt-images`. Fehlt die Option, gibt es keine. Mit Bild darf der Auftrag leer sein, „Neu“ leert es. */
+  images?: ImageInputStep;
+  /** Der Auftrags-Verlauf (Welle 50): `createPromptHistory(...).step` aus `prompt-history`; der Knopf „Verlauf“ steht neben „Neu“. Fehlt die Option, gibt es keinen. */
+  history?: PromptHistoryStep;
 }
 
 export interface PromptPanel {
+  /** Öffnet den Auftrags-Verlauf (für einen Befehl). `false`: kein Verlauf, ausgeschaltet oder Rahmen zerstört. */
+  openHistory(): boolean;
   /** Station 8: Läuft ein Lauf, geschieht nichts (Lauf und Sitzung bleiben beim Halter). Sonst, bei offenen Runden, die Rückfrage Verwerfen oder Behalten; nur „Verwerfen“ verwirft, jeder andere Ausgang behält. */
   requestClose(): Promise<void>;
   /** Zeichnet die Modellzeile samt Denk-Steuerung aus dem Zustand neu (ohne Abruf). */
@@ -428,9 +440,8 @@ export function measureEndFit(panelEl: HTMLElement, endEl: HTMLElement, env: End
 export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement, host: PanelHost<S> & { unloading?(): boolean }, deps: PromptPanelDeps, slots: PromptPanelSlots<R, S>): PromptPanel {
   const uid = ++frameSeq;
   const st = resolvePromptPanelStrings({ lang: deps.lang, ...deps.strings });
-  const reviewStrings = { lang: deps.lang, ...deps.changeReview?.strings };
   // Ein Haken je Fenster: er merkt sich die Entscheidungen eines nicht geschriebenen Vorschlags.
-  const review = deps.changeReview === undefined ? undefined : createChangeReviewHook(deps.app, { ...deps.changeReview, strings: reviewStrings });
+  const review = deps.changeReview?.(deps.app, deps.lang);
   /** Der zuletzt ins Auftragsfeld gestellte Rückmeldeblock (er wird ersetzt, solange er unverändert am Ende steht). */
   let placedFeedback = "";
   /** Das Ziel, dessen Nachzug nach einem Zurückholen eine andere Datei nannte, samt Meldung (`retargetAfterRestore`). */
@@ -454,6 +465,14 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
   const targetEl = top.createDiv({ cls: "okit-prompt-panel-target" });
   const newBtn = top.createEl("button", { cls: "okit-prompt-panel-new", text: st.newButton, attr: { type: "button" } });
   const hintEl = panelEl.createDiv({ cls: "okit-prompt-panel-hint" });
+  const history = deps.history?.(top, {
+    app: deps.app,
+    lang: deps.lang,
+    session: () => host.session(),
+    setSession: (next) => host.setSession(next as S),
+    setStatus: (phase, text) => { host.setStatus(phase, text); },
+    takeInstruction: (text) => { takeInstruction(text); },
+  });
 
   // ---- Station 2: Modell --------------------------------------------------------------------
   const modelBar: ModelBar = buildModelBar({
@@ -464,7 +483,8 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
     strings: { lang: deps.lang },
     // Während einer Anfrage und während Übernehmen läuft ein Modellwechsel ins Leere.
     disabled: () => host.busy(),
-    onChange: () => { renderHeader(); },
+    // Auch die Bedienteile des Plugins hängen am Modell (Kontext-Grenze); ein fokussiertes Textfeld schiebt das auf (`refreshControlsNow`).
+    onChange: () => { renderHeader(); refreshControlsNow(); },
     // Ein früher gemeldetes „kein Endpunkt“ gilt nicht für immer: eine erreichbare Liste nimmt es zurück.
     onRefreshed: (r) => { if (r.reachable) host.clearNoEndpoint(); renderHeader(); },
     onError: (e) => { if (!host.running()) host.setStatus("error", errorMessage(e)); },
@@ -499,6 +519,8 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
       send();
     }
   });
+
+  const images = deps.images?.(panelEl, { app: deps.app, lang: deps.lang, busy: () => host.busy(), onError: (message) => { host.setStatus("error", message); } });
 
   const actions = panelEl.createDiv({ cls: "okit-prompt-panel-actions" });
   const sendBtn = actions.createEl("button", { cls: "mod-cta okit-prompt-panel-send", attr: { type: "button" } });
@@ -537,18 +559,28 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
   // „Stände dieser Datei“ (F3): nur bei einem Ziel mit Pfad im Behälter, immer direkt vor „Verwerfen“; ohne Runde ist es der einzige Knopf der Fußzeile, denn nach dem Schreiben holt man zurück.
   /** Die Datei eines Ziels; `null` beim neuen und beim fremden. */
   const pathOf = (t: Target): string | null => (t.kind === "file" || t.kind === "block" || t.kind === "selection" ? t.path : null);
-  const standsPath = (): string | null => pathOf(host.session().target);
+  const standsPath = (): string | SnapshotTarget | null => {
+    const t = host.session().target;
+    return deps.snapshots?.target ? deps.snapshots.target(t) : pathOf(t);
+  };
+  /** Die Datei, deren Stände der Dialog zuletzt geöffnet hat. */
+  let opened: string | null = null;
   const standsBtn = buildSnapshotBrowserButton(waysEl, deps.app, {
     ...deps.snapshots,
     pluginId: deps.pluginId,
     strings: { lang: deps.lang, ...deps.snapshots?.strings },
-    path: standsPath,
-    onRestored: () => {
+    path: () => {
+      const target = standsPath();
+      opened = typeof target === "string" || target === null ? target : target.path;
+      return target;
+    },
+    onRestored: (_run, restored) => {
       if (destroyed) return;
       renderNotices();
       renderPreview();
       renderControls();
-      void retargetAfterRestore();
+      // Ein einzelner Stand nennt keine Pfade: es ist die Datei, für die der Dialog geöffnet wurde.
+      void retargetAfterRestore(restored ?? (opened === null ? [] : [opened]));
     },
   });
   standsBtn.addClass("okit-prompt-panel-stands");
@@ -609,13 +641,47 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
     return r === null ? "" : slots.roundText(r);
   };
 
+  /** Der zuletzt über „Senden“ abgeschickte Auftrag. */
+  let sent = "";
+  /** Der Auftrag des letzten „Senden“, der ein Ergebnis hatte; nur ihn darf der Verlauf ersetzen. `sendPending`: der laufende Lauf kommt aus „Senden“, nicht aus einem Hinweis. */
+  let answered = "";
+  let sendPending = false;
+  /** Steht im Feld noch genau der abgeschickte Auftrag (nichts dazugetippt)? */
+  const holdsSent = (): boolean => sent !== "" && input.value.trim() === sent;
+
+  /** Nach einem Ergebnis bleibt der Auftrag im Feld, markiert: Weitertippen ersetzt ihn, Ändern und Kopieren gehen sofort. Was während des Laufs getippt wurde, bleibt unberührt (B11).
+   *  `draft === ""`: ein älterer Halter (code-kit vor dem Stehenlassen) hat den Entwurf geleert, der Rahmen setzt ihn zurück. `setSelectionRange` statt `select`: holt den Fokus nicht. */
+  function keepSent(): void {
+    const draft = host.live().draft;
+    if (holdsSent() && (draft === "" || draft.trim() === sent)) {
+      if (draft === "") host.setDraft(input.value);
+      input.setSelectionRange(0, input.value.length);
+    } else if (draft === "" && input.value !== "") input.value = "";
+  }
+
   function send(): void {
     if (!canSend()) return;
     const instruction = input.value.trim();
-    if (instruction === "" && slots.instructionOptional !== true) return;
+    if (instruction === "" && slots.instructionOptional !== true && images?.hasImage() !== true) return;
+    sent = instruction;
+    answered = "";
+    sendPending = true;
     const targets = slots.queueTargets?.(session()) ?? [];
     if (targets.length > 0) host.enqueue(targets, { instruction });
     else host.start(instruction);
+  }
+
+  /** Ein früherer Auftrag aus dem Verlauf: ersetzt ein leeres oder nur noch stehengebliebenes Feld, sonst kommt er darunter (Getipptes geht nie verloren). */
+  function takeInstruction(text: string): void {
+    if (text.trim() === "") return;
+    const draft = host.live().draft;
+    const own = draft.trim();
+    const replace = own === "" || (answered !== "" && own === answered) || own === text.trim();
+    const next = replace ? text : `${draft.trimEnd()}\n\n${text}`;
+    host.setDraft(next);
+    if (destroyed) return;
+    input.value = next;
+    input.focus();
   }
 
   // ---- Station 4: der Puffer des Laufs ------------------------------------------------------
@@ -709,7 +775,7 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
         return { ok: false, message: deps.accept.strings.notApplied(errorMessage(e)) };
       }
       // `beforeWrite` steht NACH dem Spread: ein mitgebrachter Haken wird überschrieben, der Schnappschuss entsteht immer.
-      const spec: AcceptSpec = { ...way.spec, beforeWrite: snapshotBeforeWrite(deps.app, deps.pluginId, st.snapshotFailed), ...(review === undefined ? {} : { review }) };
+      const spec: AcceptSpec = { ...way.spec, beforeWrite: snapshotBeforeWrite(deps.app, deps.pluginId, st.snapshotFailed), ...(review === undefined ? {} : { review: review.hook }) };
       const target = way.target?.(s) ?? s.target;
       const out = await acceptPanel(deps.accept, spec, target, way.kind(s), way.where);
       done.outcome = out;
@@ -727,8 +793,8 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
     const outcome = out.ok ? null : (out.review ?? null);
     if (outcome !== null) host.setStatus("idle", out.message);
     const feedback = out.feedback ?? [];
-    if (feedback.length === 0 || (outcome === "cancel" && !feedback.some((f) => f.comment !== undefined))) return;
-    const block = changeFeedbackText(feedback, reviewStrings);
+    if (review === undefined || feedback.length === 0 || (outcome === "cancel" && !feedback.some((f) => f.comment !== undefined))) return;
+    const block = review.feedbackText(feedback);
     const draft = host.live().draft;
     const own = (placedFeedback !== "" && draft.endsWith(placedFeedback) ? draft.slice(0, -placedFeedback.length) : draft).trimEnd();
     const next = own === "" ? block : `${own}\n\n${block}`;
@@ -756,10 +822,12 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
     return true;
   }
 
-  /** Nach einem Zurückholen: das Ziel vom Plugin neu bestimmen lassen (`deps.retarget`), siehe dort. */
-  async function retargetAfterRestore(): Promise<void> {
+  /** Nachgezogen wird nur, wenn die Datei des Ziels zurückgeholt wurde: sonst nähme der Nachzug ungesehene Änderungen als neuen Stand oder spränge auf eine andere Datei. */
+  async function retargetAfterRestore(restored: readonly string[]): Promise<void> {
     if (deps.retarget === undefined) return;
     const before = session().target;
+    const own = pathOf(before);
+    if (own === null || !restored.some((p) => normalizePath(p) === normalizePath(own))) return;
     let next: Target | null;
     try {
       next = await deps.retarget(session());
@@ -769,10 +837,9 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
     }
     // `setSession` lehnt im Lauf und beim Schreiben selbst ab.
     if (destroyed || next === null || !sameTarget(session().target, before)) return;
-    const path = pathOf(before);
     const other = pathOf(next);
-    if (path !== null && (other === null || normalizePath(other) !== normalizePath(path))) {
-      refused = { target: before, message: st.retargetOtherFile(path, other ?? "–") };
+    if (other === null || normalizePath(other) !== normalizePath(own)) {
+      refused = { target: before, message: st.retargetOtherFile(own, other ?? "–") };
       host.setStatus("error", refused.message);
       return;
     }
@@ -795,7 +862,14 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
   async function startNew(): Promise<void> {
     if (host.busy()) return;
     if (!(await confirmDiscard(st.discardConfirm))) return;
-    host.startNew();
+    // Der stehengebliebene Auftrag gehört zur alten Sitzung: Feld und Entwurf leeren (der Halter tut es nicht). Getipptes bleibt wie bisher.
+    const stale = holdsSent();
+    if (!host.startNew()) return;
+    images?.clear();
+    if (stale) {
+      input.value = "";
+      host.setDraft("");
+    }
   }
 
   // ---- Zeichnen -----------------------------------------------------------------------------
@@ -884,6 +958,8 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
     const running = host.running();
     const busy = host.busy();
     const n = roundCount();
+    images?.render();
+    history?.render();
     // Station 7 erscheint erst mit der ersten Runde, wie die Vorschau (Welle 38, Teil B): ohne Runde gäbe es nur gesperrte Knöpfe ohne Grund, und am Telefon läge die klebende Zeile über den Bedienteilen.
     // `hidden`, nicht nur eine Klasse: die Knöpfe darin sind dann auch nicht fokussierbar. Seit der Folgeversion bleibt sie bei einem Ziel mit Pfad ohne Runde stehen, dann nur mit „Stände“, nicht klebend
     // (`is-only-stands`; die CSS blendet Wege, Hinweise und „Verwerfen“ aus).
@@ -1190,7 +1266,7 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
       busy: () => host.busy(),
       session: () => host.session(),
       setSession(next) { host.setSession(next); },
-      run(instruction, exec) { host.start(instruction, exec); },
+      run(instruction, exec) { sendPending = false; host.start(instruction, exec); },
       setStatus: (phase, text) => { host.setStatus(phase, text); },
     });
   }
@@ -1219,10 +1295,14 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
         paintSettled();
         return;
       case "session": {
-        // Das Feld folgt dem Halter nur hier und nur in einem Fall: ein eigener Lauf hat ein Ergebnis gebracht, das eine Runde ist, und der Halter hat den Entwurf geleert. Dieses Ereignis kommt noch im Lauf
-        // (der Halter beendet den Lauf erst danach), jedes andere Session-Ereignis (Ziel, Rundenwahl, Verwerfen) kommt außerhalb und fasst das Feld nie an.
-        if (host.running() && host.live().draft === "" && input.value !== "") input.value = "";
+        // Das Feld folgt dem Halter nur hier und nur in einem Fall: ein eigener Lauf hat ein Ergebnis gebracht, das eine Runde ist (`keepSent`). Dieses Ereignis kommt noch im Lauf
+        // (der Halter beendet den Lauf erst danach) mit Status `ok`, jedes andere Session-Ereignis (Ziel, Rundenwahl, Verwerfen) fasst das Feld nie an.
+        const done = host.running() && host.live().status.phase === "ok";
         renderAll();
+        if (done) {
+          keepSent();
+          if (sendPending) answered = sent;
+        }
         return;
       }
       case "target":
@@ -1261,6 +1341,7 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
   paintSettled();
 
   return {
+    openHistory: () => !destroyed && history?.open() === true,
     async requestClose() {
       // Wird das Plugin entladen, geht der Halter mit: „Behalten“ könnte nichts behalten, also keine Rückfrage (`createPromptPanelHost`, `unloading`).
       if (host.unloading?.() === true) return;
@@ -1311,6 +1392,7 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
       if (cssRef !== null) workspace?.offref(cssRef);
       modelBar.destroy();
       copyAnswer.dispose();
+      images?.destroy();
       offChatHost();
       slots.dispose?.();
       panelEl.remove();

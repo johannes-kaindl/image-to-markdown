@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/obsidian/file-snapshot.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/obsidian/file-snapshot.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: obsidian-transmute `src/obsidian/snapshot-io.ts` (`snapshotRoot`, `ensureDir`, `writeSnapshot`, `rotateSnapshots`) und `src/core/vault/snapshot.ts`
 // (`snapshotDirName`), auf eine Einzeldatei zugeschnitten; REGISTRY „Rückholbarkeit für Schreibvorgänge“ führte transmute als Kit-Kandidaten, svg-studio ist
 // der zweite Träger (K15, bedingt durch die Messung A4 vom 2026-11-04: Obsidians Dateiwiederherstellung erfasst nur Markdown, `.svg` und andere Dateien nicht).
@@ -66,9 +66,14 @@
 // den Quell-Editor: gedacht ist er für Dateien, die kein Editor offen hält (Bank-CSV in Latin-1, Bilder). Ein Text-Lesen (`readFileSnapshot`) macht aus Latin-1 Ersatzzeichen; `readFileSnapshotBytes` liest
 // die Bytes eines gelisteten Stands, `readCurrentBytes` die heutige Datei.
 //
-// ── Grenze: Umbenennen zieht nicht mit ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-// Wird eine Datei im Vault umbenannt oder gelöscht, bleibt ihr Ordner unter `by-file/`: ihre Stände gelten als verwaist, altern nach `maxAgeDays` aus und fallen im
-// Deckel zuerst. Sie wandern nicht zum neuen Namen.
+// ── Umbenennen (seit Welle 50, K-OBS) ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// `moveSnapshots(app, { pluginId, from, to })` zieht die Stände einer umbenannten Datei unter den neuen Namen; der Träger hängt es an `vault.on("rename")` (je Datei; Obsidian meldet bei einem
+// Ordner auch jede Datei darin). Je Stand `adapter.rename`: nie eine halbe oder doppelte Kopie. Liegt am Ziel schon ein Stand gleichen Namens mit anderem Inhalt, bekommt der umziehende den nächsten
+// freien Stempel (eine Millisekunde weiter), beide bleiben. Unbekanntes im Ordner bleibt.
+// **Zwei Schreibweisen, ein Ordner:** ob `from` und `to` auf der Platte derselbe Ordner sind, sagt nicht der Name (APFS: `Straße`/`Strasse`, `µ`/`μ`, Groß/klein), sondern eine Probedatei in `to`, die unter
+// `from` gesucht wird; ist sie dort, geschieht nichts. Umzüge laufen in Aufrufreihenfolge; solange einer aussteht, gelten die Stände unter `from` im Gesamtdeckel als lebend. Aufbewahrung, Übernahme und
+// Umzug laufen nacheinander (Sperre `<Baum>#retention`).
+// **Grenze:** Ohne Aufruf (anderes Gerät, Plugin aus) bleiben die Stände unter dem alten Namen, gelten als verwaist, altern nach `maxAgeDays` aus und fallen im Deckel zuerst.
 //
 // Weiter:
 // - **`configDir`, nie `.obsidian`:** der Ordner ist konfigurierbar (`hardcoded-config-path`).
@@ -79,7 +84,7 @@
 // - **Unsichere Eingaben vorher abgelehnt:** eine Plugin-ID, die kein sicherer Ordnername ist (`isValidPluginId`), ein Pfad mit `..`, absolut oder mit `\`, und eine
 //   Grenze, die negativ oder NaN ist (`Infinity` heißt ohne Grenze).
 
-import type { App, DataAdapter } from "obsidian";
+import { TFile, type App, type DataAdapter, type Plugin } from "obsidian";
 import { sameNoteText, readNoteText, swapNote } from "../kit/note-edit";
 import { isValidPluginId } from "../kit/plugin-id";
 import { vaultDirname } from "../kit/vault-path";
@@ -90,7 +95,7 @@ import { ensureDir } from "../kit/ensure-dir";
 import { isSafeRunPath } from "../kit/run-manifest";
 import { bytesEqual } from "../kit/bytes-equal";
 import { obsidianWritePorts } from "./write-ports";
-import { pathReserved, reservePath } from "./path-reservation";
+import { acquirePaths } from "./path-reservation";
 
 export interface SnapshotLimits {
   /** Höchstens so viele Stände je Datei (nach der Staffelung). Vorgabe 50; `Infinity` ohne Grenze. */
@@ -166,6 +171,17 @@ function sameBuffers(a: ArrayBuffer, b: ArrayBuffer): boolean {
   return bytesEqual(new Uint8Array(a), new Uint8Array(b));
 }
 
+/** Kopiert `source` nach `target` (dort liegt noch nichts) und liest zurück. Wirft, wenn Schreiben oder Vergleich scheitern, und räumt dann das halbe Ziel weg; `source` bleibt in jedem Fall. */
+async function copyVerified(adapter: DataAdapter, source: string, target: string): Promise<void> {
+  try {
+    await adapter.writeBinary(target, await adapter.readBinary(source));
+    if (!sameBuffers(await adapter.readBinary(source), await adapter.readBinary(target))) throw new Error(`copy of ${source} did not read back identically`);
+  } catch (error) {
+    await adapter.remove(target).catch(() => undefined);
+    throw error;
+  }
+}
+
 interface MigrationReport { migrated: number; conflicts: string[]; unreadable: number; error?: string }
 
 /** Überführt den Altbestand (`snapshots/<Stempel>/<Vault-Pfad>`) in den neuen Baum. Wirft nie. */
@@ -202,12 +218,7 @@ async function migrateLegacy(adapter: DataAdapter, root: string, tree: string): 
             continue;
           }
           await ensureDir(adapter, target.slice(0, target.lastIndexOf("/")));
-          await adapter.writeBinary(target, await adapter.readBinary(source));
-          if (!sameBuffers(await adapter.readBinary(source), await adapter.readBinary(target))) {
-            await adapter.remove(target).catch(() => undefined);
-            report.error ??= `copy of ${source} did not read back identically`;
-            continue;
-          }
+          await copyVerified(adapter, source, target);
           await adapter.remove(source);
           report.migrated++;
         } catch (error) {
@@ -225,6 +236,12 @@ async function migrateLegacy(adapter: DataAdapter, root: string, tree: string): 
 /** Die Normalform, in der Pfade verglichen werden. `adapter.list` liefert Namen und Präfix auf dem iPhone immer in NFC, auch bei einem NFD-Ordner (gemessen 2026-11-15); ein Pfad, den der Aufrufer in NFD übergibt, wäre mit `===` nie gleich.
  *  Geschrieben und gelöscht wird weiter unter dem Pfad, wie er vorliegt (keine Umbenennung bestehender Stände); NFC ist nur der Schlüssel zum Vergleichen und Gruppieren. */
 const nfc = (p: string): string => p.normalize("NFC");
+/** Zum Wiedererkennen (nie zum Schreiben): ohne Normalform und Groß-/Kleinschreibung. Irrt nur in Richtung Behalten. */
+const fold = (p: string): string => nfc(p).toLowerCase();
+
+/** Ordner unter `by-file/` (gefaltet), deren Umzug aussteht, mit Zähler: die Vault-Datei heißt schon anders, verwaist sind sie nicht. */
+const pendingMoves = new Map<string, number>();
+const moveQueues = new WeakMap<App, Promise<unknown>>();
 
 /** `dir` ist der Ordner, wie die Platte ihn führt (so, wie `list` ihn nannte): für `exists` und `remove`. `group` ist derselbe Ordner in NFC: der Schlüssel der Datei. */
 interface Stand { name: string; path: string; time: number; group: string; dir: string; size: number }
@@ -264,12 +281,29 @@ export type SnapshotWrite = SnapshotBase & ({ content: string; data?: undefined 
 
 /** Nacheinander je Stände-Baum: ein Stand wird nie in einen Ordner geschrieben, den ein anderer Aufruf eben als leer entfernt (`rmdir` am Desktop nimmt nur `recursive: true`, nähme ihn also mit). */
 async function holdingTree<T>(app: App, tree: string, work: () => Promise<T>): Promise<T> {
-  let release = reservePath(app, tree);
-  while (release === null) {
-    await pathReserved(app, tree);
-    release = reservePath(app, tree);
-  }
+  const release = await acquirePaths(app, [tree]);
   try { return await work(); } finally { release(); }
+}
+
+/** Schlüssel der Sperre um alles, was Stände ordnerübergreifend bewegt oder löscht. Reihenfolge immer: erst diese, dann die Baum-Sperre. */
+const retentionKey = (tree: string): string => `${tree}#retention`;
+
+/** Entfernt die leer gewordenen unter `dirs` samt leer gewordener Eltern, nie `tree` selbst. */
+async function dropEmptyDirs(app: App, tree: string, dirs: Iterable<string>): Promise<void> {
+  const adapter = app.vault.adapter;
+  await holdingTree(app, tree, async () => {
+    for (let dir of dirs) {
+      while (dir.length > tree.length) {
+        try {
+          const l = await adapter.list(dir);   // führt auch versteckte Dateien (gemessen an 1.15.1)
+          if (l.files.length > 0 || l.folders.length > 0) break;
+          // `recursive: false` wirft am Desktop EISDIR, auch auf einem leeren Ordner (gemessen an 1.15.1). Die Leer-Prüfung darüber ist die Sicherung.
+          await adapter.rmdir(dir, true);
+        } catch { break; }
+        dir = dir.slice(0, dir.lastIndexOf("/"));
+      }
+    }
+  });
 }
 
 /** Sichert `content` (den Stand VOR dem Überschreiben) von `path` und bewahrt die Stände je Datei auf (Staffelung, `maxAgeDays`, `maxPerFile`) mit Gesamtdeckel `maxTotalBytes`; überführt vorher den Altbestand. Wirft nie. */
@@ -301,7 +335,7 @@ export async function snapshotFile(
   }
 
   // 1. Altbestand überführen: für sich sicher, scheitert er, wird trotzdem geschrieben.
-  const migration: MigrationReport = o.thin === false ? { migrated: 0, conflicts: [], unreadable: 0 } : await migrateLegacy(adapter, root, tree);
+  const migration: MigrationReport = o.thin === false ? { migrated: 0, conflicts: [], unreadable: 0 } : await holdingTree(app, retentionKey(tree), () => migrateLegacy(adapter, root, tree));
 
   // 2. Schreiben; scheitert es, wird nichts gelöscht.
   let snapshotPath = "";
@@ -330,7 +364,7 @@ export async function snapshotFile(
     return { ok: false, message: `could not write the snapshot${snapshotPath ? ` ${snapshotPath}` : ""}: ${errorMessage(error)}` };
   }
 
-  const isOwnStand = (path: string): boolean => nfc(path) === nfc(snapshotPath);
+  const isOwnStand = (path: string): boolean => fold(path) === fold(snapshotPath);
   /** Der eben geschriebene Stand und die geschützten: fallen in keiner Stufe. */
   const isHeld = (path: string): boolean => isOwnStand(path) || protectedPaths.has(nfc(path));
 
@@ -340,13 +374,14 @@ export async function snapshotFile(
   let dropped = 0;
   let unmeasured = 0;
   let overCap = false;
+  const releaseRetention = await acquirePaths(app, [retentionKey(tree)]);
   try {
     const groups = await readGroups(adapter, tree);
     const doomed = new Set<string>();   // Pfade, die fallen
     const kept = new Map<string, Stand[]>();   // je Gruppe, was nach den drei Stufen bleibt (ohne die Zukunft)
     const future = new Map<string, Stand[]>();
     for (const [group, stands] of groups) {
-      const isOwn = group === ownGroup;
+      const isOwn = fold(group) === fold(ownGroup);
       const sel = selectGfsRetention(stands.map((s) => ({ name: s.name, time: s.time })), ownTime, {
         policy: o.policy, calendar: o.calendar, protect: [...(isOwn ? [ownName] : []), ...stands.filter((s) => protectedPaths.has(nfc(s.path))).map((s) => s.name)],
       });
@@ -398,11 +433,12 @@ export async function snapshotFile(
         // Rang 1: verwaiste Dateien; Rang 2: nicht der neueste einer lebenden Datei; Rang 3: der neueste einer lebenden Datei. Der eigene Stand nie, die Zukunft nicht.
         const orphan = new Map<string, boolean>();
         for (const group of kept.keys()) {
-          if (group === ownGroup) { orphan.set(group, false); continue; }
+          if (fold(group) === fold(ownGroup)) { orphan.set(group, false); continue; }
           let exists = true;
           // Unter dem Namen fragen, wie die Platte den Ordner führt (`dir`), nicht unter dem NFC-Schlüssel: eine Platte, die die Normalformen unterscheidet, kennt die Datei nur unter ihrer eigenen.
           const dir = kept.get(group)?.[0]?.dir ?? future.get(group)?.[0]?.dir ?? group;
-          try { exists = await adapter.exists(dir.slice(tree.length + 1)); } catch { exists = true; }
+          try { // Erst die Platte, dann die Marke: das `rename`-Ereignis kommt, während `exists` noch in der Schlange des Adapters wartet.
+            exists = (await adapter.exists(dir.slice(tree.length + 1))) || pendingMoves.has(fold(dir)); } catch { exists = true; }
           orphan.set(group, !exists);
         }
         const ranked: { s: Stand; rank: number }[] = [];
@@ -429,21 +465,11 @@ export async function snapshotFile(
     for (const path of doomed) {
       try { await adapter.remove(path); dropped++; emptied.add(path.slice(0, path.lastIndexOf("/"))); } catch { /* der nächste Aufruf räumt */ }
     }
-    await holdingTree(app, tree, async () => {
-      for (let dir of emptied) {
-        while (dir.length > tree.length) {
-          try {
-            const l = await adapter.list(dir);   // führt auch versteckte Dateien (gemessen an 1.15.1)
-            if (l.files.length > 0 || l.folders.length > 0) break;
-            // `recursive: false` wirft am Desktop EISDIR, auch auf einem leeren Ordner (gemessen an 1.15.1). Die Leer-Prüfung darüber ist die Sicherung.
-            await adapter.rmdir(dir, true);
-          } catch { break; }
-          dir = dir.slice(0, dir.lastIndexOf("/"));
-        }
-      }
-    });
+    await dropEmptyDirs(app, tree, emptied);
   } catch {
     // Der Schnappschuss liegt da; überzählige Ordner räumt der nächste Lauf.
+  } finally {
+    releaseRetention();
   }
 
   const result: SnapshotResult = { ok: true, snapshotPath };
@@ -455,6 +481,121 @@ export async function snapshotFile(
   if (migration.unreadable > 0) result.unreadable = migration.unreadable;
   if (migration.error !== undefined) result.migrationError = migration.error;
   return result;
+}
+
+/* ── Umbenennen ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── */
+
+export type MoveSnapshotsResult =
+  /** `moved`: Stände, die jetzt unter `to` liegen und unter `from` nicht mehr. */
+  | { ok: true; moved: number }
+  /** Mindestens ein Stand liegt noch unter `from` (oder im Altbestand); er ist nicht verloren, ein zweiter Aufruf holt ihn. */
+  | { ok: false; moved: number; message: string };
+
+const STAMP_LENGTH = "2026-01-01T00-00-00-000Z".length;
+
+/** Liegt unter `from` etwas, im Altbestand oder unter `by-file/`? In dieser Reihenfolge: eine gleichzeitige Übernahme schreibt erst das Ziel und löscht dann die Quelle. */
+async function hasStands(adapter: DataAdapter, root: string, from: string): Promise<boolean> {
+  if (!(await adapter.exists(root))) return false;
+  for (const folder of (await adapter.list(root)).folders) {
+    if (FULL_STAMP_RE.test(folder.slice(folder.lastIndexOf("/") + 1)) && (await adapter.exists(`${folder}/${from}`))) return true;
+  }
+  return adapter.exists(`${root}/by-file/${from}`);
+}
+
+/** Sind `a` und `b` auf der Platte derselbe Ordner? Legt `b` an, schreibt dort eine Probedatei und sucht sie unter `a`. */
+async function sameDir(adapter: DataAdapter, a: string, b: string): Promise<boolean> {
+  await ensureDir(adapter, b);
+  const prefix = "okit-alias-probe-";
+  // Reste eines abgebrochenen Laufs; der Name ist je Aufruf neu, damit ein Rest unter `a` nie als „derselbe Ordner“ zählt.
+  for (const left of (await adapter.list(b)).files) if (left.slice(left.lastIndexOf("/") + 1).startsWith(prefix)) await adapter.remove(left);
+  const probe = `${prefix}${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  await adapter.write(`${b}/${probe}`, "");
+  try {
+    return await adapter.exists(`${a}/${probe}`);
+  } finally {
+    await adapter.remove(`${b}/${probe}`);
+  }
+}
+
+const followed = new WeakMap<object, Set<string>>();
+
+/** Hängt die Stände unter `pluginId` (Vorgabe: die Kennung des Plugins) an das Umbenennen: in `onload` rufen. Ein zweiter Aufruf je Plugin und Kennung tut nichts.
+ *  `addSnapshotBrowserCommand` ruft es selbst; wer Stände ohne diesen Befehl sichert, ruft es direkt. Ordner meldet Obsidian zusätzlich je Datei. */
+export function followSnapshotRenames(plugin: Plugin, pluginId: string = plugin.manifest.id): void {
+  const ids = followed.get(plugin) ?? new Set<string>();
+  followed.set(plugin, ids);
+  if (ids.has(pluginId)) return;
+  ids.add(pluginId);
+  plugin.registerEvent(plugin.app.vault.on("rename", (file, oldPath) => {
+    if (!(file instanceof TFile)) return;
+    void moveSnapshots(plugin.app, { pluginId, from: oldPath, to: file.path })
+      .then((r) => { if (!r.ok) console.warn(`[${pluginId}] snapshots did not move: ${r.message ?? ""}`); });
+  }));
+}
+
+/** Zieht die Stände der umbenannten Datei `from` nach `to` (siehe „Umbenennen“ im Modulkopf). Wirft nie. */
+export function moveSnapshots(app: App, o: { pluginId: string; from: string; to: string }): Promise<MoveSnapshotsResult> {
+  const refused = (message: string): Promise<MoveSnapshotsResult> => Promise.resolve({ ok: false, moved: 0, message });
+  if (!isValidPluginId(o.pluginId)) return refused(`not a safe plugin id: ${JSON.stringify(o.pluginId)}`);
+  for (const path of [o.from, o.to]) if (!isSafeRunPath(path)) return refused(`not a safe vault path: ${JSON.stringify(path)}`);
+  if (o.from === o.to) return Promise.resolve({ ok: true, moved: 0 });
+  const root = `${app.vault.configDir}/plugins/${o.pluginId}/snapshots`;
+  // Beides ohne `await` beim Aufruf: die Reihenfolge der Umzüge und die Marke für den Gesamtdeckel.
+  const key = fold(`${root}/by-file/${o.from}`);
+  pendingMoves.set(key, (pendingMoves.get(key) ?? 0) + 1);
+  const work = async (): Promise<MoveSnapshotsResult> => {
+    try {
+      return await moveStands(app, root, o.from, o.to);
+    } finally {
+      const left = (pendingMoves.get(key) ?? 1) - 1;
+      if (left > 0) pendingMoves.set(key, left); else pendingMoves.delete(key);
+    }
+  };
+  const next = (moveQueues.get(app) ?? Promise.resolve()).then(work, work);
+  moveQueues.set(app, next.catch(() => undefined));
+  return next;
+}
+
+async function moveStands(app: App, root: string, from: string, to: string): Promise<MoveSnapshotsResult> {
+  const adapter = app.vault.adapter;
+  const tree = `${root}/by-file`;
+  let moved = 0;
+  let failure: string | undefined;
+  try {
+    if (!(await hasStands(adapter, root, from))) return { ok: true, moved: 0 };
+    await holdingTree(app, retentionKey(tree), async () => {
+      failure = (await migrateLegacy(adapter, root, tree)).error;
+      const source = `${tree}/${from}`;
+      if (!(await adapter.exists(source))) return;
+      const target = `${tree}/${to}`;
+      if (await holdingTree(app, tree, () => sameDir(adapter, source, target))) return;
+      for (const file of (await adapter.list(source)).files) {
+        const name = file.slice(file.lastIndexOf("/") + 1);
+        const time = standTime(name);
+        if (time === null) continue;
+        try {
+          await holdingTree(app, tree, async () => {
+            await ensureDir(adapter, target);
+            let destination = `${target}/${name}`;
+            for (let next = 1; await adapter.exists(destination); next++) {
+              // Derselbe Stand liegt schon dort (zwei verschiedene Ordner, oben geprüft): nur die Quelle geht.
+              if (sameBuffers(await adapter.readBinary(file), await adapter.readBinary(destination))) { await adapter.remove(file); return; }
+              if (next > 1000) throw new Error(`no free name for ${file} in ${target}`);
+              destination = `${target}/${stampedName(time + next, { suffix: name.slice(STAMP_LENGTH) })}`;
+            }
+            await adapter.rename(file, destination);
+          });
+          moved++;
+        } catch (error) {
+          failure ??= `${file}: ${errorMessage(error)}`;
+        }
+      }
+      await dropEmptyDirs(app, tree, [source, target]);
+    });
+  } catch (error) {
+    failure ??= errorMessage(error);
+  }
+  return failure === undefined ? { ok: true, moved } : { ok: false, moved, message: failure };
 }
 
 /* ── Auflisten, Lesen, Zurückholen ─────────────────────────────────────────────────────────────────────────────────────────────────── */

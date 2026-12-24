@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.162.1"
+      "ref": "0.167.0"
     },
     "code-kit": {
-      "ref": "0.131.1"
+      "ref": "0.145.0"
     }
   },
   "targets": [
@@ -39,7 +39,10 @@
         "shared-settings",
         "tasknotes-provider",
         "tool-provider",
-        "endpoint-origin"
+        "endpoint-origin",
+        "image-message",
+        "visible-path",
+        "mermaid-verdict"
       ],
       "rewrite": [
         [
@@ -130,7 +133,14 @@
         "loopback",
         "string-list",
         "validate-input",
-        "typed-emitter"
+        "typed-emitter",
+        "answer-retry",
+        "chat-archive",
+        "chat-archive-store",
+        "chat-archive-strings",
+        "chat-history",
+        "json-value",
+        "run-exclusive"
       ]
     },
     {
@@ -242,7 +252,16 @@
         "help-setting",
         "shortcuts-bridge",
         "activatable",
-        "external-settings"
+        "external-settings",
+        "chat-archive-css",
+        "chat-archive-dialog",
+        "chat-archive-settings",
+        "dropdown-measure",
+        "mermaid-check",
+        "number-setting",
+        "prompt-history",
+        "prompt-history-types",
+        "prompt-images-types"
       ],
       "rewrite": [
         [

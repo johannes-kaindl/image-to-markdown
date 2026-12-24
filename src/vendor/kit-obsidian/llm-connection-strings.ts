@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/obsidian/llm-connection-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/obsidian/llm-connection-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Default-Texte (EN/DE) für `LlmConnection.renderSettings` — nach dem Muster von
  *  `HELP_SETTING_TEXTS_EN/DE`. Ohne sie formulierte jeder Konsument rund 60 Texte selbst, obwohl
  *  „Reset“ oder „Open manager settings“ je Plugin nichts anderes heißen soll.
@@ -52,11 +52,14 @@ export interface LlmConnectionStrings {
   noEndpoint?: string;
   /** Text für `NoEndpointResult.reason === "transport-missing"`; bekommt den verlangten Transport. Optional wie `noEndpoint`. */
   transportMissing?: (transport: string) => string;
+  /** Text zum Grund `insecure-key` (lokale Zeile: Schlüssel über ungesichertes http zu einem anderen Gerät). Optional wie `noEndpoint`. */
+  keyBlocked?: string;
   /** Text je Grund, den der LLM Endpoint Manager nennt (`NoEndpointResult.detail`, `EndpointSourceResult.reason`).
    *  NICHT `noEndpoint`: das ist der lokale Fall. Optional wie `noEndpoint`; `managerErrorText` liest es. */
   managerErrors?: Record<ApiErrorCode, string>;
   /** `endpointSource.managedDesc` für `managerOnly`, ohne den Satz über die lokale Liste. */
   managedDescManagerOnly: string;
+  managedDescStrict?: string;
   request: RequestSectionStrings;
 }
 
@@ -68,7 +71,7 @@ const fmt = (tpl: string, ...args: string[]): string => tpl.replace(/\{(\d+)\}/g
 interface Texts {
   listLabel: string; listDesc: string; listPlaceholder: string;
   // Endpunkt-Quelle (Manager da)
-  managed: string; managedDesc: string; openManager: string; pickEndpoint: string; automatic: string; choiceGone: string; model: string;
+  managed: string; managedDesc: string; openManager: string; pickEndpoint: string; automatic: string; choiceGone: string; choiceNoManager: string; discardChoice: string; model: string;
   importLocal: string; imported: string; importFailed: string;
   // gemeinsam (Quelle und Liste)
   hintUnreachable: string; hintNoList: string; saved: string; refreshModels: string; saveFailed: string;
@@ -107,10 +110,14 @@ interface Texts {
   /** Text für ein lokales `kind: "no-endpoint"` (kein Endpunkt erreichbar). */
   noEndpoint: string;
   transportMissing: string;
+  /** Meldung zum Grund `insecure-key` (lokale Liste). */
+  keyBlocked: string;
   /** Texte je Grund des Managers; jeder nennt die Stelle, an der der Nutzer es behebt. */
   managerErrors: Record<ApiErrorCode, string>;
   /** `managedDesc` für `managerOnly`: ohne den Satz über die lokale Liste. */
   managedDescManagerOnly: string;
+  /** `managedDesc` für `strictChoice`: die lokale Liste springt nur bei „automatisch“ ein. */
+  managedDescStrict: string;
 }
 
 const familyLabel = (f: string): string => (f === "—" ? "—" : (FAMILIES[f as FamilyId]?.label ?? f));
@@ -128,12 +135,14 @@ function build(x: Texts, lang: "en" | "de"): LlmConnectionStrings {
     redactedNote: (n) => fmt(n === 1 ? x.redactedOne : x.redactedMany, String(n)),
     noManager: x.noManager,
     noEndpoint: x.noEndpoint,
+    keyBlocked: x.keyBlocked,
     transportMissing: (transport) => fmt(x.transportMissing, transport),
     managerErrors: x.managerErrors,
     managedDescManagerOnly: x.managedDescManagerOnly,
+    managedDescStrict: x.managedDescStrict,
     endpointSource: {
       managed: x.managed, managedDesc: x.managedDesc, openManager: x.openManager, pickEndpoint: x.pickEndpoint,
-      automatic: x.automatic, choiceGone: x.choiceGone, model: x.model, importLocal: x.importLocal,
+      automatic: x.automatic, choiceGone: x.choiceGone, choiceNoManager: x.choiceNoManager, discardChoice: x.discardChoice, model: x.model, importLocal: x.importLocal,
       imported: (r) => fmt(x.imported, String(r.added.length), String(r.merged.length)), importFailed: x.importFailed,
       modelHint: hint, savedSuffix: x.saved, refreshModels: x.refreshModels, saveFailed: x.saveFailed,
     },
@@ -202,6 +211,7 @@ const EN: Texts = {
   managed: "Endpoints come from the LLM Endpoint Manager",
   managedDesc: "This plugin uses the endpoints configured in the LLM Endpoint Manager plugin. Your local list stays as a fallback.",
   openManager: "Open manager settings", pickEndpoint: "Endpoint", automatic: "automatic (first reachable)", choiceGone: "chosen endpoint no longer exists", model: "Model",
+  choiceNoManager: "The chosen endpoint belongs to the LLM Endpoint Manager, which is not active. Nothing is sent until you enable it or remove the choice.", discardChoice: "Remove choice",
   importLocal: "Copy local endpoints into the manager", imported: "Copied: {0} new, {1} merged.", importFailed: "Copying failed.",
   hintUnreachable: "endpoint unreachable — no model list", hintNoList: "endpoint returns no model list — type the name",
   saved: "saved", refreshModels: "Refresh models", saveFailed: "Could not save the endpoint list.",
@@ -276,9 +286,11 @@ const EN: Texts = {
   seeSettings: "Details in the settings under “{0}”.",
   redactedOne: "{0} passage redacted", redactedMany: "{0} passages redacted",
   noManager: "No LLM Endpoint Manager found. Install and enable it to choose an endpoint.",
+  keyBlocked: "The key is not sent: the address of this endpoint is plain http to another device. Use https or allow it in the settings of this endpoint.",
   noEndpoint: "No endpoint reachable. Check the endpoint list in the settings — the test button says which one answers.",
   transportMissing: "The endpoint needs a connection type this plugin does not support ({0}).",
   managedDescManagerOnly: "This plugin uses the endpoints configured in the LLM Endpoint Manager plugin.",
+  managedDescStrict: "This plugin uses the endpoints configured in the LLM Endpoint Manager plugin. With an endpoint chosen here, nothing is sent anywhere else; your local list is used only with “automatic” while the manager is off.",
   managerErrors: {
     "no-endpoint": "The LLM Endpoint Manager has no usable endpoint. Add or switch on one there, and check its API key and that its server is running.",
     "not-found": "The endpoint chosen in this plugin no longer exists in the LLM Endpoint Manager. Pick another one in this plugin's settings.",
@@ -295,6 +307,7 @@ const DE: Texts = {
   managed: "Endpunkte kommen vom LLM Endpoint Manager",
   managedDesc: "Dieses Plugin nutzt die Endpunkte aus dem Plugin LLM Endpoint Manager. Die lokale Liste bleibt als Rückfall erhalten.",
   openManager: "Manager-Einstellungen öffnen", pickEndpoint: "Endpunkt", automatic: "automatisch (erster erreichbarer)", choiceGone: "gewählter Endpunkt existiert nicht mehr", model: "Modell",
+  choiceNoManager: "Der gewählte Endpunkt gehört zum LLM Endpoint Manager, der nicht aktiv ist. Es wird nichts gesendet, bis du ihn aktivierst oder die Wahl verwirfst.", discardChoice: "Wahl verwerfen",
   importLocal: "Lokale Endpunkte in den Manager übernehmen", imported: "Übernommen: {0} neu, {1} zusammengeführt.",
   importFailed: "Übernahme fehlgeschlagen.",
   hintUnreachable: "Endpunkt nicht erreichbar — keine Modell-Liste", hintNoList: "Endpunkt gibt keine Modell-Liste heraus — Namen eintippen",
@@ -370,9 +383,11 @@ const DE: Texts = {
   seeSettings: "Details in den Einstellungen unter „{0}“.",
   redactedOne: "{0} Stelle geschwärzt", redactedMany: "{0} Stellen geschwärzt",
   noManager: "Kein LLM Endpoint Manager gefunden. Installiere und aktiviere ihn, um einen Endpunkt zu wählen.",
+  keyBlocked: "Der Schlüssel wird nicht gesendet: Die Adresse des Endpunkts ist ungesichertes http zu einem anderen Gerät. Nutze https oder erlaube es in den Einstellungen des Endpunkts.",
   noEndpoint: "Kein Endpunkt erreichbar. Prüf die Endpunkt-Liste in den Einstellungen — der Testknopf sagt, welcher antwortet.",
   transportMissing: "Der Endpunkt braucht eine Verbindungsart, die dieses Plugin nicht unterstützt ({0}).",
   managedDescManagerOnly: "Dieses Plugin nutzt die Endpunkte aus dem Plugin LLM Endpoint Manager.",
+  managedDescStrict: "Dieses Plugin nutzt die Endpunkte aus dem Plugin LLM Endpoint Manager. Ist hier ein Endpunkt gewählt, wird nirgendwo anders hin gesendet; die lokale Liste gilt nur bei „automatisch“ ohne Manager.",
   managerErrors: {
     "no-endpoint": "Der LLM Endpoint Manager hat keinen nutzbaren Endpunkt. Leg dort einen an oder schalte einen ein, und prüf seinen API-Schlüssel und ob sein Server läuft.",
     "not-found": "Der in diesem Plugin gewählte Endpunkt existiert im LLM Endpoint Manager nicht mehr. Wähl in den Einstellungen dieses Plugins einen anderen.",
@@ -396,6 +411,7 @@ export interface LlmConnectionStringsOverride {
   noManager?: string;
   noEndpoint?: string;
   transportMissing?: (transport: string) => string;
+  keyBlocked?: string;
   /** Einzelne Manager-Gründe überschreiben; die übrigen bleiben Default. */
   managerErrors?: Partial<Record<ApiErrorCode, string>>;
   /** Label dieser Liste für `ariaUrl`/`ariaAdd` („Chat endpoints: Endpoint address“) — nötig, sobald zwei
@@ -429,6 +445,7 @@ export function resolveLlmConnectionStrings(override?: LlmConnectionStringsOverr
     redactedNote: override.redactedNote ?? base.redactedNote,
     noManager: override.noManager ?? base.noManager,
     noEndpoint: override.noEndpoint ?? base.noEndpoint,
+    keyBlocked: override.keyBlocked ?? base.keyBlocked,
     transportMissing: override.transportMissing ?? base.transportMissing,
     ...(base.managerErrors ? { managerErrors: { ...base.managerErrors, ...definedOnly(override.managerErrors) } } : {}),
     managedDescManagerOnly: override.managedDescManagerOnly ?? base.managedDescManagerOnly,
@@ -463,7 +480,8 @@ export function isManagerErrorCode(detail: string): detail is ApiErrorCode {
   return MANAGER_CODES.includes(detail);
 }
 
-export function managerErrorText(strings: Pick<LlmConnectionStrings, "managerErrors" | "noEndpoint">, detail: string): string {
+export function managerErrorText(strings: Pick<LlmConnectionStrings, "managerErrors" | "noEndpoint" | "keyBlocked">, detail: string): string {
+  if (detail === "insecure-key") return strings.keyBlocked ?? LLM_CONNECTION_STRINGS_EN.keyBlocked ?? "";
   const map = strings.managerErrors;
   if (map && isManagerErrorCode(detail)) return map[detail];
   return map?.["no-endpoint"] ?? strings.noEndpoint ?? LLM_CONNECTION_STRINGS_EN.managerErrors?.["no-endpoint"] ?? "";
@@ -479,11 +497,11 @@ export function managerErrorText(strings: Pick<LlmConnectionStrings, "managerErr
  *  Eine Konfigurationsmeldung einer Ausnahme in `detail` (`NoEndpointResult.detail`) ersetzt sie bei Quelle `manager` weiter durch den Text
  *  zu `no-endpoint`; wer sie zeigen will, prüft vorher mit `isManagerErrorCode(detail)` (siehe `managerErrorText`). */
 export function noEndpointText(
-  strings: Pick<LlmConnectionStrings, "managerErrors" | "noEndpoint">,
+  strings: Pick<LlmConnectionStrings, "managerErrors" | "noEndpoint" | "keyBlocked">,
   source: { kind: SourceKind },
   detail: string,
 ): string {
-  if (source.kind === "manager") return managerErrorText(strings, detail);
+  if (source.kind === "manager" || detail === "insecure-key") return managerErrorText(strings, detail);
   return strings.noEndpoint ?? LLM_CONNECTION_STRINGS_EN.noEndpoint ?? "";
 }
 

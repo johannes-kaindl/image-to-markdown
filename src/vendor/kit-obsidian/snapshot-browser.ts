@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/obsidian/snapshot-browser.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/obsidian/snapshot-browser.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // „Stände dieser Datei“ (Welle 42, K-A, Design Runde A, F2 und F3): jedes schreibende Plugin zeigt die Stände, die es selbst gesichert hat, und holt sie ohne Dateimanager zurück.
 //
 // - **Liste:** die Stände je Datei (`listFileSnapshots`) als `version-list` im Modus `action` mit den Gruppen Heute / Tage / Wochen / Monate, darunter die Läufe aus `listRuns`, die den Pfad berühren (`runTouches`).
@@ -16,7 +16,7 @@ import { errorMessage } from "../kit/error-message";
 import { type GfsCalendar, type GfsPolicy, localCalendar } from "../kit/rotation";
 import { diffWords, wordDiffSegments, type DiffSegment } from "../kit/word-diff";
 import { bytesEqual } from "../kit/bytes-equal";
-import { type FileStand, listFileSnapshots, readCurrentBytes, readCurrentText, readFileSnapshot, readFileSnapshotBytes, restoreFileSnapshot, type RestoreFileResult } from "./file-snapshot";
+import { type FileStand, followSnapshotRenames, listFileSnapshots, readCurrentBytes, readCurrentText, readFileSnapshot, readFileSnapshotBytes, restoreFileSnapshot, type RestoreFileResult } from "./file-snapshot";
 import { plainNoteText, sameNoteText } from "../kit/note-edit";
 import { renderRedline } from "./redline";
 import { restoreRunInteractive, type RunRestoreInteractiveOptions } from "./run-restore-modal";
@@ -118,6 +118,7 @@ class SnapshotBrowserModal extends Modal {
 
   onOpen(): void {
     this.modalEl.addClass("okit-snap-modal");
+    this.modalEl.addClass("okit-titled-modal");
     this.titleEl.setText(this.s.title);
     void this.start();
   }
@@ -318,8 +319,9 @@ export function openSnapshotBrowser(app: App, o: SnapshotBrowserOptions): void {
   new SnapshotBrowserModal(app, o).open();
 }
 
-/** Befehl „Stände dieser Datei“ für die aktive Datei; ohne aktive Datei nicht verfügbar. */
+/** Befehl „Stände dieser Datei“ für die aktive Datei; ohne aktive Datei nicht verfügbar. Die Stände ziehen beim Umbenennen mit (`followSnapshotRenames`). */
 export function addSnapshotBrowserCommand(plugin: Plugin, o: Omit<SnapshotBrowserOptions, "path">): void {
+  followSnapshotRenames(plugin, o.pluginId);
   plugin.addCommand({
     id: "file-versions",
     name: resolveSnapshotBrowserStrings(o.strings).command,
@@ -332,15 +334,19 @@ export function addSnapshotBrowserCommand(plugin: Plugin, o: Omit<SnapshotBrowse
   });
 }
 
+/** Ein Ziel, dessen Stände woanders liegen als beim Knopf sonst: eigene Datei, eigener Ordner (`pluginId`), eigene Art (`binary`). `legacy`, `seal` und `io` bleiben die des Knopfs; bei fremder `pluginId` landet die Sicherung vor dem Zurückholen in deren Ordner. */
+export interface SnapshotTarget { path: string; pluginId?: string; binary?: boolean }
+
 /** Knopf, der die Stände der Datei öffnet, die `path()` beim Klick nennt. */
-export function buildSnapshotBrowserButton(parent: HTMLElement, app: App, o: Omit<SnapshotBrowserOptions, "path"> & { path: () => string | null }): HTMLButtonElement {
+export function buildSnapshotBrowserButton(parent: HTMLElement, app: App, o: Omit<SnapshotBrowserOptions, "path"> & { path: () => string | SnapshotTarget | null }): HTMLButtonElement {
   const strings = resolveSnapshotBrowserStrings(o.strings);
   const button = parent.createEl("button", { text: strings.button, cls: "okit-snap-button", attr: { type: "button", title: strings.title } });
   button.addEventListener("click", () => {
     const { path: read, ...rest } = o;
-    const path = read();
-    if (path === null) new Notice(strings.noFile);
-    else openSnapshotBrowser(app, { ...rest, path });
+    const target = read();
+    if (target === null) new Notice(strings.noFile);
+    else if (typeof target === "string") openSnapshotBrowser(app, { ...rest, path: target });
+    else openSnapshotBrowser(app, { ...rest, path: target.path, ...(target.pluginId !== undefined ? { pluginId: target.pluginId } : {}), ...(target.binary !== undefined ? { binary: target.binary } : {}) });
   });
   return button;
 }
@@ -464,6 +470,7 @@ class RunListModal extends Modal {
 
   onOpen(): void {
     this.modalEl.addClass("okit-snap-modal");
+    this.modalEl.addClass("okit-titled-modal");
     this.titleEl.setText(resolveSnapshotBrowserStrings(this.o.strings).allRuns);
     this.list = new RunList(this.app, this.contentEl, this.o);
     void this.list.show();

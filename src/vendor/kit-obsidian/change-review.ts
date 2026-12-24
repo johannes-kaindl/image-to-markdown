@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/obsidian/change-review.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/obsidian/change-review.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // „Änderungen prüfen“ vor dem Schreiben (Welle 42, K-B, Design Runde A, F4 und F5). Ein Modell schlägt Text vor; bevor er etwas überschreibt, nimmt der Nutzer jede Änderung an, lehnt sie ab
 // oder kommentiert sie, und abgelehnte Änderungen und Kommentare gehen als Rückmeldung in die nächste Runde. Herkunft: svg-studio `src/obsidian/panel/review.ts` (bestes Exemplar für „kommentieren,
 // damit das Modell nachschärft“: Vorgabe angenommen, Kommentar je Eintrag, Rückmeldung nur für Abgelehntes und Kommentiertes) auf dem Kit-Baustein `review-list`; Rechnen in code-kit `change-review`
@@ -215,6 +215,8 @@ export interface ChangeReviewDialogOptions extends Omit<ChangeReviewOptions, "on
   notice?: string;
   /** `false`: ohne den Knopf „nachschärfen“. */
   revise?: boolean;
+  /** Stopp oder Entladen: der Dialog schließt und liefert `cancel`; ein schon abgebrochenes Signal öffnet ihn gar nicht. */
+  signal?: AbortSignal;
 }
 
 export interface ChangeReviewDialogResult {
@@ -249,6 +251,7 @@ class ChangeReviewModal extends Modal {
     const o = this.opts;
     const s = resolveChangeReviewStrings(o.strings);
     this.modalEl.addClass("okit-change-review-modal");
+    this.modalEl.addClass("okit-titled-modal");
     this.titleEl.setText(s.title);
     this.contentEl.createDiv({ cls: "okit-change-review-intro", text: s.intro(o.label) });
     if (o.notice !== undefined) this.contentEl.createDiv({ cls: "okit-change-review-notice", text: o.notice, attr: { role: "note" } });
@@ -280,6 +283,11 @@ class ChangeReviewModal extends Modal {
     this.contentEl.empty();
   }
 
+  /** Von außen beenden (`signal`): wie Escape. */
+  abort(): void {
+    this.finish("cancel");
+  }
+
   /** Callback VOR dem Auflösen nullen (Klick und nachlaufendes `onClose`). */
   private finish(action: ChangeReviewDialogResult["action"]): void {
     if (this.done === null || this.review === null) return;
@@ -292,7 +300,16 @@ class ChangeReviewModal extends Modal {
 
 /** Der Dialog „Änderungen prüfen“. Escape und Schließen heißen `cancel`; lässt er sich nicht bauen, lehnt das Promise ab. */
 export function openChangeReview(opts: ChangeReviewDialogOptions): Promise<ChangeReviewDialogResult> {
-  return new Promise((resolve, reject) => { new ChangeReviewModal(opts, resolve, reject).open(); });
+  return new Promise((resolve, reject) => {
+    const { signal } = opts;
+    const aborted = (): ChangeReviewDialogResult => ({ action: "cancel", text: opts.before, feedback: [], decisions: { sections: [] } });
+    if (signal?.aborted) { resolve(aborted()); return; }
+    const done = (result: ChangeReviewDialogResult): void => { signal?.removeEventListener("abort", stop); resolve(result); };
+    const modal = new ChangeReviewModal(opts, done, reject);
+    const stop = (): void => modal.abort();
+    signal?.addEventListener("abort", stop, { once: true });
+    modal.open();
+  });
 }
 
 /* ── Haken ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── */
@@ -336,6 +353,23 @@ export function createChangeReviewHook(app: App, opts: ChangeReviewHookOptions):
     });
     memory = { key, decisions: r.decisions };
     return r.action === "apply" ? { action: "apply", text: r.text, feedback: r.feedback } : { action: r.action, feedback: r.feedback };
+  };
+}
+
+/** Der wählbare Prüfschritt eines Fensters: Haken zum Schreiben und Rückmeldeblock in einer Sprache. */
+export interface ChangeReviewStepParts {
+  hook: ChangeReviewHook;
+  feedbackText(feedback: readonly ChangeFeedback[]): string;
+}
+
+/** Vom Träger gebaut (`changeReviewStep`), vom Fensterrahmen je Fenster gerufen. */
+export type ChangeReviewStep = (app: App, lang: "en" | "de") => ChangeReviewStepParts;
+
+/** Für `deps.changeReview` des `prompt-panel`: der Rahmen importiert von hier nur Typen, ins Bundle kommt der Prüfschritt nur beim Träger, der ihn wählt. */
+export function changeReviewStep(options: ChangeReviewHookOptions): ChangeReviewStep {
+  return (app, lang) => {
+    const strings = { lang, ...options.strings };
+    return { hook: createChangeReviewHook(app, { ...options, strings }), feedbackText: (feedback) => changeFeedbackText(feedback, strings) };
   };
 }
 

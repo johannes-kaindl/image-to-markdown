@@ -1,6 +1,7 @@
-// vendored from obsidian-kit@0.162.1, src/apps/image-to-markdown/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/image-to-markdown/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Image to Markdown — das CSS des Plugins (Welle 42): die eigenen Regeln zwischen den Kit-Konstanten der Bausteine, die Seitenleiste und Einstellungs-Tab zeichnen. Das Kit injiziert kein CSS: das Plugin kopiert
 // `IMAGE_TO_MARKDOWN_CSS` mit Kopf in seine `styles.css`; der Verdrahtungstest des Plugins vergleicht beide. Die Reihenfolge entspricht der bisherigen `styles.css` (Kaskade). Nur Theme-Variablen (UI-STANDARD §3).
+import { MODAL_TITLE_CSS } from "../../kit-obsidian/confirm";
 import { CHANGE_REVIEW_CSS } from "../../kit-obsidian/change-review";
 import { CHAT_HOST_CSS } from "../../kit-obsidian/chat-host";
 import { COLLAPSIBLE_CSS } from "../../kit-obsidian/collapsible";
@@ -10,6 +11,8 @@ import { FIELD_MAPPING_SETTINGS_CSS } from "../../kit-obsidian/field-mapping-set
 import { MODEL_BAR_CSS } from "../../kit-obsidian/model-bar";
 import { NAMED_LIST_SETTINGS_CSS } from "../../kit-obsidian/named-list-settings";
 import { PROMPT_PANEL_CSS } from "../../kit-obsidian/prompt-panel";
+import { PROMPT_HISTORY_CSS } from "../../kit-obsidian/prompt-history";
+import { CHAT_ARCHIVE_CSS } from "../../kit-obsidian/chat-archive-css";
 import { PROMPT_TEXT_CSS } from "../../kit-obsidian/prompt-text";
 import { REDLINE_CSS } from "../../kit-obsidian/redline";
 import { REQUEST_SECTION_CSS } from "../../kit-obsidian/request-section";
@@ -24,6 +27,7 @@ import { VERSION_LIST_CSS } from "../../kit-obsidian/version-list";
 import { SETTING_BODY_HOST_CSS } from "../../kit-obsidian/setting-body-host";
 import { SETTING_STATUS_CSS } from "../../kit-obsidian/setting-status";
 import { SYSTEM_PROMPT_SETTING_CSS } from "../../kit-obsidian/system-prompt-setting";
+import { DROPDOWN_MEASURE_CSS } from "../../kit-obsidian/dropdown-measure";
 
 const OWN_0 = `/* Image to Markdown — Sidebar-Styles */
 /* Den Rahmen, die Abstaende zwischen den Stationen und das Rollen traegt PROMPT_PANEL_CSS; die Ansicht rollt als Ganzes (view-content). */
@@ -166,10 +170,10 @@ const OWN_5 = `
 /* ── Status-Indikator (STATUS_INDICATOR_CSS aus obsidian-kit@0.76.1, src/obsidian/status-indicator.ts; vom Anfrage-Abschnitt mitgezogen) ── */`;
 
 /** Die eigenen Regeln (ohne die Kit-Konstanten), für den Test. */
-export const IMAGE_TO_MARKDOWN_OWN_CSS = [OWN_0, OWN_1, OWN_2, OWN_3, OWN_4, OWN_5].join("");
+export const IMAGE_TO_MARKDOWN_OWN_CSS = [DROPDOWN_MEASURE_CSS, OWN_0, OWN_1, OWN_2, OWN_3, OWN_4, OWN_5].join("");
 
-export const IMAGE_TO_MARKDOWN_CSS = [CHAT_HOST_CSS, PROMPT_PANEL_CSS, COPY_BUTTON_CSS, STREAM_AREA_CSS, OWN_0, MODEL_BAR_CSS, OWN_1, THINKING_CONTROL_CSS, OWN_2, ENDPOINT_LIST_CSS, OWN_3, COLLAPSIBLE_CSS, OWN_4, REQUEST_SECTION_CSS, OWN_5, STATUS_INDICATOR_CSS,
+export const IMAGE_TO_MARKDOWN_CSS = [DROPDOWN_MEASURE_CSS, MODAL_TITLE_CSS, CHAT_HOST_CSS, PROMPT_PANEL_CSS, COPY_BUTTON_CSS, STREAM_AREA_CSS, OWN_0, MODEL_BAR_CSS, OWN_1, THINKING_CONTROL_CSS, OWN_2, ENDPOINT_LIST_CSS, OWN_3, COLLAPSIBLE_CSS, OWN_4, REQUEST_SECTION_CSS, OWN_5, STATUS_INDICATOR_CSS,
   // „Änderungen prüfen“ (Dialog samt Kommentarfeld) und „Stände dieser Datei“.
-  CHANGE_REVIEW_CSS, REVIEW_LIST_CSS, REDLINE_CSS, PROMPT_TEXT_CSS, SEGMENTED_CONTROL_CSS, SNAPSHOT_BROWSER_CSS, VERSION_LIST_CSS,
+  CHAT_ARCHIVE_CSS, PROMPT_HISTORY_CSS, CHANGE_REVIEW_CSS, REVIEW_LIST_CSS, REDLINE_CSS, PROMPT_TEXT_CSS, SEGMENTED_CONTROL_CSS, SNAPSHOT_BROWSER_CSS, VERSION_LIST_CSS,
   // Einstellungsseite: Übersicht (Warnzeile), Kategorien-Liste, Feld-Zuordnung (Statusform kommt mit STATUS_INDICATOR_CSS oben).
   SETTING_BODY_HOST_CSS, SETTINGS_OVERVIEW_CSS, SETTING_STATUS_CSS, NAMED_LIST_SETTINGS_CSS, FIELD_MAPPING_SETTINGS_CSS, SYSTEM_PROMPT_SETTING_CSS].join("");

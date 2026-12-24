@@ -1,4 +1,4 @@
-// vendored from code-kit@0.131.1, src/ts/web/link-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.145.0, src/ts/web/link-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Link guard for rendered model answers: the second line of defence after `MarkdownRenderer.render`. It cuts link targets that
  *  would run or open something (`javascript:`, `data:`, `vbscript:`, `file:`, `app:`, and `obsidian:` unless the caller allows it),
  *  removes the active elements, and removes `src` / `srcset` — except for local images, when the caller allows them.
@@ -53,7 +53,8 @@
  *  - **Second review (N-A, N-B):** attributes that name an element of the HOST page by id go from every element: `form` (a button of the
  *    answer would send a form of the page, with its fields, to an allowed `formaction`), `commandfor`, `command`, `popovertarget`,
  *    `popovertargetaction` (they open a dialog or popover of the page), `interestfor` (hover alone opens a popover of the page; Welle 41),
- *    and `for` from `<label>` (it toggles a control of the page). No
+ *    `for` from `<label>` (it toggles a control of the page)
+ *    and `accesskey` (a rendered answer needs no shortcut; a duplicate after the host element takes the host's shortcut). No
  *    code runs through them; they act on the page's own elements, which the answer must not be able to reach.
  *  - A remote image never stays, with or without the option: that is `remote-resources`' job on top, this pass does not load anything
  *    from far away either way.
@@ -76,7 +77,8 @@
  *
  *  ── Scheme detection ────────────────────────────────────────────────────────────────────
  *  The browser drops tabs, newlines and leading control characters before it reads a scheme, and a renderer may add more. So {@link linkScheme}
- *  ignores every control character and space (`<= U+0020`, `U+007F..U+009F`), the zero-width characters `U+200B..U+200F`, the line and
+ *  ignores every control character and space (`<= U+0020`, `U+007F..U+009F`), the Unicode blanks (`U+00A0`, `U+1680`, `U+2000..U+200A`,
+ *  `U+202F`, `U+205F`, `U+3000`; markdown-it trims them from a destination), the zero-width characters `U+200B..U+200F`, the line and
  *  paragraph separators and the byte order mark anywhere in the value, compares without regard to case, and reads the scheme from what is
  *  left. That is stricter than the browser (`java` + U+200B + `script:` is no scheme to a browser, it is one here) on purpose: the cost of a
  *  false alarm is a link without target. **Percent-encoding is not decoded**: `%6Aavascript:` is a relative path to every browser, so it
@@ -214,7 +216,8 @@ export interface RemovedLink {
 
 /** Characters the browser drops or ignores around and inside a URL, plus the invisible ones a renderer may let through. */
 function isIgnored(n: number): boolean {
-  return n <= 0x20 || (n >= 0x7f && n <= 0x9f) || (n >= 0x200b && n <= 0x200f) || n === 0x2028 || n === 0x2029 || n === 0xfeff;
+  return n <= 0x20 || (n >= 0x7f && n <= 0xa0) || n === 0x1680 || (n >= 0x2000 && n <= 0x200f) || n === 0x2028 || n === 0x2029
+    || n === 0x202f || n === 0x205f || n === 0x3000 || n === 0xfeff;
 }
 
 /** The scheme of a link target as a browser would read it, lower case, or `null` when there is none (a relative target).

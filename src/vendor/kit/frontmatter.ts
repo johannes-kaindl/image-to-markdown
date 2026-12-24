@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/pure/frontmatter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/pure/frontmatter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // frontmatter.ts — yaml_lite: flache Skalare + einfache Listen. Kein obsidian-Import.
 //
 // Gehoben aus vault-rag/src/frontmatter.ts (Serialisier-/Parse-Pfad); die smart-apply-
@@ -157,6 +157,25 @@ function splitComment(rest: string): { value: string; comment: string } {
   return { value: rest, comment: "" };
 }
 
+/** Schlüsselzeile auf Spalte 0: Buchstaben und Ziffern jeder Schrift (auch zerlegt geschriebene Umlaute), wie Obsidians YAML-Leser. */
+const KEY_LINE = /^([\p{L}\p{N}_][\p{L}\p{M}\p{N}_ .-]*?):[ \t]*(.*)$/u;
+
+/** Index der Zeile, in der ein auf Zeile `at` offener Quote-Wert schließt; `at`, wenn er dort schon schließt oder nirgends sauber.
+ *  Maßgeblich ist die erste Quote: steht dahinter mehr als Leerraum oder ein Kommentar, ist der Wert kaputt (vergessene Quote), und es wird nichts übersprungen. */
+function quoteEnd(lines: string[], at: number, rest: string): number {
+  const value = rest.trim();
+  const q = value[0];
+  if (q !== '"' && q !== "'") return at;
+  const closing = q === '"' ? /^(?:[^"\\]|\\.)*"/ : /^(?:[^']|'')*'/;
+  for (let j = at; j < lines.length; j++) {
+    const segment = j === at ? value.slice(1) : (lines[j] ?? "");
+    const found = closing.exec(segment);
+    if (found === null) continue;
+    return /^[ \t]*(?:#.*)?$/.test(segment.slice(found[0].length)) ? j : at;
+  }
+  return at;
+}
+
 export function parseFrontmatter(text: string, opts?: { comments?: boolean }): ParsedFrontmatter {
   const extractComments = opts?.comments ?? false;
   const span = locateFrontmatter(text);
@@ -170,7 +189,7 @@ export function parseFrontmatter(text: string, opts?: { comments?: boolean }): P
   let i = 0;
   while (i < lines.length) {
     const line = lines[i] ?? "";
-    const kv = /^([A-Za-z0-9_][\w .-]*?):[ \t]*(.*)$/.exec(line);
+    const kv = KEY_LINE.exec(line);
     if (!kv) { i++; continue; }
     const key = (kv[1] ?? "").trim();
     let rest = kv[2] ?? "";
@@ -201,7 +220,8 @@ export function parseFrontmatter(text: string, opts?: { comments?: boolean }): P
     }
     data[key] = unquote(rest);
     order.push(key);
-    i++;
+    // Folgezeilen eines mehrzeiligen Quote-Werts sind Teil des Werts, keine Schlüssel. Gelesen wird weiter nur die erste Zeile.
+    i = quoteEnd(lines, i, rest) + 1;
   }
   return { data, order, body, comments };
 }
@@ -325,6 +345,47 @@ export function wikilinkDisplayText(value: string): string {
   return hash >= 0 ? target.slice(hash + 1).trim() : "";
 }
 
+/** Text für eine Gegenstelle ohne Wikilinks: jeder `[[…]]` (auch eingebettet, auch mitten im Text) wird zu seinem Anzeigetext (`wikilinkDisplayText`). */
+export function wikilinkPlainText(text: string): string {
+  return text.replace(/!?(\[\[[^[\]\n]*\]\])/g, (_m, link: string) => wikilinkDisplayText(link));
+}
+
+const LINKED_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?Z?)?$|^--(\d{2})-?(\d{2})$/;
+
+/** Nur Tage, die es gibt, in der Schreibweise, die ein iCalendar-Schreiber annimmt (ohne Versatz). */
+function isLinkedDate(value: string): boolean {
+  const m = LINKED_DATE.exec(value);
+  if (!m) return false;
+  const [year, month, day] = m[1] !== undefined ? [Number(m[1]), Number(m[2]), Number(m[3])] : [2000, Number(m[4]), Number(m[5])];
+  const d = new Date(Date.UTC(year, month - 1, day));
+  return year >= 1000 && d.getUTCMonth() === month - 1 && d.getUTCDate() === day;
+}
+
+/** Ein Datumsfeld, das einen Wikilink trägt (`[[2026-10-07]]`, `[[Tage/2026-10-07|Mittwoch]]`): das Datum aus Anzeigetext oder Ziel, `null`, wenn keines davon eines ist. Ein Wert ohne Link bleibt, wie er ist. */
+export function wikilinkDate(value: string): string | null {
+  if (!value.includes("[[")) return value;
+  const target = value.replace(/\|[^\]]*(?=\]\])/, "");
+  return [wikilinkPlainText(value), wikilinkPlainText(target)].map((v) => v.trim()).find(isLinkedDate) ?? null;
+}
+
+/** Ein Listenfeld, wie es in einer Notiz stehen kann, als Liste: ein Einzelwert ist eine Liste mit einem Element, ein Text mit Kommas so viele, wie Obsidian darin liest
+ *  (ein Komma in einem Wikilink trennt nicht). Leere Einträge fallen weg. */
+export function frontmatterList(v: unknown): string[] {
+  const items = typeof v === "string" ? v.split(/,(?![^[\]]*\]\])/).map((s) => s.trim()) : [v].flat();
+  return items.filter((x) => x !== undefined && x !== null && x !== "").map(String);
+}
+
+/** Frontmatter-Abbildung `Kennung: Name oder Wikilink` → Anzeigenamen (`wikilinkDisplayText`, ohne Rand-Leerraum). Leere Werte und alles, was kein Text ist, fallen weg; ist der Wert keine Abbildung, ist das Ergebnis leer. */
+export function wikilinkNameMap(value: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return out;
+  for (const [id, raw] of Object.entries(value)) {
+    const name = typeof raw === "string" ? wikilinkDisplayText(raw).trim() : "";
+    if (name !== "") out[id] = name;
+  }
+  return out;
+}
+
 /** Ein Vault-Pfad als Wikilink: `A/B/Notiz.md` → `[[A/B/Notiz]]`. Die Endung `.md` fällt (ohne Rücksicht auf Groß und Klein, nur am Ende), jede andere bleibt (`bild.png` → `[[bild.png]]`).
  *  `null`, wenn sich der Pfad nicht als Link schreiben lässt: leer, mit einem der Zeichen `[ ] # ^ |` (in `[[…]]` gibt es kein Fluchtzeichen, der Link zeigte auf etwas anderes), mit leerem Ziel (nur `.md`) oder mit `/` am Ende (kein Dateiname).
  *  Bei `null` schreibt der Aufrufer den Pfad als Text: ein sichtbarer Pfad ist eine Unbequemlichkeit, ein Link auf die falsche Notiz ein Fehler. Mit `{ alias: true }` bekommt ein Pfad MIT Ordner den Dateinamen als Anzeige (`[[A/B/Notiz|Notiz]]`),
@@ -441,4 +502,37 @@ export function assertParseable(fm: { data: Record<string, FmValue>; order: stri
       throw new Error(`Frontmatter-Self-Check: unerwarteter Key "${key}" nach Reparse`);
     }
   }
+}
+
+/** Ein Wert mit mindestens einem Wikilink, ganz oder mitten im Text. */
+const isLinkValue = (v: unknown): boolean => typeof v === "string" && wikilinkPlainText(v) !== v;
+const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : [v]);
+
+/** Für einen Spiegel, der Notizfelder aus einer Quelle schreibt: `incoming`, in den die von Hand gesetzten Links aus `current` (Stand der Notiz) eingesetzt sind.
+ *  Liefert die Quelle denselben Text als Klartext, bleibt der Link; in Listen Element für Element, unabhängig von der Stelle, jeder Link nur einmal. Bewusst
+ *  einseitig: ein Link der Quelle (neues Ziel, erstmals verlinkt) kommt durch, und ein Link aus `previous` (den der Spiegel selbst geschrieben hat) folgt der
+ *  Quelle auch auf Klartext. Ein Einzelwert der Quelle bekommt keinen Link aus einer Liste.
+ *
+ *  Das gilt auch für einen Link mitten im Text: verglichen wird der Text, wie er zur Quelle geht (`wikilinkPlainText`).
+ *
+ *  keepUserLinks("bei [[Klinik]] Nord", "bei Klinik Nord")            // → "bei [[Klinik]] Nord"
+ *  keepUserLinks("[[Orga/Klinik|Klinik]]", "Klinik")                  // → "[[Orga/Klinik|Klinik]]"
+ *  keepUserLinks("[[Klinik]]", "Klinik", "[[Klinik]]")                // → "Klinik"
+ *  keepUserLinks("[[Team]]", ["Team", "Chor"])                        // → ["[[Team]]", "Chor"] */
+export function keepUserLinks<T>(current: unknown, incoming: T, previous?: unknown): T {
+  const own = new Set(asList(previous));
+  const user = asList(current).filter((v): v is string => typeof v === "string" && isLinkValue(v) && !own.has(v));
+  const pick = (v: unknown): unknown => {
+    if (typeof v !== "string" || isLinkValue(v)) return v;
+    const at = user.findIndex((link) => wikilinkPlainText(link).trim() === v.trim());
+    return at < 0 ? v : user.splice(at, 1)[0];
+  };
+  if (Array.isArray(incoming)) return incoming.map(pick) as T;
+  return (Array.isArray(current) ? incoming : pick(incoming)) as T;
+}
+
+/** Verlöre das Schreiben von `next` (`undefined`: das Feld wird geleert) einen von Hand gesetzten Link aus `current`? Gegenstück zu {@link keepUserLinks}. */
+export function losesUserLink(current: unknown, next: unknown, previous?: unknown): boolean {
+  const kept = new Set([...asList(next), ...asList(previous)]);
+  return asList(current).some((v) => isLinkValue(v) && !kept.has(v));
 }

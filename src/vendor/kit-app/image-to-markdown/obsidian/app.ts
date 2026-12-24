@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/apps/image-to-markdown/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/image-to-markdown/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { type App, type Plugin, WorkspaceLeaf, Notice, Editor, Menu, Platform, type TFile } from "obsidian";
 import { migrateVisionModel, defaultSettings, ImageToMarkdownSettings, ImageToMarkdownSettingTab, migrateEndpoints, fmMapFromSettings } from "./settings";
 import { mergeSettings } from "../../../kit/settings";
@@ -11,7 +11,7 @@ import { createLlmConnection, type CompleteHandlers, type LlmConnection, type Ll
 import type { ChatWireMessage } from "../../../kit-obsidian/chat-client";
 import { loadRequestSettings, onLevelFor, thinkingFor, type BackendId, type FamilyId, type RequestSettings, type ThinkingLevel } from "../../../kit/sampling-profiles";
 import { MODE, REQUEST_MIGRATIONS } from "../core/request-params";
-import { chatOutOrThrow, chosenFailedText, type ChatOut } from "./llm-call";
+import { chatOutOrThrow, type ChatOut } from "./llm-call";
 import { VISION_TEST_PROMPT, isVisionConfirmed } from "../core/capabilities";
 import { obsidianHttp } from "./http";
 import { runImgToMd, findImageEmbeds, ImgToMdIO, writeTranscripts, writeDescriptions, type OverwriteChoice, SUPPORTED_EXTS, classifySource, extOf, buildSelfSourceItem, resolveDestDir, basenameNoExt } from "../core/img-to-md";
@@ -51,9 +51,20 @@ import { openNote } from "../../../kit-obsidian/open-note";
 import { openPluginSettings } from "../../../kit-obsidian/plugin-settings";
 import { rasterizeSvg } from "../../../kit-obsidian/rasterize-svg";
 import { resolveLinkTarget } from "../../../kit-obsidian/resolve-link";
-import { openSidebarView } from "../../../kit-obsidian/sidebar-view";
+import { addOpenSidebarCommand, openSidebarView } from "../../../kit-obsidian/sidebar-view";
 import { vaultDirname } from "../../../kit/vault-path";
 import { errorMessage } from "../../../kit/error-message";
+import { noEndpointText, resolveLlmConnectionStrings } from "../../../kit-obsidian/llm-connection-strings";
+import { SETTINGS_LAYOUTS } from "../../../kit/shared-settings";
+import { clampPromptHistoryKeep, createPromptHistory } from "../../../kit-obsidian/prompt-history";
+import type { ImgRound } from "../core/session";
+import { PROMPT_HISTORY_DEFAULT_FOLDER } from "./settings";
+import { imageMessage } from "../../../kit/image-message";
+import { createMermaidCheck } from "../../../kit-obsidian/mermaid-check";
+import { listFences } from "../../../kit/fences";
+import type { TextMessage } from "../../../kit/answer-retry";
+import { askUntilValid } from "../../../kit/answer-retry";
+import { isTruncated } from "../../../kit/sampling-profiles";
 
 /** Die Handler eines Stream-Aufrufs der View. */
 function streamHandlers(onToken: (t: string) => void, onReasoning: (t: string) => void, signal?: AbortSignal, onContentReset?: () => void): CompleteHandlers {
@@ -69,14 +80,35 @@ const SVG_UPSCALE_MAX_PX = 4_194_304;
 /** Byte-Grenze von `checkSvg` (code-kit `web/svg-guard`, dort nicht exportiert; ein Test hält beide gleich), schon vor dem Lesen geprüft. */
 const SVG_MAX_BYTES = 1_000_000;
 
+/** Holt pdf.js erst beim ersten Aufruf; ein gescheiterter Versuch wird beim nächsten wiederholt. */
+function lazyPdfRenderer(load: () => Promise<PdfEngine>): PdfRenderer {
+  let loaded: Promise<PdfRenderer> | null = null;
+  const renderer = (): Promise<PdfRenderer> => (loaded ??= load().then(createPdfRenderer).catch((e: unknown) => { loaded = null; throw e; }));
+  return {
+    pageCount: async (bytes) => (await renderer()).pageCount(bytes),
+    renderPage: async (bytes, page, scale) => (await renderer()).renderPage(bytes, page, scale),
+    extractPageText: async (bytes, page) => (await renderer()).extractPageText(bytes, page),
+    smokeTest: async () => (await renderer()).smokeTest(),
+  };
+}
+
+type MermaidCheck = NonNullable<Awaited<ReturnType<typeof createMermaidCheck>>>;
+
+/** Besteht der Text ganz aus genau einem Mermaid-Block? Nur dann darf die Prüfschleife ihn ersetzen, sonst verschwände der Text um das Diagramm. */
+function isOnlyMermaid(text: string): boolean {
+  const body = text.trim();
+  const [fence, ...more] = listFences(body);
+  return fence !== undefined && more.length === 0 && fence.closed && fence.lang === "mermaid" && fence.openLine === 0 && fence.closeLine === body.split("\n").length - 1;
+}
+
 export class ImageToMarkdownApp {
   settings!: ImageToMarkdownSettings;
   private readonly pdf: PdfRenderer;
 
   private settingTab: ImageToMarkdownSettingTab | null = null;
 
-  constructor(readonly plugin: Plugin, engine: PdfEngine) {
-    this.pdf = createPdfRenderer(engine);
+  constructor(readonly plugin: Plugin, engine: PdfEngine | (() => Promise<PdfEngine>)) {
+    this.pdf = typeof engine === "function" ? lazyPdfRenderer(engine) : createPdfRenderer(engine);
   }
 
   private get app(): App { return this.plugin.app; }
@@ -106,13 +138,16 @@ export class ImageToMarkdownApp {
     if (f !== null) void openNote(this.app, f);
   };
 
-  /** Der eine Prüfweg für das Gespeicherte: Start und externe Änderung. */
+  /** Der eine Prüfweg für das Gespeicherte: Start und externe Änderung. Bewusst `mergeSettings` statt `validateSettings` (code-kit): gespeicherte
+   *  Felder, die dieser Stand nicht kennt, bleiben erhalten, und die Migrationen unten brauchen die Altschlüssel. */
   private readSettings(saved: Partial<ImageToMarkdownSettings> | null): ReturnType<typeof migrateVisionModel> {
     this.settings = mergeSettings(defaultSettings(), saved);
     // Anfrage-Einstellungen: laden, Altfeld `suppressThinking` nachziehen und danach entfernen.
     const { request, dropped } = loadRequestSettings(saved, REQUEST_MIGRATIONS);
     this.settings.request = request;
     delete (this.settings as { suppressThinking?: unknown }).suppressThinking;
+    this.settings.promptHistoryKeep = clampPromptHistoryKeep(this.settings.promptHistoryKeep);
+    if (typeof this.settings.promptHistoryFolder !== "string") this.settings.promptHistoryFolder = "";
     if (dropped.length > 0) {
       new Notice(t("request.dropped", String(dropped.length)));
       console.warn("image-to-markdown: request settings dropped", dropped);
@@ -125,6 +160,7 @@ export class ImageToMarkdownApp {
     delete (this.settings as { reasoningExpanded?: unknown }).reasoningExpanded;
     this.settings.choice = sanitizeChoice(this.settings.choice);
     this.settings.promptPreset = normalizePreset(this.settings.promptPreset);
+    if (!SETTINGS_LAYOUTS.includes(this.settings.settingsLayout)) this.settings.settingsLayout = "jump";
     // Ein früher mitgespeicherter Standardtext ist keine eigene Fassung: leer, dann gilt der ausgelieferte Text in der Sprache der Oberfläche.
     this.settings.visionPrompt = normalizePromptOverride(this.settings.visionPrompt, defaultVisionPrompt(), SHIPPED_VISION_PROMPTS);
     return folded;
@@ -133,6 +169,7 @@ export class ImageToMarkdownApp {
   /** data.json kam von außen (Sync): derselbe Prüfweg wie beim Start; abhängige Zustände und der Einstellungs-Tab ziehen nach. */
   reloadSettings(data: Record<string, unknown>): void {
     this.readSettings(data);
+    this.refreshHistoryControls();
     this.llm.invalidate();
     void this.reconnect().then(() => { this.reloadModelBars(); });
     this.refreshThinkingControls();
@@ -198,14 +235,25 @@ export class ImageToMarkdownApp {
       open: () => { void this.activateImgMdView(); },
       statusBar: () => statusBarEnabled(this.settings.showStatusBar),
       snapshots,
+      history: createPromptHistory<ImgRound>({
+        app: this.app, pluginId: this.plugin.manifest.id, lang: getLang() === "de" ? "de" : "en",
+        folder: () => this.settings.promptHistoryFolder, defaultFolder: PROMPT_HISTORY_DEFAULT_FOLDER,
+        keep: () => this.settings.promptHistoryKeep, roundText: (round) => round.text,
+      }),
       openSettings: () => { openPluginSettings(this.app, this.plugin.manifest.id); },
     });
     this.plugin.register(() => this.desk.destroy());
     this.plugin.registerView(VIEW_TYPE_IMGMD, (leaf: WorkspaceLeaf) => new ImgToMdView(leaf, this.viewDeps, this.desk));
     registerThinkingCommand(this.plugin, () => this.imgViews()[0]?.thinkingTarget(), { strings: { lang: getLang() === "de" ? "de" : "en" } });
+    this.plugin.addCommand({ id: "open-request-history", name: t("cmd.openHistory"), checkCallback: (checking) => {
+      const view = this.settings.promptHistoryKeep > 0 ? this.imgViews()[0] : undefined;
+      if (!view) return false;
+      if (!checking) view.openHistory();
+      return true;
+    } });
     this.plugin.addRibbonIcon("scan-text", "Image → Markdown", () => this.activateImgMdView());
     addSnapshotBrowserCommand(this.plugin, this.versionOptions());
-    this.plugin.addCommand({ id: "open-sidebar", name: t("cmd.openSidebar"), callback: () => this.activateImgMdView() });
+    addOpenSidebarCommand(this.plugin, { lang: getLang(), open: () => this.activateImgMdView() });
     this.plugin.addCommand({ id: "transcribe-active-note", name: t("cmd.transcribeActive"), callback: () => {
       const f = this.app.workspace.getActiveFile();
       if (!f) { new Notice(t("notice.noActiveNote")); return; }
@@ -274,13 +322,49 @@ export class ImageToMarkdownApp {
    *  selbst — die Verbindung nimmt fertige `messages`. */
   /** Prüfnaht des GUI-Smoke (am Plugin-Objekt sichtbar). */
   imageMessages(dataUrl: string, prompt: string): ChatWireMessage[] {
-    return [{
-      role: "user",
-      content: [
-        { type: "text", text: prompt },
-        { type: "image_url", image_url: { url: dataUrl } },
-      ],
-    }];
+    return [imageMessage(prompt, [dataUrl])];
+  }
+
+  /** Ein Bild-Aufruf mit dem gewählten Preset. Bei „Diagramm → Mermaid“ prüft Mermaid die Antwort (`askMermaid`). */
+  private async callVision(dataUrl: string, prompt: string, h: CompleteHandlers, retry = false): Promise<ChatOut> {
+    const check = this.settings.promptPreset === "mermaid" ? await createMermaidCheck() : null;
+    if (!check) return this.callLlm(this.imageMessages(dataUrl, prompt), h, retry);
+    return this.askMermaid(check, [{ role: "user", content: prompt }], h, ([first, ...rest]) => this.callLlm([...this.imageMessages(dataUrl, first?.content ?? prompt), ...rest], h, retry));
+  }
+
+  /** Fragt bis zu dreimal nach einem lesbaren Diagramm, mit Mermaids Meldung als Rückfrage (`onContentReset` leert vorher die Karte). Bleibt die Antwort ungültig oder scheitert eine Rückfrage,
+   *  kommt die letzte Antwort mit `invalid` zurück und eine Meldung nennt den Grund; automatisch geschrieben wird sie nie. */
+  private async askMermaid(check: MermaidCheck, messages: readonly TextMessage[], h: CompleteHandlers, send: (messages: TextMessage[]) => Promise<ChatOut>): Promise<ChatOut> {
+    let last: ChatOut | null = null;
+    let problem = "";
+    try {
+      const result = await askUntilValid(async (turns) => {
+        if (last !== null) h.onContentReset?.();
+        const reply = await send(turns);
+        if (reply.content.trim() || last === null) last = reply;
+        else h.onToken?.(last.content);
+        return { content: reply.content, truncated: isTruncated(reply.finishReason) };
+      }, async (content) => {
+        const verdict = await check(content);
+        if (!verdict.ok) problem = verdict.problem;
+        return verdict;
+      }, { messages, instruction: "Answer with exactly one valid ```mermaid block and nothing else.", maxRetries: 2, stopOnTruncated: true, maxEcho: 4000 });
+      const answered = last as ChatOut | null;
+      if (result.ok && answered !== null) return { ...answered, content: "```mermaid\n" + result.value + "\n```" };
+    } catch (e) {
+      // Eine gescheiterte Rückfrage (Überlauf, Zeitlimit) verwirft die schon vorhandene Antwort nicht; der erste Aufruf und ein Abbruch bleiben Fehler.
+      if (last === null || h.signal?.aborted || (e instanceof Error && e.name === "AbortError")) throw e;
+      h.onContentReset?.();
+      h.onToken?.((last as ChatOut).content);
+    }
+    const out = last as ChatOut | null;
+    if (out === null) throw new Error(t("chat.err.response", ""));
+    if (!out.content.trim()) return out;
+    new Notice(t("core.mermaidInvalid", problem));
+    // Ein offener Zaun verschluckte beim Zusammenführen mehrerer Seiten alles Folgende.
+    const tail = listFences(out.content).at(-1);
+    const marker = tail && !tail.closed ? /^\s*(`{3,}|~{3,})/.exec(out.content.split("\n")[tail.openLine] ?? "")?.[1] : undefined;
+    return { ...out, content: marker ? `${out.content.trimEnd()}\n${marker}` : out.content, invalid: problem };
   }
 
   /** EIN Aufruf der Verbindung mit Ergebnis oder Fehler im Format der View. Mit `retry`: schlägt er
@@ -350,6 +434,11 @@ export class ImageToMarkdownApp {
     for (const view of this.imgViews()) view.refreshThinking();
   }
 
+  /** Der Verlauf-Knopf folgt der Aufbewahrung. */
+  refreshHistoryControls(): void {
+    for (const view of this.imgViews()) view.refreshHistory();
+  }
+
   private imgViews(): ImgToMdView[] {
     return this.app.workspace.getLeavesOfType(VIEW_TYPE_IMGMD).flatMap((leaf) => (leaf.view instanceof ImgToMdView ? [leaf.view] : []));
   }
@@ -402,10 +491,11 @@ export class ImageToMarkdownApp {
     const ext = f.extension.toLowerCase();
     if (!SUPPORTED_EXTS.includes(ext)) return { error: "unsupported", message: `Dateityp nicht unterstützt: .${ext}` };
     const src = await this.llm.resolve();
-    if (!src.config) return { error: "backend-unavailable", message: chosenFailedText(src) ?? "kein Vision-Endpunkt erreichbar" };
+    if (!src.config) return { error: "backend-unavailable", message: noEndpointText(resolveLlmConnectionStrings({ lang: getLang() }), src, src.reason ?? "") };
     try {
       const dataUrl = await this.imageDataUrl(vaultPath, ext);
-      const prompt = resolvePromptText(this.settings.promptPreset, this.settings.visionPrompt);
+      // Der Vertrag sagt Text zu, deshalb nie das Diagramm-Preset.
+      const prompt = resolvePromptText(this.settings.promptPreset === "mermaid" ? "default" : this.settings.promptPreset, this.settings.visionPrompt);
       // Ohne Denken: ein Konsument (Koda read_image) will den Text, nicht den Gedankengang — manche Backends (gemma-4 unter LM Studio)
       // schreiben ihn sonst in den Inhalt. Die Stufe der Sidebar bleibt unberuehrt (nur dieser Aufruf).
       const { content } = await this.callLlm(this.imageMessages(dataUrl, prompt), { stream: false, thinking: "off", ...(opts?.signal ? { signal: opts.signal } : {}) });
@@ -425,7 +515,7 @@ export class ImageToMarkdownApp {
     const ext = f.extension.toLowerCase();
     if (!SUPPORTED_EXTS.includes(ext)) return { error: "unsupported", message: `Dateityp nicht unterstützt: .${ext}` };
     const src = await this.llm.resolve();
-    if (!src.config) return { error: "backend-unavailable", message: chosenFailedText(src) ?? "kein Vision-Endpunkt erreichbar" };
+    if (!src.config) return { error: "backend-unavailable", message: noEndpointText(resolveLlmConnectionStrings({ lang: getLang() }), src, src.reason ?? "") };
     const dataUrl = await this.imageDataUrl(vaultPath, ext);
     const r = await this.callLlm(this.imageMessages(dataUrl, o.prompt), { stream: false, thinking: "off", ...(o.signal ? { signal: o.signal } : {}) });
     return { raw: r.content, model: r.model, ...(r.finishReason !== undefined ? { finishReason: r.finishReason } : {}) };
@@ -502,7 +592,7 @@ export class ImageToMarkdownApp {
       resolveImage: (link, src) => { const f = this.linkedFile(link, src); return f ? { path: f.path, ext: f.extension } : null; },
       readImageDataUrl: (p, ext) => this.imageDataUrl(p, ext),
       // Ohne Stream (Befehl „Transcribe active note“, Kontextmenü): die Fristen bleiben die der Volltext-Antwort.
-      transcribe: (dataUrl) => this.callLlm(this.imageMessages(dataUrl, resolvePromptText(this.settings.promptPreset, this.settings.visionPrompt)), { stream: false }),
+      transcribe: (dataUrl) => this.callVision(dataUrl, resolvePromptText(this.settings.promptPreset, this.settings.visionPrompt), { stream: false }),
       notify: (m) => { new Notice(m); },
       confirmOverwrite: (ctx) => this.reviewOverwrite(ctx),
     };
@@ -645,7 +735,8 @@ export class ImageToMarkdownApp {
           }
           const scale = Platform.isMobile ? Math.min(this.settings.pdfRenderScale, 1.5) : this.settings.pdfRenderScale;
           const bytes = await this.app.vault.adapter.readBinary(filePath);
-          if (this.settings.pdfUseTextLayer) {
+          // Ein Diagramm steht im Bild, nicht im Text-Layer.
+          if (this.settings.pdfUseTextLayer && this.settings.promptPreset !== "mermaid") {
             // Extraktions-Fehler (kaputter/partieller Text-Layer) → "" → Fallback auf Render+OCR,
             // statt die Seite scheitern zu lassen (die das Vision-Modell evtl. gerettet hätte).
             let layerText = "";
@@ -660,7 +751,7 @@ export class ImageToMarkdownApp {
           dataUrl = await this.imageDataUrl(filePath, ext);
         }
         const prompt = withHint(resolvePromptText(this.settings.promptPreset, this.settings.visionPrompt), hint);
-        return this.callLlm(this.imageMessages(dataUrl, prompt), streamHandlers(onContent, onReasoning, signal, onContentReset), true);
+        return this.callVision(dataUrl, prompt, streamHandlers(onContent, onReasoning, signal, onContentReset), true);
       },
       writeTranscripts: async (sourcePath, entries) => {
         const self = classifySource(extOf(sourcePath)) !== null;
@@ -700,7 +791,10 @@ export class ImageToMarkdownApp {
       },
       refine: async (base, steps, feedback, onContent, onReasoning, signal, onContentReset) => {
         const messages = buildRefineMessages(base, steps, feedback, t("refine.systemPrompt"));
-        return this.callLlm(messages, streamHandlers(onContent, onReasoning, signal, onContentReset), true);
+        const handlers = streamHandlers(onContent, onReasoning, signal, onContentReset);
+        const check = isOnlyMermaid(base) ? await createMermaidCheck() : null;
+        if (!check) return this.callLlm(messages, handlers, true);
+        return this.askMermaid(check, messages, handlers, (turns) => this.callLlm(turns, handlers, true));
       },
       getTaxonomy: () => this.settings.describeTaxonomy,
       writeDescriptions: async (sourcePath, entries) => {
@@ -718,7 +812,8 @@ export class ImageToMarkdownApp {
       setMode: (m) => { this.settings.mode = m; void this.saveSettings(); },
       connectionStatus: async () => {
         const src = await this.checkConnection();
-        const reason = chosenFailedText(src);
+        // Nur mit Manager ein Grund: `strictChoice`, es springt keiner ein. Ohne Manager sagt die Zeile „offline“.
+        const reason = src.kind === "manager" && src.config === null ? noEndpointText(resolveLlmConnectionStrings({ lang: getLang() }), src, src.reason ?? "") : undefined;
         return { ok: src.config !== null, endpoint: src.config?.url ?? null, ...(reason === undefined ? {} : { reason }) };
       },
       // Mit Manager gibt es keinen lokalen Rückfall — ohne aufgelösten Endpunkt bleibt die Liste leer.

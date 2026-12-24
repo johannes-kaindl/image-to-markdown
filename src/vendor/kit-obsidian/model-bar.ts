@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/obsidian/model-bar.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/obsidian/model-bar.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Modellzeile (UI-STANDARD § 8, neu in 0.67.0): eine Zeile, in der man sieht, welches Modell eine Aufgabe benutzt, und es wechselt — Dropdown mit den Modellen
  * des aktiven Endpunkts (seit 0.87.0 aller Endpunkte, gruppiert), „Endpunkte verwalten …“, Neu-laden-Knopf und optional die Denk-Steuerung. Läuft eigenständig in jeder Seitenleiste und im
@@ -101,7 +101,7 @@ import { Notice, setIcon, type App, type Command, type Plugin } from "obsidian";
 import { resolveModelChoice } from "../kit/model-choice";
 import type { ModelListResult } from "../kit/model-list-cache";
 import { errorMessage } from "../kit/error-message";
-import type { ApiErrorCode, EndpointChoice, ModelBarEndpoint } from "../kit/endpoint-source";
+import type { EndpointChoice, ModelBarEndpoint, SourceReason } from "../kit/endpoint-source";
 import { findEndpointManager, onEndpointManagerChanged, openEndpointManagerSettings } from "./endpoint-source";
 import { resolveModelBarStrings, type ModelBarStringsOverride } from "./model-bar-strings";
 import { buildStatus, paintStatus } from "./status-indicator";
@@ -123,7 +123,7 @@ export interface ModelBarConnection {
   modelInUse(): string;
   /** Vom Endpunkt gemeldet: das Standard-Modell (für „Automatisch (qwen …)“). Seit 0.73.0 liest die Zeile für die Stufenliste der Denk-Steuerung auch `model` (der Auswahlname) und `sentModel`
    *  (der Name auf dem Draht, nach Alias): die Tabelle von code-kit kennt Namen, keine Aliase des Managers. Eine `LlmConnection` liefert beides; ein Adapter darf sie weglassen. */
-  source(): { defaultModel?: string; model?: string; sentModel?: string; reason?: ApiErrorCode };
+  source(): { defaultModel?: string; model?: string; sentModel?: string; reason?: SourceReason };
   /** Die wählbaren Endpunkte in Listenreihenfolge; leer = keine Gruppen (Spec § 5). */
   endpoints(): ModelBarEndpoint[];
   /** Der Endpunkt, den die Verbindung gerade wirklich benutzt; `undefined` vor der ersten Auflösung. */

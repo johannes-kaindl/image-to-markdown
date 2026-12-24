@@ -1,4 +1,4 @@
-// vendored from code-kit@0.131.1, src/ts/pure/css-rules.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.145.0, src/ts/pure/css-rules.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { trimUrlLikeBrowser } from "./safe-markdown";
 
 /** One CSS splitter for the workspace: the rules of a style sheet, the declarations of a block (`style=`), the selector list of a rule and the
@@ -447,10 +447,10 @@ export function decodeCssEscapes(s: string): string {
     if (j > i + 1) {
       const cp = parseInt(s.slice(i + 1, j), 16);
       out += cp === 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) ? "�" : String.fromCodePoint(cp);
-      if (j < s.length && isCssSpaceCode(s.charCodeAt(j))) j++;
+      if (j < s.length && isCssSpaceCode(s.charCodeAt(j))) j += s[j] === "\r" && s[j + 1] === "\n" ? 2 : 1;
       i = j - 1;
     } else if (next !== "\n" && next !== "\r" && next !== "\f") { out += next; i++; }
-    else i++;
+    else i += next === "\r" && s[i + 2] === "\n" ? 2 : 1;
   }
   return out;
 }

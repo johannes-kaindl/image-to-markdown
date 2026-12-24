@@ -1,4 +1,4 @@
-// vendored from code-kit@0.131.1, src/ts/pure/svg-size.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.145.0, src/ts/pure/svg-size.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** svg-size — the size of an SVG picture as a browser reads it from the root's attributes, and how much more an estimate of the drawing cost weighs at
  *  another size. Pure: strings and numbers in, numbers out; no DOM, no `obsidian`.
  *
@@ -25,6 +25,12 @@ export const CANVAS_EDGE_ROW_WEIGHT = 0.25;
  *  paths of n: n = 4 to 200 filled 0.005 to 0.016 µs per row (stroked up to 0.07, crossing edges up to 0.05), n = 1 000 up to 0.26, n = 5 000 0.19
  *  to 0.21. */
 export const CANVAS_SPARSE_EDGE_ROW_WEIGHT = 0.1;
+/** Cost (µs) of one pixel a gradient paints when the picture is drawn into a canvas (`gradientPx` of `checkSvg`'s estimate, pixels at the reference width).
+ *  MEASURED 2026-12-23 (Welle 50), chrome-headless-shell 159, load average 60: full-surface rects, as many as the estimate without this part let through,
+ *  linear and radial gradient 1.3 s at 600 px, 1.8 s at 1 200, 2.3 to 3.1 s at 2 400 (the same with a solid colour 0.09 to 0.18 s): 0.0022 to 0.0026 µs per
+ *  pixel; a translucent radial gradient up to 0.0042 (0.0043 in the review). Rounded up from the translucent figure. A gradient in `linearRGB` took up to
+ *  0.0087, `checkSvg` counts its area twice. */
+export const CANVAS_GRADIENT_PX_WEIGHT = 0.0045;
 /** At most this many vertices (as `checkSvg` counts them: points of a polygon, numbers and letters of a path, plus two per dash) for a sparse shape. */
 export const SPARSE_SHAPE_MAX_VERTICES = 48;
 /** At most this many edge rows at the reference width for a sparse shape: it bounds the filled area, which no row counts (a square of this outline is 300 px
@@ -168,8 +174,10 @@ export function rasterCostFactor(target: { width: number; height: number }, view
 
  *  `sparseEdgeRows` (Welle 46) is the part of `edgeRows` that belongs to sparse shapes and weighs `CANVAS_SPARSE_EDGE_ROW_WEIGHT`; missing or unreadable
  *  means none, and it never counts for more than `edgeRows`.
+ *  `gradientPx` (Welle 50) are the pixels at the reference width that gradients paint; they grow with the area and are not part of `cost`. Missing means none;
+ *  a value that is no number makes the result `NaN`, which a caller's `!(cost <= max)` refuses.
  *  An estimate without the two parts (an older guard, a test double) grows with the area as a whole, as before Welle 44. */
-export function rasterRenderCost(estimate: { cost: number; lineCost?: number; edgeRows?: number; sparseEdgeRows?: number }, target: { width: number; height: number }, viewBox: { w: number; h: number }, preserveAspectRatio: string | null = null): number {
+export function rasterRenderCost(estimate: { cost: number; lineCost?: number; edgeRows?: number; sparseEdgeRows?: number; gradientPx?: number }, target: { width: number; height: number }, viewBox: { w: number; h: number }, preserveAspectRatio: string | null = null): number {
   const area = rasterCostFactor(target, viewBox, preserveAspectRatio);
   const { cost, lineCost, edgeRows } = estimate;
   if (lineCost === undefined || edgeRows === undefined) return cost * area;
@@ -177,7 +185,7 @@ export function rasterRenderCost(estimate: { cost: number; lineCost?: number; ed
   const given = estimate.sparseEdgeRows ?? 0;
   const sparse = given > 0 ? Math.min(given, edgeRows) : 0;
   const rows = CANVAS_EDGE_ROW_WEIGHT * (edgeRows - sparse) + CANVAS_SPARSE_EDGE_ROW_WEIGHT * sparse;
-  return lineCost + rows * area ** 0.75 + rest * area;
+  return lineCost + rows * area ** 0.75 + (rest + CANVAS_GRADIENT_PX_WEIGHT * (estimate.gradientPx ?? 0)) * area;
 }
 
 const PATH_NUM = /[\s,]*([-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?)/y;

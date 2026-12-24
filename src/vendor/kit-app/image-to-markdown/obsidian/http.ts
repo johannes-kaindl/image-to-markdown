@@ -1,5 +1,6 @@
-// vendored from obsidian-kit@0.162.1, src/apps/image-to-markdown/obsidian/http.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/image-to-markdown/obsidian/http.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { requestWithTimeout, type RequestWithTimeoutOptions } from "../../../kit-obsidian/request";
+import { keyedRequest } from "../../../kit-obsidian/safe-redirect-request";
 import type { HttpFetch } from "../core/vision-client";
 
 /** Frist je Anfrage der Fähigkeits-Probe (Sekunden, keine Chat-Anfrage). */
@@ -12,7 +13,7 @@ export function createObsidianHttp(opts: Partial<RequestWithTimeoutOptions> = {}
   return async (url, init) => {
     const r = await requestWithTimeout(
       { url, method: init?.method ?? "GET", ...(init?.headers ? { headers: init.headers } : {}), ...(init?.body !== undefined ? { body: init.body } : {}) },
-      { timeoutMs: PROBE_TIMEOUT_MS, ...opts },
+      { timeoutMs: PROBE_TIMEOUT_MS, request: keyedRequest, ...opts },
     );
     return { ok: r.ok, status: r.status, text: r.text };
   };

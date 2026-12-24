@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/obsidian/prompt-panel-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/obsidian/prompt-panel-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Verdrahtung des Halters eines Auftrags-Fensters (K9, Welle 36): der Halter-Kern aus code-kit (`createPanelHost`, vendort aus `panel-host`) plus das, was ein Plugin im Obsidian-Raum
 // dazu braucht, wenn das Fenster zu ist: ein Eintrag in der Statusleiste und eine Meldung am Ende des Laufs. Der Kern bleibt ohne `obsidian`; hier hängt es dran.
 //
@@ -35,6 +35,8 @@ export type PromptPanelHostOptions<S> = Omit<PanelHostOptions<S>, "strings"> & {
   open(): void;
   /** Der Schalter „Statusleiste“ der Einstellungen beim Bauen. */
   statusBar(): boolean;
+  /** Wie viele Ergebnisse beim Entladen des Plugins verloren gingen (Meldung). Vorgabe: die Zahl der Runden; wer Runden nach dem Schreiben behält, sagt es hier. */
+  unapplied?: (session: S) => number;
   lang: "en" | "de";
   strings?: Partial<PromptPanelStrings>;
 };
@@ -63,7 +65,12 @@ export function createPromptPanelHost<S extends PanelSession<unknown>>(o: Prompt
   // Ohne `addChild` (handgebaute Attrappen in Tests) gibt es keinen Lebenszyklus und nichts zu beobachten.
   if (typeof o.plugin.addChild === "function") {
     const unloadWatch = new Component();
-    unloadWatch.onunload = () => { unloading = true; };
+    unloadWatch.onunload = () => {
+      unloading = true;
+      // Ohne `unapplied` gilt: Übernehmen leert die Runden, was noch da ist, wurde nie geschrieben.
+      const n = o.unapplied ? o.unapplied(core.session()) : core.session().rounds.rounds.length;
+      if (n > 0) new Notice(st.noticeUnapplied(o.name, n));
+    };
     o.plugin.addChild(unloadWatch);
   }
 

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/apps/image-to-markdown/obsidian/desk.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/image-to-markdown/obsidian/desk.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Der Ablauf hinter dem Auftrags-Fenster: eine Sitzung (`../core/session`) im Halter des Kits, Karten nacheinander über seine Warteschlange (E5/E6), Nachbessern, Schreibwege. Kein DOM: die Ansicht
 // (`./view`) zeichnet nur. Der Desk lebt so lange wie das Plugin; Lauf, Karten und Runden überleben deshalb das Schließen des Fensters.
 //
@@ -14,6 +14,7 @@ import { obsidianWritePorts } from "../../../kit-obsidian/write-ports";
 import { readNoteText } from "../../../kit/note-edit";
 import { mainMarkdownView } from "../../../kit-obsidian/main-markdown-view";
 import type { SnapshotBrowserOptions } from "../../../kit-obsidian/snapshot-browser";
+import type { PromptHistory } from "../../../kit-obsidian/prompt-history";
 import type { LlmConnection } from "../../../kit-obsidian/llm-connection";
 import type { HostRunCall, HostRunResult } from "../../../kit/panel-host";
 import { activeRound } from "../../../kit/rounds";
@@ -27,7 +28,7 @@ import { ImgToMdState, partitionDoneCards, type ImgItem, type PdfGroup } from ".
 import { parseDescription } from "../core/describe";
 import {
   addBatch, canRefineRound, cardById, cardStatus, cardUnits, chosenRound, emptySession, hasUnwritten, markWritten, pushResult, refineChain, textForWrite, toImgCards,
-  type ImgCardState, type ImgResult, type ImgSession,
+  type ImgCardState, type ImgResult, type ImgRound, type ImgSession,
 } from "../core/session";
 
 export type ViewMode = "transcribe" | "describe";
@@ -71,6 +72,8 @@ export interface ImgDeskOptions {
   /** Stände dieser Datei (ohne Pfad: den nimmt der Rahmen vom Ziel). */
   snapshots?: Omit<SnapshotBrowserOptions, "pluginId" | "path" | "onRestored">;
   openSettings(): void;
+  /** Auftrags-Verlauf (Kit `prompt-history`). `ImgRound` trägt die Karte ihres Bildes, deshalb gibt es keine Aktion „Ergebnis als Ausgangslage“. */
+  history?: PromptHistory<ImgRound>;
 }
 
 const NEW_TARGET: Target = { kind: "new" };
@@ -103,10 +106,11 @@ export class ImgDesk {
         name: t("view.title"),
         open: () => { o.open(); },
         statusBar: () => o.statusBar(),
+        unapplied: (s) => (hasUnwritten(s) ? 1 : 0),
         lang: this.uiLang(),
         strings: this.hostStrings(),
         fresh: (target) => this.fresh(target),
-        run: (call) => this.run(call),
+        run: o.history ? o.history.wrapRun<ImgSession>((call) => this.run(call)) : (call) => this.run(call),
         model: () => o.deps.llm.source().model,
       },
       emptySession(NEW_TARGET),
@@ -608,6 +612,7 @@ export class ImgDesk {
         strings: resolveAcceptStrings({ lang: this.uiLang() }),
         readingMode: "refuse",
       },
+      ...(this.o.history === undefined ? {} : { history: this.o.history.step }),
       strings: this.hostStrings(),
     };
   }

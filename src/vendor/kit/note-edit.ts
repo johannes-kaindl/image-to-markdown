@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/pure/note-edit.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/pure/note-edit.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: vault-rag `src/note_edit.ts` (Welle 34, Minion rag2; Wunsch ans Kit über das Bibliothek-Gate), aufgenommen in Welle 35. Gegenüber der Vorlage geändert, jeweils mit Grund:
 // (1) Ergebnis mit `changed`, `via`, `persisted` und dem gefangenen Fehler (Z5), (2) ein Wurf von `decide` lehnt das Promise ab, auf beiden Wegen (Z6; die Vorlage meldete ihn auf dem
 // Vault-Weg als `not-found`), (3) Optionen statt einer Zahl, mit einsetzbarem Zeitgeber, (4) `swapNote` vergleicht ohne BOM und mit `\r\n` als `\n` und schreibt in den Zeilenenden der Notiz
@@ -32,10 +32,10 @@
 // `swapNote(ports, path, expected, next, opts?)`: Vergleichen und Tauschen. `next` wird nur geschrieben, wenn die Notiz im Zug des Schreibens noch `expected` trägt.
 // - **Gleicher Stand (S1)** heißt: gleich nach Abzug eines führenden BOM und mit `\r\n` als `\n`. Adapter, Vault und Editor führen BOM und Zeilenenden verschieden; ein Editor liefert LF, die Platte
 //   einer CRLF-Notiz nicht.
-// - **Zeilenenden bleiben (S2).** Auf dem Vault-Weg wird `next` in den Zeilenenden des aktuellen Texts geschrieben (`detectEol`: kommt irgendwo `\r\n` vor, ist es CRLF), ein BOM der Notiz bleibt.
+// - **Zeilenenden bleiben (S2).** Auf dem Vault-Weg wird `next` in den Zeilenenden des aktuellen Texts geschrieben (nur `\r\n` in der Notiz heißt CRLF), ein BOM der Notiz bleibt.
 //   Auf dem Editorweg geht `next` mit LF und ohne BOM in den Editor, der beim Speichern entscheidet.
-//   **Benannte Grenze:** Eine Notiz mit gemischten Zeilenenden (`a\r\nb\nc\n`) kommt auf dem Vault-Weg einheitlich als CRLF zurück, weil `detectEol` bei irgendeinem `\r\n` CRLF meldet. Unberührte
-//   LF-Zeilen ändern dabei ihr Zeilenende, Text geht nicht verloren (`tests/note-edit.test.ts`, „benannte Grenze von S2“: erwartet `a\r\nb\r\nC\r\n`). Eine spätere Änderung daran wird dort sichtbar.
+//   Trägt die Notiz beide Zeilenenden, behalten unveränderte Zeilen am Anfang und am Ende ihr eigenes (`keepLineEnds`), geänderte und neue bekommen das überwiegende (bei Gleichstand `\n`).
+//   **Benannte Grenze:** Gemerkt wird nur ein gemeinsamer Anfang und Schluss. Zwischen zwei weit auseinanderliegenden Änderungen bekommt auch eine unberührte Zeile das überwiegende Ende; Text geht nicht verloren.
 // - **Ergebnis (S3).** `swapped` (mit `via`, `persisted`), `same` (die Notiz trägt schon `next`, nichts geschrieben), `stale` (die Notiz hat sich geändert, nichts geschrieben) oder `error`. Wirft nie.
 //
 // `readNoteText(ports, path)`: liest aus der Quelle, über die `editAtomic` schreiben würde (offener Quell-Editor zuerst, sonst `vault.read`). **Regel für Aufrufer:** Wer einen Stand als `expected`
@@ -60,7 +60,6 @@
 // - **Änderung von außen (P7):** eine Notiz, die zwischen `readNoteText` und `swapNote` auf der Platte geändert wurde, ergibt `stale`, die Platte bleibt unverändert.
 // - **Zwei Aufrufe ohne `await` dazwischen (P8):** beide Änderungen bleiben erhalten, auf dem Vault- und auf dem Editorweg. Auf dem Editorweg meldet der erste Aufruf `persisted: false` (die Platte trägt nie nur seinen Text, das spätere Schreiben überholt ihn, er wartet die volle Frist), der zweite `true`;
 //   das ist gewollt: `persisted` sagt, ob das, was dieser Aufruf geschrieben hat, auf der Platte steht (Z7).
-import { detectEol } from "./text-window";
 import type { EditorHandle, WritePorts } from "./block-writer";
 
 const BOM = "\uFEFF";
@@ -116,12 +115,35 @@ function replaceDiff(editor: EditorHandle, cur: string, next: string): void {
 /** Vergleichsform eines Notiztexts: ohne führenden BOM, `\r\n` als `\n`. So führt ihn der Quell-Editor, und so speichert Obsidian eine dort offene Notiz. */
 export function plainNoteText(text: string): string { return (text.startsWith(BOM) ? text.slice(1) : text).replace(/\r\n/g, "\n"); }
 
+/** Gemischte Zeilenenden: Zeilen am unveränderten Anfang und Ende behalten ihr eigenes Ende, die übrigen bekommen das überwiegende (bei Gleichstand `\n`). `body` ist der alte Text ohne BOM, `target` der neue mit `\n`. */
+function keepLineEnds(body: string, target: string): string {
+  const raw = body.split("\n");
+  const old = raw.map((l, i) => (i < raw.length - 1 && l.endsWith("\r") ? l.slice(0, -1) : l));
+  const crlf = body.split("\r\n").length - 1;
+  const main = crlf > raw.length - 1 - crlf ? "\r\n" : "\n";
+  const endOf = (i: number): string => (i >= raw.length - 1 ? main : /\r$/.test(`${raw[i]}`) ? "\r\n" : "\n");
+  const neu = target.split("\n");
+  const max = Math.min(old.length, neu.length);
+  let head = 0;
+  while (head < max && old[head] === neu[head]) head++;
+  let tail = 0;
+  while (tail < max - head && old[old.length - 1 - tail] === neu[neu.length - 1 - tail]) tail++;
+  return neu.map((l, i) => {
+    if (i === neu.length - 1) return l;
+    return l + (i < head ? endOf(i) : i >= neu.length - tail ? endOf(old.length - (neu.length - i)) : main);
+  }).join("");
+}
+
 /** Was `swapNote` über `current` schreibt, wenn `next` kommen soll: in den Zeilenenden und mit dem BOM von `current` (S2); ein Editortext ist LF ohne BOM, dann kommt LF ohne BOM heraus.
+ *  Trägt `current` beide Zeilenenden, bleiben unveränderte Zeilen an Anfang und Ende byte-gleich (`keepLineEnds`).
  *  Wer das Ergebnis eines Schreibens festhalten muss (Lauf vor dem Zurückholen), leitet es hieraus ab, statt die Datei danach zu lesen. */
 export function swappedText(current: string, next: string): string {
   const target = plainNoteText(next);
-  const eol = detectEol(current);
-  return (current.startsWith(BOM) ? BOM : "") + (eol === "\n" ? target : target.replace(/\n/g, eol));
+  const bom = current.startsWith(BOM) ? BOM : "";
+  const body = current.slice(bom.length);
+  if (!body.includes("\r\n")) return bom + target;
+  const lone = body.split("\n").length - body.split("\r\n").length;
+  return bom + (lone === 0 ? target.replace(/\n/g, "\r\n") : keepLineEnds(body, target));
 }
 
 /** Derselbe Stand im Sinn von `swapNote` (S1): gleich nach Abzug eines führenden BOM und mit `\r\n` als `\n`. */
@@ -215,7 +237,7 @@ export async function swapNote(ports: WritePorts, path: string, expected: string
       const now = plainNoteText(current);
       if (now === target) return { outcome: "same", next: null };
       if (now !== want) return { outcome: "stale", next: null };
-      return { outcome: "swap", next: swappedText(current, target) };
+      return { outcome: "swap", next: swappedText(current, next) };
     },
     opts,
   ).catch((error: unknown): EditResult<Swap> => ({ kind: "error", reason: "write-failed", error }));

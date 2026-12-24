@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/obsidian/chat-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/obsidian/chat-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Ein Chat-Aufruf gegen `/v1/chat/completions` (OpenAI-kompatibel) — Streaming, Tool-Calls,
  *  Abbruch, Idle-Timeout, Fehlerbody, Fallback ohne Stream. Kein `obsidian`-Import: der Transport
  *  wird injiziert (`chat-transport.ts` liefert XHR und `requestUrl`), die Uhr ebenso. Damit ist
@@ -94,6 +94,9 @@ export interface SseTransport {
     onChunk: (raw: string) => void,
     signal: AbortSignal,
   ): Promise<number>;
+  /** `true`: dieser Transport folgt keiner Weiterleitung auf einen fremden Ursprung. Nur dann wiederholt der Client über ihn auch eine Anfrage, die
+   *  von Haus aus ohne Stream geht (`stream: false`). Fehlt die Angabe oder ist sie `false`, bleibt es für solche Anfragen beim Netzfehler. */
+  redirectSafe?(): boolean;
 }
 
 /** Eine Nachricht, wie sie auf die Leitung geht. `content` ist `unknown`, weil multimodale
@@ -106,6 +109,16 @@ export interface ChatWireMessage {
   name?: string;
 }
 
+/** Das erwartete JSON der Antwort, für Aufrufe im Modus `structured`: geht als `response_format: {type:"json_schema"}` raus. */
+export interface ResponseSchema {
+  /** JSON-Schema der Antwort. Texte darin (`enum`, `const`, `description`) werden wie die Nachrichten geschwärzt, Schlüsselnamen nicht. */
+  schema: Readonly<Record<string, unknown>>;
+  /** Default `"response"` (die OpenAI-Form verlangt einen Namen). */
+  name?: string;
+  /** Nur gesendet, wenn gesetzt. */
+  strict?: boolean;
+}
+
 export interface ChatRequest {
   endpoint: EndpointConfig;
   /** Das Modell, wie es gesendet wird — nach `aliasOf`-Auflösung (`endpoint-source` `sentModel`). */
@@ -114,6 +127,11 @@ export interface ChatRequest {
   /** Sampling- und Denk-Felder, flach in den Body gemischt. `model`, `messages`, `stream` und
    *  `tools` setzt der Client selbst; gleichnamige Schlüssel hier werden ignoriert. */
   params?: Record<string, unknown>;
+  /** Setzt `response_format` (gewinnt gegen `params.response_format`). Antwortet der Server mit HTTP 400 (kein Kontext-Überlauf), geht die Anfrage
+   *  EINMAL ohne `response_format` erneut raus und das Ergebnis trägt `retriedWithoutSchema`. **Das Schema ist keine Prüfung:** Server erzwingen es
+   *  unterschiedlich (LM Studio ja; Ollama ignoriert ein fehlendes Schema still; der Anthropic-Transport lässt das Feld fallen), und erzwungene
+   *  Antworten können inhaltlich erfunden sein. Der Aufrufer prüft den Inhalt wie ohne Schema. */
+  responseSchema?: ResponseSchema;
   /** Werkzeuge in Leitungsform (`{type:"function", function:{…}}`). Leer = kein `tools`-Feld. */
   tools?: readonly unknown[];
   /** Default `true`. `false` fragt eine volle Completion ab (`stream:false`). */
@@ -179,6 +197,8 @@ export type ChatResult =
     timing: ChatTiming;
     /** Verschiedene Werte, die vor dem Senden geschwärzt wurden (`createChatClient` setzt es immer, 0 ohne Schwärzung). */
     redactions?: number;
+    /** `true`: der Server hat `responseSchema` mit HTTP 400 abgelehnt, diese Antwort kam ohne `response_format`. */
+    retriedWithoutSchema?: boolean;
   }
   | {
     ok: false;
@@ -198,6 +218,8 @@ export type ChatResult =
     timing: ChatTiming;
     /** Wie im Erfolgszweig. */
     redactions?: number;
+    /** Wie im Erfolgszweig. */
+    retriedWithoutSchema?: boolean;
   };
 
 export interface ChatClientOptions {
@@ -267,11 +289,33 @@ function redactContent(content: unknown, session: RedactTarget): unknown {
     isRecord(part) && part.type === "text" && typeof part.text === "string" ? { ...part, text: session.redact(part.text) } : part);
 }
 
+/** Schreibt Zeichenketten mit `\\u`- oder `\\/`-Escapes so, wie `JSON.stringify` sie schriebe (nur dann findet die Nadelsuche ein bekanntes Original). Zahlen, Leerraum und doppelte
+ *  Schlüssel bleiben, wie sie sind; was kein JSON ist, bleibt unangetastet. */
+function unifyEscapes(args: string): string {
+  if (!args.includes("\\u") && !args.includes("\\/")) return args;
+  // Zeichenkette für Zeichenkette mit einer Schleife: ein Regex legt je Zeichen einen Rücksprung ab und findet bei einigen MB still nichts mehr
+  // (JavaScriptCore ab 2 MB) oder wirft (V8 ab 12 MB). Auch in kaputtem JSON, damit dort kein `\u`-Original durchgeht.
+  let out = "";
+  let done = 0;
+  for (let start = args.indexOf('"'); start !== -1; ) {
+    let end = start + 1;
+    while (end < args.length && args[end] !== '"') end += args[end] === "\\" ? 2 : 1;
+    if (end >= args.length) break;
+    const token = args.slice(start, end + 1);
+    if (token.includes("\\u") || token.includes("\\/")) {
+      try { out += args.slice(done, start) + JSON.stringify(JSON.parse(token) as string); done = end + 1; } catch { /* keine gültige Zeichenkette: wörtlich lassen */ }
+    }
+    start = args.indexOf('"', end + 1);
+  }
+  return out + args.slice(done);
+}
+
 /** Argument-JSON eines gesendeten Tool-Calls: erst die BEKANNTEN Originale (Platzhalter aus den
  *  Texten dieses Aufrufs) in Roh- UND JSON-escapter Form durch ihren Platzhalter ersetzen — ein Original mit
  *  Zeilenumbruch, `"` oder `\` steht im Argument-JSON maskiert, die Rohsuche fände es nie —, dann die
  *  Muster für Unbekanntes. Das Ergebnis bleibt gültiges JSON (sonst wird es als Zeichenkette verpackt). */
 function redactArguments(args: string, known: ReadonlySet<string>, session: RedactTarget): string {
+  const source = unifyEscapes(args);
   const needles: Array<[string, string]> = [];
   for (const ph of known) {
     const original = session.restore(ph);
@@ -281,7 +325,7 @@ function redactArguments(args: string, known: ReadonlySet<string>, session: Reda
     if (escaped !== original) needles.push([original, ph]);
   }
   needles.sort((a, b) => b[0].length - a[0].length);
-  let out = args;
+  let out = source;
   for (const [needle, ph] of needles) out = out.split(needle).join(ph);
   out = session.redact(out);
   try { JSON.parse(args); } catch { return out; }   // war schon kein JSON: nichts zu bewahren
@@ -299,11 +343,20 @@ function redactToolCalls(toolCalls: unknown, known: ReadonlySet<string>, session
   });
 }
 
+/** Schwärzt jeden Zeichenketten-Wert eines Schemas; Schlüssel bleiben. */
+function redactValues(value: unknown, session: RedactTarget): unknown {
+  if (typeof value === "string") return session.redact(value);
+  if (Array.isArray(value)) return value.map((v: unknown) => redactValues(v, session));
+  if (!isRecord(value)) return value;
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redactValues(v, session)]));
+}
+
 function redactWith(messages: readonly ChatWireMessage[], session: RedactTarget): ChatWireMessage[] {
   // Durchgang 1: die Texte; die ausgegebenen Platzhalter sind die bekannten Originale dieses Aufrufs.
   const known = new Set<string>();
   const texts = messages.map((m) => {
-    const content = redactContent(m.content, session);
+    // Werkzeug-Ergebnisse sind meist JSON-Text: dieselben Escape-Formen wie in Argumenten vereinheitlichen.
+    const content = redactContent(m.role === "tool" && typeof m.content === "string" ? unifyEscapes(m.content) : m.content, session);
     const flat = typeof content === "string" ? content : JSON.stringify(content) ?? "";
     for (const ph of flat.match(PLACEHOLDER_RE) ?? []) known.add(ph);
     return content;
@@ -429,6 +482,8 @@ export function createChatClient(opts: ChatClientOptions & { totalTimeoutMs?: nu
   const toolMs = opts.toolCallIdleTimeoutMs ?? DEFAULT_TOOL_CALL_IDLE_TIMEOUT_MS;
   const nonStreamMs = opts.nonStreamTimeoutMs ?? DEFAULT_NON_STREAM_TIMEOUT_MS;
   let streamRefused = false;
+  /** Darf eine Anfrage über den Fallback gehen? Eine gestreamte immer; eine ohne Stream nur, wenn er Weiterleitungen prüft ({@link SseTransport.redirectSafe}). */
+  const mayFallBack = (stream: boolean): boolean => stream || opts.fallbackTransport?.redirectSafe?.() === true;
 
   async function run(req: ChatRequest, transport: SseTransport, stream: boolean, session: RedactionSession | null): Promise<ChatResult> {
     const startedAt = clock.now();
@@ -440,6 +495,8 @@ export function createChatClient(opts: ChatClientOptions & { totalTimeoutMs?: nu
     let usage: SseUsage | undefined;
     const back = (t: string): string => (session ? session.restore(t) : t);
     const backContent = (t: string): string => (session && req.restoreContent === "json" ? restoreInJson(session, t) : back(t));
+    const rs = req.responseSchema;
+    const sentSchema = rs && session ? redactValues(rs.schema, session) : rs?.schema;
     const redactions = session?.count ?? 0;
     const fail = (kind: ChatErrorKind, detail: string, extra: { status?: number; body?: string; timeoutSeconds?: number } = {}): ChatResult =>
       ({ ok: false, kind, detail, partial: backContent(content), reasoning: back(reasoning), ...extra, ...(usage ? { usage } : {}), timing: timing(), redactions });
@@ -452,6 +509,9 @@ export function createChatClient(opts: ChatClientOptions & { totalTimeoutMs?: nu
     body.messages = req.messages;
     body.stream = stream;
     if (req.tools && req.tools.length > 0) body.tools = req.tools;
+    if (rs) {
+      body.response_format = { type: "json_schema", json_schema: { name: rs.name ?? "response", schema: sentSchema, ...(rs.strict !== undefined ? { strict: rs.strict } : {}) } };
+    }
     if (stream && (req.includeUsage ?? opts.includeUsage) === true) {
       body.stream_options = { ...(isRecord(body.stream_options) ? body.stream_options : {}), include_usage: true };
     }
@@ -557,12 +617,12 @@ export function createChatClient(opts: ChatClientOptions & { totalTimeoutMs?: nu
           ? fail("timeout", `no data for ${timedOutAfter / 1000}s`, { timeoutSeconds: timedOutAfter / 1000 })
           : fail("aborted", "aborted");
       }
-      if (namedErrorName(e) === "StreamNetworkError" && opts.fallbackTransport && stream && raw === "") {
+      if (namedErrorName(e) === "StreamNetworkError" && transport !== opts.fallbackTransport && opts.fallbackTransport && mayFallBack(stream) && raw === "") {
         cleanup();
-        // Der Stream gilt erst als abgelehnt, wenn der Fallback GELINGT: ein kurz abwesender Server (Verbindung
+        // Der erste Weg gilt erst als abgelehnt, wenn der Fallback GELINGT: ein kurz abwesender Server (Verbindung
         // verweigert) darf den Client nicht dauerhaft auf Nicht-Stream stellen.
         const viaFallback = await run(req, opts.fallbackTransport, false, session);
-        if (viaFallback.ok) streamRefused = true;
+        if (viaFallback.ok && stream) streamRefused = true;
         return viaFallback;
       }
       return fail("network", e instanceof Error ? e.message : "network error");
@@ -584,7 +644,14 @@ export function createChatClient(opts: ChatClientOptions & { totalTimeoutMs?: nu
       // Ereignis mitten im Strom, der Transport hängt es als JSON-Zeile an (Welle 23).
       const lastLine = raw.trimEnd().split(/\r\n|\n|\r/).at(-1) ?? "";
       const detail = errorMessageFromText(raw) ?? (lastLine !== raw.trim() ? errorMessageFromText(lastLine) : null) ?? (oneLine(raw) || `HTTP ${status}`);
-      return fail(OVERFLOW_RE.test(raw) ? "overflow" : "http", detail, { status, body: raw.slice(0, ERROR_BODY_CAP) });
+      const overflow = OVERFLOW_RE.test(raw);
+      // Ein Server ohne `json_schema` lehnt die ganze Anfrage ab: einmal ohne. Die Wiederholung trägt kein Schema mehr, kann also nicht erneut hierher.
+      if (status === 400 && rs && !overflow) {
+        const { response_format: _rejected, ...params } = req.params ?? {};
+        const again = await run({ ...req, params, responseSchema: undefined }, transport, stream, session);
+        return { ...again, retriedWithoutSchema: true, timing: { ...again.timing, startedAt } };
+      }
+      return fail(overflow ? "overflow" : "http", detail, { status, body: raw.slice(0, ERROR_BODY_CAP) });
     }
 
     let streamed = true;
@@ -651,7 +718,7 @@ export function createChatClient(opts: ChatClientOptions & { totalTimeoutMs?: nu
       const session = opts.redact === false ? null : createRedactionSession(opts.redact?.rules ?? DEFAULT_REDACT_RULES);
       const wire: ChatRequest = session ? { ...req, messages: redactWith(req.messages, session) } : req;
       const send = (r: ChatRequest): Promise<ChatResult> =>
-        stream && streamRefused && opts.fallbackTransport ? run(r, opts.fallbackTransport, false, session) : run(r, opts.transport, stream, session);
+        streamRefused && opts.fallbackTransport && mayFallBack(stream) ? run(r, opts.fallbackTransport, false, session) : run(r, opts.transport, stream, session);
       return opts.totalTimeoutMs === undefined ? send(wire) : withDeadline(wire, opts.totalTimeoutMs, send);
     },
   };

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.162.1, src/apps/image-to-markdown/obsidian/guarded-write.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/image-to-markdown/obsidian/guarded-write.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Die Schreibwege der App in bestehende Notizen (Design Runde A): vor jedem Überschreiben ein Stand, geschrieben wird nur über genau dem Text, der gesichert ist. Eine einzelne Notiz geht über den Kit-Schreiber
 // (`obsidian/guarded-write`), die Frontmatter-Migration über viele Notizen ist ein Lauf (Kit `run-snapshot`), der als Ganzes zurückgeholt wird. Scheitert die Sicherung, wird nicht geschrieben.
 
@@ -7,7 +7,7 @@ import { readCurrentText } from "../../../kit-obsidian/file-snapshot";
 import { editNoteGuarded, replaceNoteGuarded, type GuardedWriteResult } from "../../../kit-obsidian/guarded-write";
 import { type RunHandle, startRunSnapshot } from "../../../kit-obsidian/run-snapshot";
 import { obsidianWritePorts } from "../../../kit-obsidian/write-ports";
-import { plainNoteText, sameNoteText, swapNote } from "../../../kit/note-edit";
+import { plainNoteText, sameNoteText, swapNote, swappedText } from "../../../kit/note-edit";
 import { errorMessage } from "../../../kit/error-message";
 import { t } from "../../../kit/i18n";
 import type { NotePlan } from "../core/fm-migration";
@@ -70,7 +70,7 @@ export async function runMigrationWrites(app: App, pluginId: string, plan: reado
       if (r.kind === "error") throw new Error(errorMessage(r.error));
       if (r.kind === "stale") throw new Error(t("write.changed"));
       // Über den Editor geschrieben, speichert Obsidian LF ohne BOM: genau das muss der Lauf als sein Ergebnis kennen, sonst gilt die Notiz beim Zurückholen als „geändert“.
-      left.set(note.path, r.kind === "swapped" && r.via === "editor" ? plainNoteText(note.next) : note.next);
+      left.set(note.path, r.kind === "swapped" && r.via === "editor" ? plainNoteText(note.next) : swappedText(run.secured().get(note.path) ?? current, note.next));
     } catch (error) {
       failed++;
       console.error("[i2m-migration]", note.path, error);
