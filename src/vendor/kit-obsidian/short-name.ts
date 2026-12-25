@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.0, src/obsidian/short-name.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/obsidian/short-name.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: obsidian-kit selbst (Welle 50). Windows gibt einer Datei neben ihrem Namen oft einen zweiten, die 8.3-Kurzform; auch über sie lässt sie sich öffnen.
 import { Platform, type App } from "obsidian";
 import { endsInShortName, isVaultContentPath } from "../kit/vault-write-guard";

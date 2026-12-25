@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.0, src/pure/round-model.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/pure/round-model.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Welches Modell eine Runde eines Auftrags-Fensters beantwortet hat (Welle 50, SK-21). Der Name steht als Feld `model` an der Runde selbst: die Träger kopieren Runden mit `{ ...round, … }`
  *  (Entscheidungen der Prüfliste), eine Liste neben den Runden oder eine `WeakMap` verlöre ihn dabei. Eine Runde, die ihr Feld `model` schon mitbringt (image-to-markdown, yijing-oracle), bleibt, wie sie ist. */
 

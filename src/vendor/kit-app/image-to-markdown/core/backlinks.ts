@@ -1,6 +1,7 @@
-// vendored from obsidian-kit@0.171.0, src/apps/image-to-markdown/core/backlinks.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/image-to-markdown/core/backlinks.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { FrontmatterMap } from "./frontmatter-map";
 import { linkSourcesTo } from "../../../kit/link-sources";
+import { unquietValue } from "../../../kit/quiet-marks";
 
 /** Schmales Lookup-Interface (von der Obsidian-Schicht injiziert), damit die Kernlogik app-frei testbar ist. */
 export interface BacklinkLookup {
@@ -43,7 +44,7 @@ function findByKind(lookup: BacklinkLookup, sourcePath: string, map: Frontmatter
     for (const fl of lookup.frontmatterLinks(notePath)) {
       const baseKey = fl.key.split(".")[0] ?? "";
       if (!sourceKeys.includes(baseKey)) continue;
-      if (lookup.resolveLink(fl.link, notePath) === sourcePath) return notePath;
+      if (lookup.resolveLink(unquietValue(fl.link), notePath) === sourcePath) return notePath;
     }
   }
   return null;

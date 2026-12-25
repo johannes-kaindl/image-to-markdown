@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.0, src/obsidian/guarded-write.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/obsidian/guarded-write.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Eine bestehende Notiz überschreiben: erst den heutigen Stand sichern (Kit `file-snapshot`), dann nur über GENAU dem gesicherten Text schreiben (Kit `swapNote`, also Editor, wenn offen, sonst `vault.process`).
 // Scheitert die Sicherung, wird nicht geschrieben. Herkunft: App `image-to-markdown` `obsidian/guarded-write.ts` (gehoben Welle 48, E20). Unterschied zur Vorlage, mit Grund: Ergebnisse sind Werte statt
 // geworfener, übersetzter Fehler (Kit-Konvention; der Text gehört dem Aufrufer). Die Migration über viele Notizen als EIN Lauf (`run-snapshot`) bleibt in der App: ihre Datenform ist app-eigen.

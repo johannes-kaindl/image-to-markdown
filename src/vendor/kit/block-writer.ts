@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.0, src/pure/block-writer.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/pure/block-writer.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: 3d-codeblocks `src/obsidian/block-writer.ts` (Kit-Kandidat seit 2026-07-25 laut
 // Dach-REGISTRY, gehoben 2026-11-02 ins Kit nach Bibliothek-ab-Eins fuer svg-studio). Inhalt
 // unveraendert uebernommen: kein obsidian-Import, die Obsidian-Seite steht in
@@ -89,6 +89,8 @@ export interface EditorHandle {
     to: { line: number; ch: number },
     origin?: string,
   ): void;
+  /** Mehrere Ersetzungen in einem Zug; alle Positionen zählen im Text davor. Fehlt sie, geht `replaceDiff` (`editor-write`) von hinten nach vorn. */
+  transaction?(tx: { changes: { from: { line: number; ch: number }; to: { line: number; ch: number }; text: string }[] }, origin?: string): void;
 }
 
 export interface VaultPort {

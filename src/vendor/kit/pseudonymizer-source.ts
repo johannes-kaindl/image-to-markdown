@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.0, src/pure/pseudonymizer-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/pure/pseudonymizer-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /* VERTRAG v1, EINGEFROREN von Anfang an (Spec pseudonymizer 2026-11-18, Abschnitt 8.7, von Johannes um 22:44 freigegeben; mit mailstone abgestimmt): `ApiError` (im Index
  * `PseudonymizerApiError`), `TransformPart`, `TransformEntity`, `TransformRequest`, `TransformResult`, `RestoreResult` und `PseudonymizerApi` gelten wie gebaut als Vertrag der Plugin-API v1; geändert
  * werden sie nur ADDITIV oder als v2 mit Übergang (`version: 2`, `isPseudonymizerApi` nimmt beide, das Kit bedient beide, bis das Plugin v1 abkündigt). Additiv heißt je Typ (dieselbe Tabelle
@@ -49,16 +49,22 @@ export interface TransformRequest {
   parts: TransformPart[];    // die Textteile; der Aufrufer vergibt die ids
   entities?: TransformEntity[]; // bekannte Paare, etwa aus dem Mail-Kopf
   keep?: string[];           // Werte, die nie ersetzt werden (eigene Identitäten, Vorgangs-Token)
-  /** Der Aufrufer liest `TransformResult.stuck` und sagt der Person, dass dort noch Klartext steht. Ohne das Feld bleibt nichts ungesagt stehen: Ein klebender Wert bekommt ein Leerzeichen, und wo auch das nichts
-   *  nützt, kommt `deferred`. Wer die Teile ungelesen übernimmt (eine Notiz schreibt, Text hinausgibt), lässt es weg. */
+  /** Der Aufrufer liest `TransformResult.stuck` und sagt der Person, dass dort noch Klartext steht. Ohne das Feld bleibt nichts ungesagt stehen: Auch dort wird ersetzt, und wo das nicht geht, kommt `deferred`.
+   *  Wer die Teile ungelesen übernimmt (eine Notiz schreibt, Text hinausgibt), lässt es weg. */
   acceptStuck?: boolean;
+  /** Neben einen Wert, der an einem Wort klebt (`DE89…00BIC`), darf ein Leerzeichen kommen (im Dateinamen ein Bindestrich), damit `restore` den Platzhalter wiederfindet; `spaced` nennt die Stellen. Für Text, den
+   *  jemand im Vault liest. Ohne das Feld kommt nie ein Zeichen dazu, der Platzhalter klebt dann wie der Wert vorher: richtig für Text, der zeichengleich zu seiner Quelle zurückgeht (ein Eintrag am
+   *  Kalenderserver); auch Unterstriche um den Wert bleiben, sonst macht das Plugin sie zu Sternchen. Eine Stelle bleibt dann ungesagt Klartext: Folgt dem Wert `_2` bis `_99` (nach einem Namen auch ein Feldwort,
+   *  `Erika Muster_Mail`), läse sich der Platzhalter als ein anderer, und der Rückweg setzte einen falschen Wert ein.
+   *  Mit und ohne das Feld ungesagt Klartext bleibt ein Name, den ein Unterstrich mit einem Wort verbindet (`Team_Erika Muster`, `Erika Muster_alt`): Er gilt nicht als Fund. Klebende Platzhalter findet `restore` nicht, die setzt ein solcher Aufrufer selbst zurück (Vorbild: `revealGlued` in calendar-notes, `core/sync/execute.ts`). */
+  acceptSpaced?: boolean;
 }
 
 /** Wo ein Fund stehen bleibt, weil er an einem Wort klebt und ein Leerzeichen dort etwas zerbräche: ein Teil mit `noSpace`, ein Mail-Link, eine Fußnotenmarke, eine Mail-Adresse. */
 export type StuckPlace = "property" | "link" | "footnote" | "address";
 
-/** `spaced`: je Stelle der Teil und der Platzhalter, neben dem ein Leerzeichen dazukam (im Dateinamen ein Bindestrich), weil der Wert an einem Wort klebte; `restore` nimmt es nicht zurück.
- *  `stuck`: wo ein Fund deshalb stehen bleibt, je Art einmal, nur auf Anfrage (`TransformRequest.acceptStuck`). Beide fehlen, wenn es nichts gibt. */
+/** `spaced`: je Stelle der Teil und der Platzhalter, neben dem ein Leerzeichen dazukam (im Dateinamen ein Bindestrich), weil der Wert an einem Wort klebte; nur auf Anfrage (`TransformRequest.acceptSpaced`), `restore` nimmt es nicht zurück.
+ *  `stuck`: wo ein Fund deshalb stehen bleibt, je Art einmal, ebenso nur auf Anfrage (`TransformRequest.acceptStuck`). Beide fehlen, wenn es nichts gibt. */
 export interface TransformResult { parts: { id: string; value: string }[]; entities: TransformEntity[]; applied: number; spaced?: { id: string; placeholder: string }[]; stuck?: StuckPlace[];
   /** Mitgegebene Werte (`entity`: Stelle in `TransformRequest.entities`), die nach dem Ersetzen noch im Teil `id` stehen, auch ohne Randzeichen oder Zusatz in Klammern (`Erika Muster (Vertrieb)`), ab zwei Wörtern auch im Genitiv oder in einer
    *  Zusammensetzung (`Erika Muster-Team`), und auch dort, wo nie ersetzt wird (Code, Link-Ziele, Tags). Was die Person behalten will (`keep`, Ausnahmeliste, „hier lassen“), steht nicht darin. Wer nichts im Klartext hinausgeben darf, hält hier an.
@@ -101,3 +107,9 @@ export function isPseudonymizerApi(x: unknown): x is PseudonymizerApi {
   if (o.version !== PSEUDONYMIZER_API_VERSION) return false;
   return METHODS.every((m) => typeof o[m] === "function");
 }
+
+/** Ein Name für `TransformEntity`, so wie die Suche des Plugins ihn finden kann: Bis 0.7 beginnt sie nur an einem Buchstaben, einer Ziffer oder `_` und hält nur an Buchstabe, Ziffer oder Punkt. `'Anna Muster'` (so
+ *  schreibt Outlook), `Anna Muster (Vertrieb)` oder ein Emoji dahinter blieben deshalb im Klartext stehen, obwohl die Person die Rückfrage bestätigt hatte. Die Zeichen am Rand bleiben im Text neben dem Platzhalter.
+ *  Leer, wenn nichts übrig bleibt. */
+export const findableName = (name: string): string =>
+  /[\p{L}\p{N}_](?:[^]*(?:\.|[\p{L}\p{N}](?:(?![\uFE0E\uFE0F\u20E3])\p{M})*))?/u.exec(name)?.[0] ?? "";

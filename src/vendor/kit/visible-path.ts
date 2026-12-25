@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.0, src/pure/visible-path.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/pure/visible-path.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Vault-relative Pfade, die Obsidian im Vault-Index führt: ein Einstellungswert für Ordner oder Datei (Welle 47, pseudonymizer: Tabellen-Ordner, ausgenommene Ordner, Muster-Datei). Kein obsidian-Import.
 // Eigenes Modul statt `vault-path`, weil es `rel-path` braucht und `vault-path` in vielen Plugins ohne diese Abhängigkeit vendort ist.
 import { normalizeRelPath } from "./rel-path";

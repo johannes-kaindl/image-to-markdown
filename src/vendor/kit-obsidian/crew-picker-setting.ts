@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.0, src/obsidian/crew-picker-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/obsidian/crew-picker-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Setting } from "obsidian";
 import type { SettingDefinitionRender } from "obsidian";
 import { VAULT_CREWS_PLUGIN_ID, type CrewInfo, type VaultCrewsApi } from "../kit/vault-crews-source";

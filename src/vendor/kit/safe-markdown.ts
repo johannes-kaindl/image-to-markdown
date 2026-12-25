@@ -1,4 +1,4 @@
-// vendored from code-kit@0.148.1, src/ts/pure/safe-markdown.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.148.2, src/ts/pure/safe-markdown.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus settings-assistant/src/core/chat-markdown.ts, 2026-10-09
 /** Neutralises Markdown from an untrusted source (a model answer) BEFORE it is handed to a
  *  Markdown renderer. Pure, no dependencies.
@@ -27,16 +27,15 @@
  *     ({@link holdCodeText}), except in front of a capital, a digit or a mark of structure ({@link STRUCTURE}).
  *  5. Two colons in a row are held apart by the same character ({@link COLON_PAIR}), in an address by writing the second one
  *     as `%3A`: `[key:: value]` stays text.
- *     The price of 4 and 5: whoever copies such a passage out of the rendered text copies the character too.
+ *  6. The result goes through {@link quietMarks} (`quiet-text`), which uses the same character.
+ *     The price of 4 to 6: whoever copies such a passage out of the rendered text copies the character too.
  *  Links stay (a click is a user action). Code formatting in chat answers is lost by this —
  *  accepted; a consumer that needs code rendering extracts and renders those blocks itself,
  *  before this function, from the raw text.
  *
  *  Residual risk: (1) post-processors that handle plain text or links (link previews, cards, tag
  *  plugins) keep running; a second line after rendering stays necessary. (2) A plugin that runs
- *  code on plain-text patterns without any code element is not covered (none known). Templater
- *  syntax `<% … %>` is broken by the HTML escape; `{{ … }}` is run by no known processor while
- *  rendering. (3) **Math: MathJax loads on its own, so an answer that could make it do so loses all its formulas.** With the
+ *  code on plain-text patterns without any code element is not covered. (3) **Math: MathJax loads on its own, so an answer that could make it do so loses all its formulas.** With the
  *  MathJax bundle and options of Obsidian 1.15.1 (MathJax 4.1.3, `safe` extension active), `\mmlToken{mglyph}[src="…"]{}`
  *  creates an `<img>` that is requested, and `\style{cursor:url(…),auto}{x}` and `\mmlToken{mi}[style=…]` request their URL
  *  too. If a text holds one of the triggers ({@link MATH_RISKY}: those two names, `\require` and its aliases, `\csname`, and
@@ -55,6 +54,7 @@
  *  `[data-src]` without a tag or class that a formula does not have; code that reads the attribute by another route is not covered. Another MathJax version may bring another loading command. */
 
 import { decodeEntities } from "./decode-entities";
+import { quietMarks } from "./quiet-text";
 
 const BACKTICK = /`/g;
 const TILDE_RUN = /~{3,}/g;
@@ -168,7 +168,8 @@ export function neutralizeModelMarkdown(text: string): string {
     .replace(/</g, "&lt;")
     .replace(BACKTICK, "ˋ")
     .replace(TILDE_RUN, (run) => "˜".repeat(run.length)));
-  return holdColons(holdCodeText(quiet));
+  // `quietMarks` at the very end: it needs the text as it goes out, whatever the rules above removed or wrote anew.
+  return quietMarks(holdColons(holdCodeText(quiet)));
 }
 
 // ---- gezielte Variante: nur Fernquellen und Prozessor-Fences ----------------------------------------------

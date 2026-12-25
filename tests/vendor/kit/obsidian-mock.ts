@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Self-contained Obsidian test double for obsidian-kit.
 // - Zero external imports (NOT from "obsidian", NOT from "vitest").
 // - Consumed via vitest `resolve.alias` as a drop-in for `import ... from "obsidian"`,
@@ -1060,6 +1060,11 @@ export class SecretComponent {
   setDisabled(d: boolean): this { this.disabled = d; return this; }
   /** Testhilfe (nicht in Obsidian): der Nutzer wählt im Schlüsselbund-Dialog einen Eintrag, oder löst per X (`null`). */
   choose(id: string | null): void { this.setValue(id); this.changeCallback?.(id); }
+}
+
+/** Der Dateiteil eines Links, ohne Überschrift oder Block (`Notiz#Kapitel` → `Notiz`). */
+export function getLinkpath(linktext: string): string {
+  return (linktext.split("#")[0] ?? "").replace(/\u00a0/g, " ").trim();
 }
 
 /** Desktop-Adapter des Vaults (health-vitals, vault-rag, Welle 19): Plugins prüfen `adapter instanceof FileSystemAdapter`, bevor sie

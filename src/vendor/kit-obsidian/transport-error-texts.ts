@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.0, src/obsidian/transport-error-texts.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/obsidian/transport-error-texts.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Deutsche Sätze zu den festen englischen Meldungen, mit denen das Kit selbst eine Anfrage nicht abschickt oder abbricht (Schlüssel über http, Umleitung, CORS, Zertifikat, Frist).
  *
  *  Der Fehler behält seinen englischen Wortlaut: `detail` läuft durch fremde Schichten (`LlmAskError`, Verlauf, Tests), übersetzt wird erst in der Anzeige. Erkannt wird am Satzanfang,

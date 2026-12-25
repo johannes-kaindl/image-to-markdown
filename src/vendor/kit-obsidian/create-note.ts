@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.0, src/obsidian/create-note.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/obsidian/create-note.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizePath, TFile, type App } from "obsidian";
 import { ensureDir } from "../kit/ensure-dir";
 import { errorMessage } from "../kit/error-message";

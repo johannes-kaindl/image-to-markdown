@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.0, src/pure/note-edit.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/pure/note-edit.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: vault-rag `src/note_edit.ts` (Welle 34, Minion rag2; Wunsch ans Kit über das Bibliothek-Gate), aufgenommen in Welle 35. Gegenüber der Vorlage geändert, jeweils mit Grund:
 // (1) Ergebnis mit `changed`, `via`, `persisted` und dem gefangenen Fehler (Z5), (2) ein Wurf von `decide` lehnt das Promise ab, auf beiden Wegen (Z6; die Vorlage meldete ihn auf dem
 // Vault-Weg als `not-found`), (3) Optionen statt einer Zahl, mit einsetzbarem Zeitgeber, (4) `swapNote` vergleicht ohne BOM und mit `\r\n` als `\n` und schreibt in den Zeilenenden der Notiz
@@ -17,8 +17,8 @@
 //   Gegenteil, Lesen, `await`, Schreiben, überschreibt, was in der Lücke getippt oder synchronisiert wurde.
 // - **Entscheidung (Z3).** `decide(text)` liefert `{ outcome, next }`; `next: null` oder `next === text` schreibt nichts, `outcome` geht unverändert an den Aufrufer. `vault.process` darf den
 //   Callback wiederholen: es zählt der letzte Aufruf, `decide` muss rein sein.
-// - **Editorweg (Z4).** Ersetzt wird nur die Spanne, in der sich alter und neuer Text unterscheiden, mit einem `replaceRange` (ein Undo-Schritt; Schreibmarke und Auswahl außerhalb bleiben).
-//   Die Spanne reißt kein Surrogatpaar auseinander.
+// - **Editorweg (Z4).** Ersetzt wird je Stück geänderter Zeilen nur, worin sich alter und neuer Text unterscheiden, alles in einem Zug (`replaceDiff` in `editor-write`; ein Undo-Schritt, Schreibmarke und Auswahl dazwischen
+//   bleiben). Kein Stück reißt ein Surrogatpaar auseinander.
 // - **Ergebnis (Z5).** `{ kind: "done", outcome, changed, via, persisted }` oder `{ kind: "error", reason: "not-found" | "busy" | "write-failed", error }`. `not-found`: `process` warf, bevor `decide` lief.
 //   `write-failed`: `decide` lief, das Schreiben warf.
 // - **Wurf in `decide` (Z6)** ist ein Programmierfehler: Das Promise wird abgelehnt, nichts geschrieben, auf beiden Wegen gleich. **Sonst wirft `editAtomic` nie (Z8).**

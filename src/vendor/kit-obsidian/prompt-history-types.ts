@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.0, src/obsidian/prompt-history-types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/obsidian/prompt-history-types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Typen der Naht zwischen `buildPromptPanel` und dem Auftrags-Verlauf (`prompt-history`). Eigene Datei, damit der Rahmen nur sie importiert: ein Träger ohne Verlauf vendort weder dessen Code noch dessen CSS. */
 import type { App } from "obsidian";
 import type { PanelSession } from "../kit/panel-session";

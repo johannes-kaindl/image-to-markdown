@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.0, src/obsidian/version-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/obsidian/version-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Versionsliste (UI-STANDARD §8, Listen-Zeile): der Verlauf mehrerer Stände als klickbare,
  * nummerierte Liste — Rückwahl auf einen früheren Stand.
@@ -140,7 +140,7 @@ export const VERSION_LIST_CSS = `
 
 .okit-vlist-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--size-4-1);
   width: 100%;
   text-align: left;
@@ -168,6 +168,8 @@ export const VERSION_LIST_CSS = `
   color: var(--text-faint);
   flex-shrink: 0;
 }
+
+/* align-items: center, weil Obsidian Knöpfen eine feste Höhe gibt (--input-height, am Handy höher): mit baseline klebte der Text am oberen Rand. */
 
 /* Schmale Seitenleiste (Befund Diachronic, 2026-10-22): die Meta-Spalte war starr und verdrängte das Label. Jetzt ist die Meta auf 45 %
    der Zeile gedeckelt und wird mit einer Ellipse gekürzt (der volle Text steht im title); das Label darf unter seinen Inhalt schrumpfen

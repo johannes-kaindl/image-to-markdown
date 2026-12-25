@@ -1,8 +1,10 @@
-// vendored from obsidian-kit@0.171.0, src/apps/image-to-markdown/core/pdf-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/image-to-markdown/core/pdf-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { ImgToMdIO, replaceEmbed, transcriptNotePath, basenameNoExt, rewriteTranscript, overwriteTranscript, updateSource, type WriteResult } from "./img-to-md";
 import { quoteScalar } from "../../../kit/frontmatter";
 import { t } from "../../../kit/i18n";
 import { DEFAULT_FM_MAP, type FrontmatterMap } from "./frontmatter-map";
+import { quietMarkdown } from "../../../kit/quiet-code";
+import { quietMarks, quietValue } from "../../../kit/quiet-marks";
 
 export interface PdfPageTranscript { page: number; text: string }
 
@@ -37,7 +39,8 @@ function pageFailedMarker(page: number): string { return `**${t("pdf.pageFailed"
 
 /** Nur die Seiten-Blöcke (ohne Frontmatter/Embed), getrennt gemäß separator. Mit `range` wird über
  *  den **gewählten** Seitenbereich iteriert und jede fehlende Seite als sichtbarer Platzhalter
- *  eingefügt (kein stiller Gap); ohne `range` nur die Seiten mit Inhalt (Alt-Verhalten). */
+ *  eingefügt (kein stiller Gap); ohne `range` nur die Seiten mit Inhalt (Alt-Verhalten). Was auf den Seiten steht, bleibt Text: über alle zusammen gelesen,
+ *  weil ein Codeblock über den Seitenwechsel reichen kann (`quietMarkdown`). */
 export function buildPdfBody(pages: PdfPageTranscript[], separator: PdfPageSeparator, range?: { from: number; to: number }): string {
   if (range) {
     const byPage = new Map<number, string>();
@@ -47,12 +50,12 @@ export function buildPdfBody(pages: PdfPageTranscript[], separator: PdfPageSepar
       const content = byPage.get(pg) ?? pageFailedMarker(pg);
       blocks.push(`${pagePrefix(separator, pg)}${content}`);
     }
-    return blocks.join(pageGap(separator));
+    return quietMarkdown(blocks.join(pageGap(separator)));
   }
-  return pages
+  return quietMarkdown(pages
     .filter(p => p.text.trim())
     .map(p => `${pagePrefix(separator, p.page)}${p.text.trim()}`)
-    .join(pageGap(separator));
+    .join(pageGap(separator)));
 }
 
 /** Baut die PDF-Transkript-Notiz: Frontmatter-Ref (aus `map`) + PDF-Embed oben + je nicht-leere
@@ -64,10 +67,10 @@ export function buildPdfNote(o: {
   pages: PdfPageTranscript[]; rangeFrom: number; rangeTo: number;
   separator: PdfPageSeparator; range?: { from: number; to: number };
 }, map: FrontmatterMap): string {
-  const fm = ["---", `${map.sourcePdf}: ${quoteScalar(`[[${o.pdfLink}]]`)}`];
-  if (o.sourceName !== undefined) fm.push(`${map.sourceNote}: ${quoteScalar(`[[${o.sourceName}]]`)}`);
+  const fm = ["---", `${map.sourcePdf}: ${quoteScalar(quietValue(`[[${o.pdfLink}]]`))}`];
+  if (o.sourceName !== undefined) fm.push(`${map.sourceNote}: ${quoteScalar(quietValue(`[[${o.sourceName}]]`))}`);
   fm.push(`${map.kindKey}: ${quoteScalar(map.kindTranscript)}`);
-  fm.push(`${map.created}: ${o.date}`, `${map.authorTranscribed}: ${quoteScalar(o.model)}`, `${map.pages}: "${o.rangeFrom}-${o.rangeTo}"`, "---");
+  fm.push(`${map.created}: ${o.date}`, `${map.authorTranscribed}: ${quoteScalar(quietValue(o.model))}`, `${map.pages}: "${o.rangeFrom}-${o.rangeTo}"`, "---");
   const frontmatter = fm.join("\n");
   const body = buildPdfBody(o.pages, o.separator, o.range);
   return `${frontmatter}\n![[${o.pdfLink}]]\n\n${body}\n`;
@@ -113,7 +116,7 @@ export async function writePdfTranscript(
     pdfLink: source.link, sourceName, date: io.date(), model,
     pages: bodyPages, rangeFrom, rangeTo, separator, range,
   }, map);
-  const notePath = await io.createNote(wanted, content);
+  const notePath = await io.createNote(wanted, quietMarks(content));
   if (embed && !self) await updateSource(io, sourcePath, (current) => replaceEmbed(current, source.raw, basenameNoExt(notePath)));
   return { path: notePath, body: body.trim() };
 }

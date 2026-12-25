@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.0, src/obsidian/function-models-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/obsidian/function-models-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /* Die zugeklappte Gruppe „Modell je Funktion“. Das Kit zeichnet nur Rahmen und Zeilen; die Modellwahl jeder Zeile (Liste,
  * Rückfall „wie Plugin“) zeichnet der Aufrufer in `render`, die Wahl selbst liegt in `LlmSettings.functions`
  * (`pure/llm-settings`). Ein Plugin mit nur einer Funktion bekommt nichts: dort ist die Wahl des Plugins schon die je Funktion. */

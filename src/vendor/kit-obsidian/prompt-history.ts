@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.0, src/obsidian/prompt-history.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/obsidian/prompt-history.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Auftrags-Verlauf der Auftrags-Fenster (Welle 50): jeder gelungene Lauf wird als `.json` im Vault abgelegt (Auftrag, Ziel, Modell, Ergebnis), ein Knopf „Verlauf“ neben „Neu“ öffnet den Dialog „Vergangene
  *  Aufträge“: Auftrag wieder ins Feld, Ergebnis als Ausgangslage einer neuen Runde, als Notiz speichern, löschen, optional „In Bibliothek übernehmen“.
  *
@@ -27,6 +27,7 @@ import { pushRound } from "../kit/rounds";
 import { runExclusive } from "../kit/run-exclusive";
 import { errorMessage } from "../kit/error-message";
 import { quietBlock } from "../kit/quiet-code";
+import { quietMarks } from "../kit/quiet-marks";
 import { stampRoundModel } from "../kit/round-model";
 import { openChatArchive, type ChatArchiveAction } from "./chat-archive-dialog";
 import { chatArchiveSettingDefinitions, type ChatArchiveSettingsOptions } from "./chat-archive-settings";
@@ -403,7 +404,8 @@ export function createPromptHistory<R>(opts: PromptHistoryOptions<R>): PromptHis
         actions: actions(env),
         render: (r) => {
           const e = parseEntry(r);
-          return e === null ? null : `## ${st.archive.exportQuestion ?? ""}\n\n${instructionInNote(e.instruction)}\n\n## ${st.archive.exportAnswer ?? ""}\n\n${fenced(e.text)}\n`;
+          // Am fertigen Text, nicht je Teil: die Notiz ist neu, und ihr Rohtext trägt Auftrag und Antwort.
+          return e === null ? null : quietMarks(`## ${st.archive.exportQuestion ?? ""}\n\n${instructionInNote(e.instruction)}\n\n## ${st.archive.exportAnswer ?? ""}\n\n${fenced(e.text)}\n`);
         },
         onPick: (r) => {
           const entry = parseEntry(r);

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.0, src/apps/image-to-markdown/core/img-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/image-to-markdown/core/img-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { locateFrontmatter, quoteScalar, serializeFrontmatter, splitFrontmatter } from "../../../kit/frontmatter";
 import { baseName, splitFileName } from "../../../kit/rel-path";
 import { vaultDirname } from "../../../kit/vault-path";
@@ -10,6 +10,8 @@ import { diffLines } from "../../../kit/diff";
 import { DEFAULT_FM_MAP, type FrontmatterMap } from "./frontmatter-map";
 import { errorMessage } from "../../../kit/error-message";
 import { escapeRegExp } from "../../../kit/regexp-escape";
+import { quietMarkdown } from "../../../kit/quiet-code";
+import { quietMarks, quietValue } from "../../../kit/quiet-marks";
 
 export const IMAGE_EXTS = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "heif", "svg"];
 /** Was an das Modell gehen kann; SVG nur gerastert (App `imageDataUrl`, Kit `rasterizeSvg`). */
@@ -82,14 +84,14 @@ export function buildTranscriptNote(
   o: { imageLink: string; sourceName?: string; date: string; model: string; transcript: string; truncated?: boolean },
   map: FrontmatterMap = DEFAULT_FM_MAP,
 ): string {
-  const lines = ["---", `${map.sourceImage}: ${quoteScalar(`[[${o.imageLink}]]`)}`];
-  if (o.sourceName !== undefined) lines.push(`${map.sourceNote}: ${quoteScalar(`[[${o.sourceName}]]`)}`);
+  const lines = ["---", `${map.sourceImage}: ${quoteScalar(quietValue(`[[${o.imageLink}]]`))}`];
+  if (o.sourceName !== undefined) lines.push(`${map.sourceNote}: ${quoteScalar(quietValue(`[[${o.sourceName}]]`))}`);
   lines.push(`${map.kindKey}: ${quoteScalar(map.kindTranscript)}`);
   // NUR bei true. `truncated: false` waere eine Zusage, die keine Alt-Notiz einloest: der
   // Key existiert erst seit 0.23.0, davor geschriebene Notizen wissen nichts ueber ihre
   // Vollstaendigkeit. Abwesenheit heisst deshalb „vollstaendig ODER unbekannt".
   if (o.truncated === true) lines.push(`${map.truncated}: true`);
-  lines.push(`${map.created}: ${o.date}`, `${map.authorTranscribed}: ${quoteScalar(o.model)}`, "---", `![[${o.imageLink}]]`, "", o.transcript, "");
+  lines.push(`${map.created}: ${o.date}`, `${map.authorTranscribed}: ${quoteScalar(quietValue(o.model))}`, "---", `![[${o.imageLink}]]`, "", o.transcript, "");
   return lines.join("\n");
 }
 
@@ -104,17 +106,17 @@ export function buildDescriptionNote(
   // Quell-Key aus der Extension ableiten: der Beschreiben-Modus kann auch PDFs beschreiben →
   // source_pdf statt source_image (konsistent mit dem Transkript-Pfad via buildPdfNote).
   const sourceKey = classifySource(extOf(o.imageLink)) === "pdf" ? map.sourcePdf : map.sourceImage;
-  const lines = ["---", `${sourceKey}: ${quoteScalar(`[[${o.imageLink}]]`)}`];
-  if (o.sourceName !== undefined) lines.push(`${map.sourceNote}: ${quoteScalar(`[[${o.sourceName}]]`)}`);
+  const lines = ["---", `${sourceKey}: ${quoteScalar(quietValue(`[[${o.imageLink}]]`))}`];
+  if (o.sourceName !== undefined) lines.push(`${map.sourceNote}: ${quoteScalar(quietValue(`[[${o.sourceName}]]`))}`);
   lines.push(`${map.kindKey}: ${quoteScalar(map.kindDescription)}`);
   // Kategorie und Tags kommen vom Modell: gequotet nach der Regel des Kits, sonst bricht `a]` oder `x: y` das ganze Frontmatter
   // (die Notiz gälte dann nicht mehr als vorhandene Beschreibung → Dubletten).
-  if (o.category !== null) lines.push(`${map.category}: ${quoteScalar(o.category)}`);
-  if (o.tags.length > 0) lines.push(serializeFrontmatter({ [map.tags]: o.tags }, [map.tags]).split("\n")[1] ?? "");
+  if (o.category !== null) lines.push(`${map.category}: ${quoteScalar(quietValue(o.category))}`);
+  if (o.tags.length > 0) lines.push(serializeFrontmatter({ [map.tags]: o.tags.map((tag) => quietValue(tag)) }, [map.tags]).split("\n")[1] ?? "");
   // Bild-Embed oben im Body (wie die Transkript-Notiz) → die Beschreibungs-Notiz zeigt das Bild
   // („Karteikarte"). Die Prosa bleibt im Body, weil vault-rag nur den Body indexiert (der Chunker
   // strippt das Frontmatter) — eine Beschreibung nur im Frontmatter wäre nicht auffindbar.
-  lines.push(`${map.authorDescribed}: ${quoteScalar(o.model)}`, `${map.created}: ${o.date}`, "---", `![[${o.imageLink}]]`, "", o.prose, "");
+  lines.push(`${map.authorDescribed}: ${quoteScalar(quietValue(o.model))}`, `${map.created}: ${o.date}`, "---", `![[${o.imageLink}]]`, "", o.prose, "");
   return lines.join("\n");
 }
 
@@ -130,7 +132,7 @@ export function rewriteTranscript(
   const fm = locateFrontmatter(old);
   // Fallback nur theoretisch — Override wirkt ausschließlich auf unsere Transkript-Notizen, die immer Frontmatter haben.
   // Als Funktion eingesetzt: ein `$&` im Modellnamen wäre sonst ein Ersetzungsmuster.
-  const author = `${map.authorTranscribed}: ${quoteScalar(o.model)}`;
+  const author = `${map.authorTranscribed}: ${quoteScalar(quietMarks(quietValue(o.model)))}`;
   let frontmatter = fm !== null ? fm.raw : author;
   frontmatter = frontmatter.replace(new RegExp(`^${kEsc(map.authorTranscribed)}:.*$`, "m"), () => author);
   if (o.pages !== undefined) {
@@ -263,7 +265,8 @@ export async function overwriteTranscript(
       const chosen = await io.confirmOverwrite({ path, before, after: o.proposed, revisable: o.revisable === true });
       if (chosen === null) { io.notify(t("notice.overwriteSkipped")); return nothing; }
       if (typeof chosen !== "string") return { ...nothing, revise: chosen.revise };
-      body = chosen;
+      // Aus alten und neuen Zeilen gemischt kann ein Codeblock anders beginnen als im Vorschlag. Was schon in der Notiz stand, bleibt, wie es war.
+      body = chosen === o.proposed ? chosen : quietMarkdown(chosen, { keep: before });
     }
     await io.replaceNote(path, o.build(old, body), old);
     return { path, body, ...(body === o.proposed ? {} : { partial: true as const }) };
@@ -280,8 +283,9 @@ export async function updateSource(io: ImgToMdIO, sourcePath: string, edit: (cur
 
 /** Legt eine Notiz an; scheitert das, wird es gemeldet und der Stapel läuft weiter (`null`): die schon angelegten Notizen
  *  müssen ihre Einbettung in der Quelle trotzdem bekommen. */
+/** `quietMarks` über die ganze Notiz. Die Werte im Kopf sind schon einzeln durch `quietValue` gegangen: Kategorie, Tags und Modellname kommen von außen, der Name des Bilds von irgendwo. */
 async function createOrReport(io: ImgToMdIO, path: string, content: string): Promise<string | null> {
-  try { return await io.createNote(path, content); } catch (err) { io.notify(t("core.writeFailed", path, errorMessage(err))); return null; }
+  try { return await io.createNote(path, quietMarks(content)); } catch (err) { io.notify(t("core.writeFailed", path, errorMessage(err))); return null; }
 }
 
 /** Schreibt mehrere Transkripte gebündelt: im Nicht-selfSource-Pfad pro Eintrag Notiz anlegen, danach die Embeds
@@ -301,7 +305,8 @@ export async function writeTranscripts(
   const sourceName = self ? undefined : basenameNoExt(sourcePath);
   const results: WriteResult[] = [];
   for (const e of entries) {
-    const transcript = e.content.trim();
+    // Was im Bild steht, bleibt Text (`pure/quiet-code`).
+    const transcript = quietMarkdown(e.content.trim());
     if (!transcript) { results.push({ path: null, body: null }); continue; }
     if (e.overwritePath) {
       results.push(await overwriteTranscript(io, e.overwritePath, {
@@ -339,7 +344,7 @@ export async function writeDescriptions(
   const sourceName = self ? undefined : basenameNoExt(sourcePath);
   const results: { path: string | null }[] = [];
   for (const e of entries) {
-    const prose = e.prose.trim();
+    const prose = quietMarkdown(e.prose.trim());
     if (!prose) { results.push({ path: null }); continue; }
     const imagePath = self ? sourcePath : (io.resolveImage(e.link, sourcePath)?.path ?? e.link);
     const newPath = await createOrReport(io, descriptionNotePath(sourcePath, imagePath, destDir), buildDescriptionNote({ imageLink: e.link, sourceName, date: io.date(), model: e.model, category: e.category, tags: e.tags, prose }, map));

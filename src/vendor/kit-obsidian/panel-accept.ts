@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.0, src/obsidian/panel-accept.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/obsidian/panel-accept.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: 3d-codeblocks `src/obsidian/panel-accept.ts:20-287` (Übernehmen im Prompt-Panel, Spec Modell per Prompt § 6.3/§ 5), dazu
 // `json-editor/src/obsidian/repair-flow.ts:70-76` (Anhangpfad nie überschreiben, Text und binär) — Kit-Kandidat aus der Extraktionsprüfung SVG Studio
 // (2026-11-02, Gegenleser K6). Das Format steckt in `AcceptSpec` (Zaun-Sprache, Berechnung, Prüfung, Haken vor dem Schreiben), die Texte in
@@ -69,7 +69,9 @@
 
 import { MarkdownView, TFile, type App } from "obsidian";
 import type { ChangeFeedback, ChangeReviewHook, ChangeReviewRequest } from "../kit/change-review";
+import { resolveAll } from "../kit/critic-markup";
 import type { ProposalScope } from "../kit/critic-proposal";
+import { quietMarks, quietNewMarks, unquietMarks } from "../kit/quiet-marks";
 import { BlockChangedError, provesPlace, writeBlockBody, type WritePorts } from "../kit/block-writer";
 import { replaceFenceBody } from "../kit/fence-body";
 import { editAtomic, readNoteText, sameNoteText, swapNote } from "../kit/note-edit";
@@ -164,7 +166,7 @@ export interface AcceptSpec {
   /** Sprache des Zauns, in dem der Block steht (`"svg"`); der Fingerabdruck prüft sie mit. Seit Welle 38 (K2) optional: ein Spec, der nur Datei, Markierung oder neue Notiz beschreibt (lingotuner), braucht
    *  keinen Zaun. Für ein Block-Ziel (Block ersetzen, `where: "block"`) bleibt er Pflicht: fehlt er dort (oder `wrap`), schreibt `acceptPanel` nichts und meldet `strings.noFence` (kein Schreiben ohne Zaun). */
   fenceLang?: string;
-  /** Der Block, wie er in die Notiz kommt (Zaun samt Sprache). Seit Welle 38 optional, wie `fenceLang` (für Block-Ziele Pflicht). */
+  /** Der Block, wie er in die Notiz kommt (Zaun samt Sprache). `text` ist schon durch `quiet-marks` gegangen, darum kümmert sich kein Spec. Seit Welle 38 optional, wie `fenceLang` (für Block-Ziele Pflicht). */
   wrap?(text: string): string;
   /** Seit 0.111.0, für `where: "note"`: die neue Notiz. `folder` vault-relativ (`""` = Wurzel, `.` und `..` werden abgelehnt), `name` ohne `.md`; ein belegter Name bekommt ` 2`, ` 3` … (`createNote`). Kein Verweis, kein Schnappschuss. */
   newNote?: (text: string) => { folder: string; name: string; content: string };
@@ -174,8 +176,13 @@ export interface AcceptSpec {
   onCreated?(path: string): void | Promise<void>;
   /** Neue Anhangdatei für das Ziel `new`; fehlt sie, kennt der Spec nur den Block. `reference` baut den Verweis aus dem Linktext. */
   newFile?: (text: string) => { name: string; content: string | ArrayBuffer; reference: (linktext: string) => string };
-  /** Der Text, den die Übernahme schreibt, aus dem Text des Ziels JETZT (`null` für das Ziel `new`). Alles oder nichts. */
-  compute(current: string | null): { ok: true; text: string } | { ok: false; problem: string };
+  /** Der Text, den die Übernahme schreibt, aus dem Text des Ziels JETZT (`null` für das Ziel `new`). Alles oder nichts. `around` (nur Ziel `selection`): was in der Notiz vor und hinter der
+   *  Markierung steht, ohne BOM und mit LF. */
+  compute(current: string | null, around?: { before: string; after: string }): { ok: true; text: string } | { ok: false; problem: string };
+  /** Nur bestehende Ziele (`file`, `block`, `selection`), nur wenn die Prüfung etwas anderes zurückgibt als den Vorschlag (einzelne Änderungen abgelehnt): der gemischte Text, `current` und `around` wie bei
+   *  `compute`. Für Regeln, die am ganzen Text hängen und die `compute` nur für den Vorschlag anwenden konnte. Läuft vor `checkWrite` und vor dem Schreiben; ein ganz angenommener Vorschlag
+   *  bleibt Zeichen für Zeichen, was `compute` lieferte, ebenso einer, der mit Änderungsmarken in die Notiz geht. */
+  settle?(text: string, current: string, around?: { before: string; after: string }): string;
   /** Letzte Prüfung des fertigen Textes; ein Problem verhindert das Schreiben. */
   checkWrite?(text: string): string | null;
   /** Vor dem Überschreiben einer bestehenden Datei (`file-snapshot`); wirft → nichts wird geschrieben. */
@@ -342,7 +349,7 @@ export async function locateBlock(ports: WritePorts, t: BlockTarget, lang: strin
 export async function readBlockText(ports: WritePorts, t: BlockTarget, lang: string): Promise<string | null> {
   try {
     const found = await locateBlock(ports, t, lang);
-    return "fence" in found ? found.fence.body : null;
+    return "fence" in found ? unquietMarks(found.fence.body) : null;
   } catch {
     return null;
   }
@@ -461,6 +468,14 @@ const withFeedback = (outcome: AcceptOutcome, feedback: ChangeFeedback[]): Accep
 /** Die Prüfung nahm nichts an: das Ziel bleibt, die Runden auch (`ok: false`, sonst verwürfe der Halter sie). */
 const nothingTaken = (env: AcceptEnv, feedback: ChangeFeedback[]): AcceptOutcome => withFeedback({ ok: false, message: env.strings.reviewCancelled ?? ACCEPT_STRINGS_EN.reviewCancelled, review: "cancel" }, feedback);
 
+/** Der geprüfte Text, wie er geschrieben wird: gemischt aus Altem und Neuem geht er noch einmal durch den Spec (`settle`). */
+function settled(spec: AcceptSpec, text: string, proposal: string, current: string, around?: { before: string; after: string }): string {
+  if (spec.settle === undefined || sameNoteText(text, proposal)) return text;
+  // „In der Notiz prüfen“ gibt den ganzen Vorschlag mit Änderungsmarken zurück. Entschieden wird dort erst in der Notiz, und „Ablehnen“ muss genau den alten Text ergeben.
+  if (sameNoteText(resolveAll(text, "accept"), proposal)) return text;
+  return spec.settle(text, current, around);
+}
+
 async function acceptIntoBlock(env: AcceptEnv, spec: AcceptSpec, t: BlockTarget, heard: ChangeFeedback[]): Promise<AcceptOutcome> {
   const { strings } = env;
   const fenceSpec = fenceOf(spec);
@@ -471,8 +486,12 @@ async function acceptIntoBlock(env: AcceptEnv, spec: AcceptSpec, t: BlockTarget,
   // Ein Block hinter einem Listenmarker (`- ```svg`) wird gelesen (Vorschau, `retarget`), aber nicht beschrieben: `Fence` trägt den Einzug des Punkts nicht, der Schreiber prüft die Öffnungszeile und
   // würfe `BlockChangedError`, nachdem der Schnappschuss schon liegt. Die Prüfung steht vor `compute`, `checkWrite` und `beforeWrite`: kein Schnappschuss, kein Schreiben, eine ehrliche Meldung.
   if (!OPENS_WITH_FENCE.test(text.split(/\r?\n/)[fence.openLine] ?? "")) return { ok: false, message: strings.blockInList ?? BLOCK_IN_LIST_TEXT.en };
-  const result = spec.compute(fence.body);
-  if (!result.ok) return { ok: false, message: strings.notApplied(result.problem) };
+  const computed = spec.compute(unquietMarks(fence.body));
+  if (!computed.ok) return { ok: false, message: strings.notApplied(computed.problem) };
+  // Was dazukam, bleibt Text, auch wenn das Plugin auf einem anderen Gerät aus ist und der Block als Quelltext dasteht. Eigene Befehle des Nutzers bleiben.
+  // Zeilenenden zuerst: der Schreiber nimmt ein einzelnes CR heraus, danach stünde eine Marke da, die hier noch keine war.
+  const plain = computed.text.replace(/\r\n?/g, "\n");
+  const result = { text: quietNewMarks(plain, fence.body) };
   // Wiedergefundener Block: auch ohne Schreiben bekommt der Aufrufer die neue Lage, sonst sucht das Panel in der nächsten Runde wieder an der alten Stelle.
   const moved: BlockTarget | undefined = found.relocated ? { ...t, lineStart: fence.openLine, lineEnd: fence.closeLine, body: fence.body, seen: text } : undefined;
   if (normBody(result.text) === normBody(fence.body)) return moved ? { ok: true, message: strings.unchanged, retarget: moved } : { ok: true, message: strings.unchanged };
@@ -483,11 +502,13 @@ async function acceptIntoBlock(env: AcceptEnv, spec: AcceptSpec, t: BlockTarget,
   const refused = check(result.text);
   if (refused) return refused;
   // Die Prüfung sieht den Vorschlag mit demselben Zeilenende am Schluss wie den Rumpf (sonst wäre ein bloßer Schlussumbruch eine eigene Änderung).
-  const proposal = normBody(result.text) + (fence.body.endsWith("\n") ? "\n" : "");
-  const reviewed = await reviewProposal(env, spec, { before: fence.body, after: proposal, label: t.label, path: t.path, scope: { kind: "block" } }, check, heard);
+  const end = fence.body.endsWith("\n") ? "\n" : "";
+  const proposal = quietNewMarks(normBody(plain) + end, fence.body);
+  const reviewed = await reviewProposal(env, spec, { before: unquietMarks(fence.body), after: normBody(plain) + end, label: t.label, path: t.path, scope: { kind: "block" } }, check, heard);
   if (reviewed.stop) return reviewed.stop;
   // Nach einer Prüfung wird geschrieben, was sie zeigte; ohne sie derselbe Vorschlag (Schluss-Umbruch wie der Rumpf, nie eine Leerzeile vor dem Zaun), damit beide Wege dieselbe Datei erzeugen.
-  const written = reviewed.asked ? reviewed.text : proposal;
+  // Geschützt wird das Ergebnis der Prüfung, nicht der Vorschlag: Nimmt der Nutzer nur einen Teil an, stünde sonst der Anfang seines Befehls vor fremdem Inhalt.
+  const written = reviewed.asked ? quietNewMarks(settled(spec, reviewed.text, normBody(plain) + end, unquietMarks(fence.body)), fence.body) : proposal;
   let current = { fence, text };
   if (reviewed.asked) {
     if (normBody(written) === normBody(fence.body)) return nothingTaken(env, reviewed.feedback);
@@ -532,10 +553,11 @@ async function acceptIntoFile(env: AcceptEnv, spec: AcceptSpec, t: Extract<Targe
   if (refused) return refused;
   const reviewed = await reviewProposal(env, spec, { before: seen, after: result.text, label: t.label, path: t.path, scope: { kind: "file" } }, check, heard);
   if (reviewed.stop) return reviewed.stop;
-  const next = reviewed.text;
+  let next = reviewed.text;
   let current = seen;
   if (reviewed.asked) {
     if (sameNoteText(next, seen)) return nothingTaken(env, reviewed.feedback);
+    next = settled(spec, next, result.text, seen);
     const again = check(next);
     if (again) return withFeedback(again, reviewed.feedback);
     // Der Dialog dauert: ein inzwischen geändertes Ziel wird nicht überschrieben, und der Schnappschuss trägt den Stand von jetzt.
@@ -554,7 +576,7 @@ async function acceptIntoFile(env: AcceptEnv, spec: AcceptSpec, t: Extract<Targe
 }
 
 /** Die Markierung als Stelle für eine Prüfung in der Notiz (`critic-proposal`): die Notiz in der Form des Editors (ohne BOM, LF) und die Offsets darin. */
-function selectionScope(note: string, from: EditorPos, to: EditorPos): ProposalScope | undefined {
+function selectionScope(note: string, from: EditorPos, to: EditorPos): Extract<ProposalScope, { kind: "selection" }> | undefined {
   const plain = (note.startsWith("\uFEFF") ? note.slice(1) : note).replace(/\r\n/g, "\n");
   const a = offsetOfPos(plain, from);
   const b = offsetOfPos(plain, to);
@@ -563,7 +585,7 @@ function selectionScope(note: string, from: EditorPos, to: EditorPos): ProposalS
 
 /** Ziel `selection` (seit 0.111.0, B1): die markierte Spanne ersetzen. Reihenfolge wie beim Block: Lesemodus, Datei, Fingerabdruck (an der Stelle, sonst genau einmal woanders:
  *  `relocated`, nur wenn ganze Zeilen darüber dazukamen oder wegfielen und `t.noteLines` gesetzt ist: code-kit `locateSpan`), `compute(markierter Text)`, `checkWrite`, Schnappschuss mit dem ganzen Notiztext, dann `editAtomic` (offener Quell-Editor mit Strg+Z, sonst `vault.process`) mit einer
- *  zweiten Prüfung der Spanne im selben Zug: hat sie sich dazwischen geändert, `noteChanged`, nichts geschrieben. `compute` bekommt die Markierung, nicht die Notiz, und liefert den Text für
+ *  zweiten Prüfung der Spanne im selben Zug: hat sie sich dazwischen geändert, `noteChanged`, nichts geschrieben. `compute` bekommt die Markierung, als zweites den Rest der Notiz zum Lesen, und liefert den Text für
  *  die Spanne; Leerraum an den Rändern bewahrt der Aufrufer (`splitSelectionAffix`, code-kit `editor-span`). Lesemodus lehnt auch bei `readingMode: "append"` ab: eine Markierung im
  *  Lesemodus gibt es nicht (geprüft über alle Blätter und noch einmal im Schreibzug). `retarget`: die Spanne des geschriebenen Textes, er selbst als Fingerabdruck, die neue Zeilenzahl
  *  (die nächste Runde arbeitet auf ihm weiter); ein leeres Ergebnis löscht die Markierung und hat kein `retarget`.
@@ -582,7 +604,9 @@ async function acceptIntoSelection(env: AcceptEnv, spec: AcceptSpec, t: Selectio
   const seen = await readNoteText(env.ports, t.path);
   const found = locateSpan(seen, t.from, t.to, t.text, t.noteLines);
   if ("problem" in found) return { ok: false, message: found.problem === "moved" ? (strings.selectionMoved ?? ACCEPT_STRINGS_EN.selectionMoved) : (strings.selectionChanged ?? ACCEPT_STRINGS_EN.selectionChanged) };
-  const result = spec.compute(t.text);
+  const scope = selectionScope(seen, found.from, found.to);
+  const around = scope === undefined ? undefined : { before: scope.note.slice(0, scope.from), after: scope.note.slice(scope.to) };
+  const result = spec.compute(t.text, around);
   if (!result.ok) return { ok: false, message: strings.notApplied(result.problem) };
   const moved: Target | undefined = found.relocated ? { ...t, from: found.from, to: found.to } : undefined;
   const lf = (x: string): string => x.replace(/\r\n/g, "\n");
@@ -590,13 +614,13 @@ async function acceptIntoSelection(env: AcceptEnv, spec: AcceptSpec, t: Selectio
   const check = (next: string): AcceptOutcome | null => refuse(env, spec, next);
   const refused = check(result.text);
   if (refused) return refused;
-  const scope = selectionScope(seen, found.from, found.to);
   const reviewed = await reviewProposal(env, spec, { before: t.text, after: result.text, label: t.label, path: t.path, ...(scope === undefined ? {} : { scope }) }, check, heard);
   if (reviewed.stop) return reviewed.stop;
-  const next = reviewed.text;
+  let next = reviewed.text;
   let current = seen;
   if (reviewed.asked) {
     if (lf(next) === lf(t.text)) return nothingTaken(env, reviewed.feedback);
+    next = settled(spec, next, result.text, t.text, around);
     const again = check(next);
     if (again) return withFeedback(again, reviewed.feedback);
     // Der Dialog dauert: eine inzwischen geänderte Notiz wird nicht beschrieben, und der Schnappschuss trägt den Stand von jetzt.
@@ -648,7 +672,7 @@ async function acceptAsNew(env: AcceptEnv, spec: AcceptSpec, whereGiven?: "block
     where = setting === "ask" ? (env.choose ? await env.choose() : "block") : setting;
     if (where === null) return { ok: false, message: strings.cancelled };
   }
-  return where === "block" ? insertAsBlock(env, spec, result.text, note) : createAsFile(env, spec, result.text, note);
+  return where === "block" ? insertAsBlock(env, spec, quietMarks(result.text.replace(/\r\n?/g, "\n")), note) : createAsFile(env, spec, result.text, note);
 }
 
 /** Text ans Ende der Notiz hängen (Lesemodus), mit Leerzeile davor, in den Zeilenenden der Notiz. Endet die Notiz in einem nie geschlossenen Zaun, würde der
