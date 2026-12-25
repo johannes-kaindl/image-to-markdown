@@ -42,7 +42,13 @@
         "endpoint-origin",
         "image-message",
         "visible-path",
-        "mermaid-verdict"
+        "mermaid-verdict",
+        "edit-confirmed",
+        "editor-write",
+        "llm-settings",
+        "marked-path",
+        "round-model",
+        "strict-text"
       ],
       "rewrite": [
         [
@@ -140,7 +146,10 @@
         "chat-archive-strings",
         "chat-history",
         "json-value",
-        "run-exclusive"
+        "run-exclusive",
+        "placeholder",
+        "read-value",
+        "visible-line"
       ]
     },
     {
@@ -261,7 +270,16 @@
         "number-setting",
         "prompt-history",
         "prompt-history-types",
-        "prompt-images-types"
+        "prompt-images-types",
+        "edit-note",
+        "function-models-setting",
+        "note-flush",
+        "note-settled",
+        "plugin-dir",
+        "settings-file-notices",
+        "short-name",
+        "transport-error-texts",
+        "trash-path"
       ],
       "rewrite": [
         [
