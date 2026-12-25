@@ -48,7 +48,8 @@
         "llm-settings",
         "marked-path",
         "round-model",
-        "strict-text"
+        "strict-text",
+        "quiet-code"
       ],
       "rewrite": [
         [

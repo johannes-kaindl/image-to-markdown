@@ -23,6 +23,7 @@ All notable changes to this project are documented here. The format is based on 
 - If the server refuses a request without an image (embedded PDF text, refining) with HTTP 400, the message no longer blames a model that cannot read images.
 - If the notes were not handed over because Vault Crews cannot read its settings, a notice says so.
 - If you give a file the name of a deleted file, it keeps its own earlier versions, and those of the deleted one are marked “probably an earlier file of this name”.
+- An answer you export from the request history as a note stays plain text there, and a request with an open code fence no longer runs into the answer.
 - An entry in the request history without a request is named after its target instead of “Untitled request”.
 - If the chosen endpoint no longer exists, the line below the model says so instead of showing an internal ID.
 - While the LLM Endpoint Manager is turned on but cannot read its settings, nothing is sent to an older address stored in this plugin.
