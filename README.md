@@ -154,6 +154,8 @@ Open **Settings → Community plugins → Image to Markdown**. The settings star
 
 On the **Connection** page the settings show a **connection status** indicator with a **"Test connection"** button, and a **"Vision capability"** row with a **"Test vision"** button that confirms whether the selected model can actually read images — see the [manual reference](https://github.com/johannes-kaindl/image-to-markdown/blob/main/docs/manual/reference.md#vision-capability-detection).
 
+The same page has a folded group **"Model per function"**: pick a separate model for describing images and one for pages with embedded PDF text. No image is sent for embedded PDF text, so a text model is enough there. A model you pick applies to the endpoint you picked it for; at another endpoint the function uses the model of the plugin. Without a choice everything uses the model of the plugin.
+
 ## Command line
 
 The plugin adds commands to Obsidian's command line interface (it has to be switched on in Obsidian's general settings; the interface exists since Obsidian 1.12.2, and this plugin needs 1.16.2 anyway). They run as `obsidian <command>`, work against the running desktop app and answer in English (an error text that comes from the model server is passed on in the language of the app). Put `vault=<name>` **in front of** the command to pick a vault: a plugin command in a vault that is not the default vault is reached only that way, without it the CLI answers `Error: Command … not found`. Add `format=json` for scripts and read `ok` in that answer: the exit code of the CLI is 0 for errors too (`obsidian-shell run` turns such an answer into exit code 20).

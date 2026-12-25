@@ -4,6 +4,37 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Added
+
+- “Model per function” in the connection settings: describing images and reading embedded PDF text can each use a model of their own. No image is sent for PDF text, so a text model is enough. The choice applies to the endpoint it was made for.
+- The panel names the model that answered each round, and the request history shows it next to the date.
+
+### Changed
+
+- If `data.json` is there but cannot be read (damaged or half synced), the plugin does not start. Until now it started with default settings. The file stays as it is. A notice names it and offers “Start over with default settings”, which keeps the damaged file under another name. As soon as a readable version arrives, for example from Obsidian Sync, the plugin starts by itself.
+- A new installation starts with `http://127.0.0.1:1234` instead of `localhost`, which some local servers do not answer on macOS. Saved endpoints stay as they are.
+
+### Fixed
+
+- If Obsidian saves an open note at the moment the plugin writes into it, for example because you switch to another note, a result written into the note, the replaced image link and changed properties are no longer lost. Until now they could be missing from the note although they had been reported as done.
+- A note that is not stored as UTF-8 text, for example in Latin-1, is no longer changed, and the message says why. Until now writing a result replaced its umlauts and other special characters for good.
+- Writing a result beside a numbered list no longer changes the numbers of your own lines. Until now `24. December` could become `6. December`.
+- A change that shortens the properties of an open note, or that concerns the property your cursor is in, now reaches the note.
+- If the server refuses a request without an image (embedded PDF text, refining) with HTTP 400, the message no longer blames a model that cannot read images.
+- If the notes were not handed over because Vault Crews cannot read its settings, a notice says so.
+- If you give a file the name of a deleted file, it keeps its own earlier versions, and those of the deleted one are marked “probably an earlier file of this name”.
+- An entry in the request history without a request is named after its target instead of “Untitled request”.
+- If the chosen endpoint no longer exists, the line below the model says so instead of showing an internal ID.
+- While the LLM Endpoint Manager is turned on but cannot read its settings, nothing is sent to an older address stored in this plugin.
+- A model server that accepts the connection but never answers no longer holds up the first request for minutes.
+- In a German interface, a refused or failed connection is explained in a German sentence that names the cause.
+- If a settings change cannot be saved, for example on a full disk, a notice says so. Until now it was lost without a message when Obsidian closed.
+- Command line: a control character in an answer can no longer clear the terminal or cover earlier lines.
+
+### Security
+
+- Text from a model is made safe more strictly before it is shown or saved.
+
 ## [0.43.0] — 2026-12-24
 
 ### Added
