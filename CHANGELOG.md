@@ -31,6 +31,9 @@ All notable changes to this project are documented here. The format is based on 
 - In a German interface, a refused or failed connection is explained in a German sentence that names the cause.
 - If a settings change cannot be saved, for example on a full disk, a notice says so. Until now it was lost without a message when Obsidian closed.
 - Command line: a control character in an answer can no longer clear the terminal or cover earlier lines.
+- Transcripts, descriptions and the properties of the note (category, tags, model, names of image and source note) stay plain text for other plugins too. In rare places the note carries an invisible character (U+2060). Everything else is written as before.
+- If the plugin changes an open note in several places at once, the cursor stays where you are typing, also in a table cell. Until now what you typed next could end up in the wrong place or get lost.
+- In the list of earlier versions, the text of a row sits in the middle of the row.
 
 ### Security
 
