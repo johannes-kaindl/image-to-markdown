@@ -1,4 +1,4 @@
-// vendored from code-kit@0.145.0, src/ts/pure/chat-archive-store.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.148.1, src/ts/pure/chat-archive-store.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** The store of the chat history: one `.json` per chat in a vault folder, through a narrow adapter (`app.vault.adapter` satisfies it).
  *  **No `obsidian` import** (decision of the master F-G2, 2026-10-27): adapter, clock and `normalizePath` come as parameters, so that
  *  Koda uses the same store with `payloadType: "koda-log/1"`. The dialog (`SuggestModal`) and the settings rows live in their own files
@@ -122,7 +122,7 @@ export interface ChatArchive {
 export type ChatArchiveFolderCheck = { ok: true; folder: string } | { ok: false; reason: string };
 
 /** The folder from a setting: empty (only whitespace) counts as the default, a trailing slash is forgiven. Invalid: absolute, `..`, a `.` segment,
- *  backslash, empty segment, a folder starting with `.` (Obsidian neither shows nor syncs hidden folders), the config folder. */
+ *  backslash, empty segment, a segment starting with `.` at any level (Obsidian neither shows nor syncs hidden folders), the config folder. */
 export function checkChatArchiveFolder(raw: string, defaultFolder: string, configDir?: string): ChatArchiveFolderCheck {
   const trimmed = raw.trim();
   let value = defaultFolder;
@@ -133,8 +133,8 @@ export function checkChatArchiveFolder(raw: string, defaultFolder: string, confi
   }
   const r = checkRelPath(value);
   if (!r.ok) return { ok: false, reason: r.problem };
+  if (r.segments.some((s) => s.startsWith("."))) return { ok: false, reason: "hidden" };
   const first = r.segments[0] ?? "";
-  if (first.startsWith(".")) return { ok: false, reason: "hidden" };
   if (configDir !== undefined && configDir !== "" && first.toLowerCase() === configDir.toLowerCase()) return { ok: false, reason: "config-dir" };
   return { ok: true, folder: r.path };
 }

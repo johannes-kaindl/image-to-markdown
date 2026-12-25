@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/obsidian/prompt-images-types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/obsidian/prompt-images-types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Typen der Naht zwischen `buildPromptPanel` und der Bildwahl (`prompt-images`). Eigene Datei, damit der Rahmen nur sie importiert: ein Träger ohne Bildwahl vendort weder deren Code noch deren CSS. */
 import type { App } from "obsidian";
 

@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.167.0, src/pure/endpoint-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/pure/endpoint-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { normalizeEndpoint } from "./endpoint";
 import { hydrateEndpointSecrets, resolveActiveEndpointConfig, type EndpointConfig } from "./endpoint_config";
 import { mayCarryCredentials } from "./loopback";
 import type { SecretStore } from "./secrets";
@@ -97,6 +98,14 @@ export function isLlmEndpointManagerApi(x: unknown): x is LlmEndpointManagerApi 
   return METHODS.every((m) => typeof o[m] === "function");
 }
 
+const noAnswer = { error: "unreachable" } as const;
+/** Was der Manager zeigt, solange er seine Einstellungen nicht gelesen hat: er ist da und nennt keinen Endpunkt. Fehlte die Schnittstelle, läse ein Abnehmer „kein Manager“ und schickte seinen Text an die alte lokale Liste, also an einen
+ *  Endpunkt, den dort niemand mehr gewählt hat. Sie hängt am Manager selbst (`waitingApi` in `external-settings`), damit sie auch Abnehmer mit einem älteren Kit schützt. */
+export const WAITING_ENDPOINT_MANAGER: LlmEndpointManagerApi = {
+  version: 1, list: () => [], get: () => null, on: () => () => undefined,
+  resolve: () => Promise.resolve(noAnswer), materialize: () => Promise.resolve(noAnswer), models: () => Promise.resolve(noAnswer), importEndpoints: () => Promise.resolve(noAnswer),
+};
+
 export interface EndpointChoice { endpointId?: string; model?: string }
 
 /** Ein wählbarer Endpunkt in der Modellzeile (seit 0.87.0): `id` und `label` des Managers, `defaultModel` für „Standard (…)“ in seiner Gruppe. Liegt hier und nicht in `model-bar` (seit Welle 35): `llm-connection` braucht den Typ für `endpoints()`,
@@ -176,6 +185,13 @@ export interface EndpointSourceResult {
    *  und die `id` ein nicht-leerer String ist (Formprüfung statt Vertrauen: ein Fremdplugin liefert vielleicht keine). Lokal, ohne `config` und ohne brauchbare `id` fehlt es: unbekannt bleibt unbekannt, nie geraten
    *  (Welle 34, Paket 9; vorher erriet jede Verbindung den Endpunkt aus `list()` und band bei einem unerreichbaren ersten Eintrag den falschen). */
   endpointId?: string;
+}
+
+/** Kennung des aufgelösten Endpunkts, für alles, was nur an diesem einen gilt (ein Modellname): die ID beim Endpoint Manager, ohne ihn die
+ *  Adresse der lokalen Zeile (deren `id` gibt es nur mit Schlüssel). `undefined`, wenn der Manager keine brauchbare ID liefert oder keiner aufgelöst ist. */
+export function endpointKeyOf(r: Pick<EndpointSourceResult, "kind" | "config" | "endpointId">): string | undefined {
+  if (!r.config) return undefined;
+  return (r.kind === "manager" ? r.endpointId : normalizeEndpoint(r.config.url)) || undefined;
 }
 
 /** Familie und gesendete Schreibweise eines Modells. `aliasOf` wird genau EINMAL aufgelöst —

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/obsidian/prompt-panel-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/obsidian/prompt-panel-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Verdrahtung des Halters eines Auftrags-Fensters (K9, Welle 36): der Halter-Kern aus code-kit (`createPanelHost`, vendort aus `panel-host`) plus das, was ein Plugin im Obsidian-Raum
 // dazu braucht, wenn das Fenster zu ist: ein Eintrag in der Statusleiste und eine Meldung am Ende des Laufs. Der Kern bleibt ohne `obsidian`; hier hängt es dran.
 //
@@ -21,8 +21,10 @@
 // Einstellungszeile: `buildStatusBarSetting` (Kit) ruft in `onChange` `host.setStatusBarVisible(v)` und speichert.
 
 import { Component, Notice, Platform, type Plugin } from "obsidian";
-import { createPanelHost, type HostEvent, type PanelHost, type PanelHostOptions } from "../kit/panel-host";
+import { createPanelHost, type HostEvent, type HostRunCall, type HostRunResult, type PanelHost, type PanelHostOptions } from "../kit/panel-host";
 import type { PanelSession } from "../kit/panel-session";
+import { activeRound } from "../kit/rounds";
+import { stampRoundModel } from "../kit/round-model";
 import { resolvePromptPanelStrings, type PromptPanelStrings } from "./prompt-panel-strings";
 import { createStatusBarItem } from "./status-bar-item";
 
@@ -48,10 +50,25 @@ export interface PromptPanelHost<S extends PanelSession<unknown>> extends PanelH
   unloading(): boolean;
 }
 
+type Exec<S> = (call: HostRunCall<S>) => Promise<HostRunResult<S>>;
+
+/** Trägt in die neue Runde eines Laufs das Modell ein, das sie beantwortet hat. Nur wenn der Lauf wirklich gefragt hat (`io.start()`): eine Runde ohne Anfrage nennt kein Modell. */
+function stamped<S extends PanelSession<unknown>>(exec: Exec<S>): Exec<S> {
+  return async (call) => {
+    let asked = false;
+    const res = await exec({ ...call, io: { ...call.io, start: () => { asked = true; call.io.start(); } } });
+    if (res.ok && asked) {
+      const round = activeRound(res.session.rounds);
+      if (!call.session.rounds.rounds.includes(round)) stampRoundModel(round, call.model);
+    }
+    return res;
+  };
+}
+
 export function createPromptPanelHost<S extends PanelSession<unknown>>(o: PromptPanelHostOptions<S>, initial?: S): PromptPanelHost<S> {
   const st = resolvePromptPanelStrings({ lang: o.lang, ...o.strings });
   const core = createPanelHost<S>(
-    { fresh: o.fresh, run: o.run, model: o.model, strings: { running: st.running, aborted: st.aborted, noEndpoint: st.noEndpoint } },
+    { fresh: o.fresh, run: stamped(o.run), model: o.model, strings: { running: st.running, aborted: st.aborted, noEndpoint: st.noEndpoint } },
     initial,
   );
   let frames = 0;
@@ -132,6 +149,8 @@ export function createPromptPanelHost<S extends PanelSession<unknown>>(o: Prompt
 
   const host: PromptPanelHost<S> = {
     ...core,
+    start: (instruction, exec) => core.start(instruction, exec === undefined ? undefined : stamped(exec)),
+    enqueue: (targets, options) => core.enqueue(targets, options?.exec === undefined ? options : { ...options, exec: stamped(options.exec) }),
     subscribe(listener) {
       if (destroyed) return () => undefined;
       const off = core.subscribe(listener);

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/obsidian/non-utf8-linkers.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/obsidian/non-utf8-linkers.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: obsidian-kit selbst (Welle 44, Posten a2; Task „Verschieben schreibt verlinkende Nicht-UTF-8-Notizen neu und zerstört Umlaute“). Träger: `apps/vault-crews/obsidian/vault-port`
 // (Vorprüfung von `note.move`) und `obsidian/run-snapshot` (Vorprüfung beim Zurückschieben eines Zugs).
 //
@@ -11,7 +11,7 @@
 
 import type { App } from "obsidian";
 import { linkSourcesTo, type ResolvedLinks } from "../kit/link-sources";
-import { strictText } from "./file-snapshot";
+import { strictText } from "../kit/strict-text";
 
 /**
  * Die Pfade der Notizen, die auf `path` verweisen und deren Bytes kein gültiges UTF-8 sind (sortiert). Eine Quelle, die nicht lesbar ist, gilt als nicht prüfbar und steht ebenfalls in der Liste:

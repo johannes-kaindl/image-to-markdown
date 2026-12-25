@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/obsidian/crew-handover.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/obsidian/crew-handover.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Die Übergabe-Hülle zur Crews-API von vault-crews (Welle 40, kw40d; Spec vault-crews „Plugin-API für vault-crews“ 2026-11-14, Abschnitt Kit-Bausteine; Vertrag `pure/vault-crews-source`).
 //
 // Ein erzeugendes Plugin (image-to-markdown als erster Konsument, später jedes, das Notizen anlegt) übergibt eine frisch geschriebene Notiz an die Crew, die der Nutzer in seiner Einstellung gewählt
@@ -14,15 +14,16 @@
 // - **Pakete:** `run` nimmt höchstens `CREWS_MAX_NOTES` (20) Pfade. Ein Vorgang des Verbrauchers („alle schreiben“) kann mehr Notizen anlegen; die Hülle teilt die Liste in Pakete und ruft `run` je Paket nacheinander,
 //   statt jedem Verbraucher das Aufteilen zu überlassen. `ticket` ist das erste, `tickets` alle; bricht ein späteres Paket ab, bleibt `handed: true` (die ersten Pakete laufen), und `skipped` nennt Grund und die
 //   nicht übergebenen Pfade. Doppelte und leere Pfade fallen vorher weg (der Vertrag lässt einen identischen wartenden Eintrag ohnehin nicht doppelt zu).
-// - **Anzeige:** `crewHandoverNotice` liefert die Notice je Grund in EN oder DE (Vorgabe EN, `{ lang: "de" }`), `null` für die stillen Gründe `no-crew-chosen`, `no-plugin` und `no-notes`. Ein Verbraucher schreibt
+// - **Anzeige:** `crewHandoverNotice` liefert die Notice je Grund in EN oder DE (Vorgabe EN, `{ lang: "de" }`), `null` für die stillen Gründe `no-crew-chosen`, `no-plugin` und `no-notes`. Ein eingeschaltetes vault-crews, das auf eine lesbare Einstellungsdatei wartet, ist `waiting` und nicht still: die Crew ist gewählt, die Notiz bleibt liegen. Ein Verbraucher schreibt
 //   keine eigenen Texte je Grund (so wie `pseudonymizer-call-strings`); die `message` einer API-Antwort steht daneben in `message`, wird aber nicht gezeigt, weil sie die Sprache des Plugins ist.
 
 import { errorMessage } from "../kit/error-message";
-import { CREWS_MAX_NOTES, type CrewsApiErrorCode } from "../kit/vault-crews-source";
+import { CREWS_MAX_NOTES, VAULT_CREWS_PLUGIN_ID, type CrewsApiErrorCode } from "../kit/vault-crews-source";
 import { readCrewsApi } from "./capability-apis";
+import { pluginWaits } from "./plugin-api";
 
-/** Warum nichts (oder nicht alles) übergeben wurde. `no-crew-chosen`, `no-plugin` und `no-notes` sind still; die Codes der API stehen unverändert da, `failed` ist ein unbekannter Code oder eine unlesbare Antwort, `threw` ein Wurf. */
-export type HandOverReason = "no-crew-chosen" | "no-plugin" | "no-notes" | "failed" | "threw" | CrewsApiErrorCode;
+/** Warum nichts (oder nicht alles) übergeben wurde. `no-crew-chosen`, `no-plugin` und `no-notes` sind still; `waiting`: vault-crews ist eingeschaltet, kann aber seine Einstellungen nicht lesen; die Codes der API stehen unverändert da, `failed` ist ein unbekannter Code oder eine unlesbare Antwort, `threw` ein Wurf. */
+export type HandOverReason = "no-crew-chosen" | "no-plugin" | "no-notes" | "waiting" | "failed" | "threw" | CrewsApiErrorCode;
 
 export type HandOverOutcome =
   | {
@@ -54,7 +55,7 @@ function cleanNotes(notes: readonly unknown[] | null | undefined): string[] {
 
 /** Übergibt `notes` (Vault-Pfade der Notizen, die der Aufrufer gerade angelegt oder überschrieben hat, nie die Quellnotiz) an die Crew `crewId` von vault-crews. Wirft nie.
  *  - `crewId` leer, `null` oder `undefined`: `no-crew-chosen`, ohne die API zu lesen (der Normalfall, solange der Nutzer nichts gewählt hat).
- *  - keine Pfade übrig: `no-notes`. vault-crews nicht geladen, nicht von dieser Form oder Version: `no-plugin`.
+ *  - keine Pfade übrig: `no-notes`. vault-crews nicht geladen, nicht von dieser Form oder Version: `no-plugin`; eingeschaltet, aber im Warten auf seine Einstellungen (`pluginWaits`): `waiting`.
  *  - sonst `run` je Paket von höchstens `CREWS_MAX_NOTES` Pfaden; ein Fehlerwert beim ersten Paket ist `handed: false` mit dem Code der API, bei einem späteren `handed: true` mit `skipped`. */
 export async function handOverToCrew(app: unknown, crewId: string | null | undefined, notes: readonly string[], opts: { caller: string }): Promise<HandOverOutcome> {
   const id = typeof crewId === "string" ? crewId.trim() : "";
@@ -66,7 +67,7 @@ export async function handOverToCrew(app: unknown, crewId: string | null | undef
   let at = 0;
   try {
     const api = readCrewsApi(app);
-    if (api === null) return { handed: false, reason: "no-plugin" };
+    if (api === null) return { handed: false, reason: pluginWaits(app, VAULT_CREWS_PLUGIN_ID) ? "waiting" : "no-plugin" };
     for (; at < paths.length; at += CREWS_MAX_NOTES) {
       const chunk = paths.slice(at, at + CREWS_MAX_NOTES);
       const out: unknown = await api.run(id, { caller: opts.caller, notes: chunk });
@@ -93,6 +94,7 @@ export async function handOverToCrew(app: unknown, crewId: string | null | undef
 
 /** Die Notice-Texte je Grund. `lang` wählt die Fassung, einzelne Felder überlagern sie (Teil-Merge wie bei `LinkSettingsStringsOverride`). */
 export interface CrewHandoverStrings {
+  waiting: string;
   "invalid-input": string;
   "unknown-crew": string;
   "crew-invalid": string;
@@ -110,6 +112,7 @@ export interface CrewHandoverStrings {
 export interface CrewHandoverStringsOverride extends Partial<CrewHandoverStrings> { lang?: "en" | "de" }
 
 export const CREW_HANDOVER_STRINGS_EN: CrewHandoverStrings = {
+  waiting: "The notes were not handed over: vault-crews is turned on, but its settings file cannot be read.",
   "invalid-input": "The crew did not accept the notes.",
   "unknown-crew": "The chosen crew no longer exists. Choose another one in the settings.",
   "crew-invalid": "The chosen crew has an error in its file. Fix it in vault-crews or choose another one.",
@@ -125,6 +128,7 @@ export const CREW_HANDOVER_STRINGS_EN: CrewHandoverStrings = {
 };
 
 export const CREW_HANDOVER_STRINGS_DE: CrewHandoverStrings = {
+  waiting: "Die Notizen wurden nicht übergeben: vault-crews ist eingeschaltet, seine Einstellungsdatei ist aber nicht lesbar.",
   "invalid-input": "Die Crew hat die Notizen nicht angenommen.",
   "unknown-crew": "Die gewählte Crew gibt es nicht mehr. Wähle in den Einstellungen eine andere.",
   "crew-invalid": "Die gewählte Crew hat einen Fehler in ihrer Datei. Behebe ihn in vault-crews oder wähle eine andere.",

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/obsidian/panel-accept.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/obsidian/panel-accept.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: 3d-codeblocks `src/obsidian/panel-accept.ts:20-287` (Übernehmen im Prompt-Panel, Spec Modell per Prompt § 6.3/§ 5), dazu
 // `json-editor/src/obsidian/repair-flow.ts:70-76` (Anhangpfad nie überschreiben, Text und binär) — Kit-Kandidat aus der Extraktionsprüfung SVG Studio
 // (2026-11-02, Gegenleser K6). Das Format steckt in `AcceptSpec` (Zaun-Sprache, Berechnung, Prüfung, Haken vor dem Schreiben), die Texte in
@@ -45,6 +45,12 @@
 //   DAHINTER, `0:0` ist der Ausnahmefall (Strg+Pos1, Klick in den YAML-Text). Entscheidung „dahinter einfügen statt ablehnen“: Begründung im CHANGELOG 0.79.2.
 // - **Lesemodus:** `view.editor` ist dort nicht der Puffer, den Obsidian zeigt; ein `replaceRange` verpuffte lautlos. `readingMode: "refuse"` lehnt ab,
 //   `"append"` hängt den Text am Notizende über `vault.process` an und sagt das in der Meldung.
+// - **Notizwechsel:** Die Notiz ist die vom Klick. Bis dort etwas eingefügt wird, kann im selben Tab eine andere stehen, oder Obsidian sichert die alte noch und leert danach den Editor. Im Quellmodus wartet das Modul
+//   deshalb die Ansicht ab (`note-settled`) und schreibt nur, wenn die Notiz dann noch dort zum Bearbeiten steht. Sonst wird nichts eingefügt: Ein Block endet als `ok: false` (`noteSwitched`, die Runden bleiben),
+//   eine neue Datei bleibt bestehen, und die Meldung nennt ihren Pfad ohne Verweis (`savedFileNoReference`, `note-changed`).
+// - **Nur Text in UTF-8 (Welle 50, Urteil 56):** Jeder Weg in eine vorhandene Datei schreibt sie im Ganzen neu, auch Block, Markierung, Anhängen und das Einfügen in den offenen Editor. Eine Datei in Latin-1 oder UTF-16
+//   liest Obsidian mit Ersatzzeichen, und die stünden danach statt der Umlaute in der Datei und im Stand davor. Deshalb gehen vor allem anderen ihre Bytes durch `strictText`: Kein UTF-8 heißt Ablehnung (`notText`), ohne
+//   Dialog, ohne Schnappschuss, ohne Schreiben. Lassen sich die Bytes nicht lesen, wird auch nichts geschrieben (`couldNotApply`).
 // - **`compute` und die Meldungen:** `problem` aus `compute` (etwa aus `acceptChain` von code-kit `panel-session`, dessen Probleme englisch sind) geht
 //   unverändert durch `strings.notApplied(problem)`; das Modul übersetzt oder verändert es nicht.
 //
@@ -64,12 +70,14 @@
 import { MarkdownView, TFile, type App } from "obsidian";
 import type { ChangeFeedback, ChangeReviewHook, ChangeReviewRequest } from "../kit/change-review";
 import type { ProposalScope } from "../kit/critic-proposal";
-import { BlockChangedError, writeBlockBody, type WritePorts } from "../kit/block-writer";
+import { BlockChangedError, provesPlace, writeBlockBody, type WritePorts } from "../kit/block-writer";
+import { replaceFenceBody } from "../kit/fence-body";
 import { editAtomic, readNoteText, sameNoteText, swapNote } from "../kit/note-edit";
 import { ensureDir } from "../kit/ensure-dir";
 import { firstFreeNameAsync } from "../kit/filename-policy";
 import { visibleVaultPath } from "../kit/visible-path";
 import { createNote } from "./create-note";
+import { noteSettled } from "./note-settled";
 import { fenceRefusal, insertAtCursor, UnclosedFenceError, type InsertWhere } from "./insert-at-cursor";
 import { pathReserved, reservePath } from "./path-reservation";
 import { ACCEPT_STRINGS_DE, ACCEPT_STRINGS_EN } from "./panel-accept-strings";
@@ -77,13 +85,15 @@ import { locateSpan, offsetOfPos, replaceSpan, type EditorPos } from "../kit/edi
 import { obsidianWritePorts } from "./write-ports";
 import { closesFence, listFences, type Fence } from "../kit/fences";
 import { errorMessage } from "../kit/error-message";
-import { snapshotFile } from "./file-snapshot";
+import { snapshotFile, strictText } from "./file-snapshot";
 import { detectEol } from "../kit/text-window";
 import type { Target } from "../kit/panel-session";
 
 export { fenceRefusal, insertAtCursor, NestedFenceError, UnclosedFenceError, type InsertWhere } from "./insert-at-cursor";
 
-export type BlockTarget = Extract<Target, { kind: "block" }>;
+/** Ein Block als Ziel. `seen` ist der Notiztext, aus dem die Zeilen stammen (`getSectionInfo(el).text` oder der Editorstand): steht derselbe Block zweimal in der Notiz, sagt nur er, welcher gemeint ist.
+ *  Ohne ihn wird bei zwei gleichen Blöcken nichts geschrieben (wie in `block-writer`). Er bleibt in der Sitzung; der Verlauf speichert ihn nicht. */
+export type BlockTarget = Extract<Target, { kind: "block" }> & { seen?: string | undefined };
 export type SelectionTarget = Extract<Target, { kind: "selection" }>;
 
 
@@ -108,6 +118,8 @@ export interface AcceptStrings {
   cancelled: string;
   noNoteOpen: string;
   noteInReadingView: string;
+  /** Optional: Beim Einfügen als Block steht die Notiz vom Klick nicht mehr zum Bearbeiten in ihrer Ansicht. Nichts geschrieben. Standard: `ACCEPT_STRINGS_EN.noteSwitched`. */
+  noteSwitched?: string;
   appliedTo(label: string): string;
   appliedAsBlock(where: InsertWhere): string;
   /** Lesemodus mit `readingMode: "append"`: Block am Ende der Notiz angehängt. */
@@ -138,6 +150,8 @@ export interface AcceptStrings {
   /** Seit 0.111.0, optional: `where: "note"`, die neue Notiz ist angelegt. Standard: `ACCEPT_STRINGS_EN.savedNote`. */
   savedNote?(path: string): string;
   couldNotApply(reason: string): string;
+  /** Seit 0.170.0, optional: Die vorhandene Datei ist nicht in UTF-8 gespeichert; Schreiben machte aus Umlauten Ersatzzeichen. Nichts geschrieben. Standard: `ACCEPT_STRINGS_EN.notText`. */
+  notText?(path: string): string;
   /** Seit Welle 42 (K-B), optional: die Prüfung (`spec.review`) wurde abgebrochen oder nahm nichts an; nichts geschrieben. Standard: `ACCEPT_STRINGS_EN.reviewCancelled`. */
   reviewCancelled?: string;
   /** Seit Welle 42 (K-B), optional: die Prüfung verlangt eine neue Runde; nichts geschrieben. Standard: `ACCEPT_STRINGS_EN.reviewRevise`. */
@@ -252,6 +266,24 @@ export function sourceViewOf(last: MarkdownView | null): { view: MarkdownView } 
   return last.getMode() === "source" ? { view: last } : { reading: last };
 }
 
+/** Die Notiz beim Klick. `file` steht hier eigens, weil `view.file` nach einem Wechsel eine andere nennt. */
+interface ClickedNote { view: MarkdownView; file: TFile; reading: boolean }
+
+function clickedNote(env: AcceptEnv): ClickedNote | null {
+  const view = env.lastEditor();
+  return view?.file ? { view, file: view.file, reading: view.getMode() !== "source" } : null;
+}
+
+/** Fügt `text` in `view` ein, wenn dort noch `file` fertig geladen zum Bearbeiten steht; sonst `null`, nichts geschrieben. `before` und `after` sind der Notiztext vor und nach dem Einfügen. */
+async function insertIfStill(app: App, view: MarkdownView, file: TFile, text: string): Promise<{ where: InsertWhere; before: string; after: string } | null> {
+  const settled = await noteSettled(app, view, file);
+  // Ab hier kein `await`: Prüfen und Schreiben sind ein Zug.
+  if (!settled || view.file !== file || view.getMode() !== "source") return null;
+  const before = view.editor.getValue();
+  const where = insertAtCursor(view, text);
+  return { where, before, after: view.editor.getValue() };
+}
+
 /* ── Schreiben mit Wächter ──────────────────────────────────────────────────────────────────────────────────────────────────────────── */
 
 /** Dünne Hülle über `editAtomic` (`pure/note-edit`) für Aufrufer mit `App` und `TFile`: `fn` liefert den neuen Text, oder `null` (und denselben Text) für „nichts schreiben“; ein Wurf in `fn` schreibt
@@ -286,16 +318,23 @@ export type Located = { fence: Fence; text: string; relocated: boolean } | { pro
  *  Zwei oder mehr gleiche Blöcke bleiben `moved`: eine falsche Zuordnung überschriebe einen fremden Block, ein verlorener Lauf kostet nur eine Runde
  *  (REGISTRY „Zeilenbasiertes Ziel braucht einen Inhalts-Fingerabdruck“). Ebenso bleibt `changed`, wenn auf den gemerkten Zeilen ein Block gleicher Sprache und
  *  Länge mit anderem Rumpf steht: ob der Nutzer ihn geändert hat oder ein Nachbar nachgerutscht ist, sagt der Text nicht, und die Umlenkung träfe im ersten Fall
- *  eine Kopie. Welcher Zaun die Zeilen schließt (Backtick, Tilde), ist für das Wiederfinden gleich: der Schreiber ersetzt nur Zeilen zwischen den Zäunen. */
+ *  eine Kopie. Mit `t.seen` zählen auch die Kopien von damals: gab es zwei und ist eine übrig, kann es die andere sein (Urteil 47, Welle 50). Welcher Zaun die Zeilen schließt (Backtick, Tilde), ist für das Wiederfinden gleich: der Schreiber ersetzt nur Zeilen zwischen den Zäunen. */
 export async function locateBlock(ports: WritePorts, t: BlockTarget, lang: string): Promise<Located> {
   const text = await readNoteText(ports, t.path);
   const want = lang.toLowerCase();
   const fences = listFences(text);
   const here = fences.find((f) => f.openLine === t.lineStart && f.lang === want && f.closeLine === t.lineEnd);
-  if (here) return normBody(here.body) === normBody(t.body) ? { fence: here, text, relocated: false } : { problem: "changed" };
+  // Eine Kopie des Blocks, damals oder jetzt: Zeilen und Rumpf passen dann auch auf den anderen. Es gilt nur, was der Text von damals belegt.
+  const copies = (found: readonly Fence[]): number => found.filter((f) => f.lang === want && normBody(f.body) === normBody(t.body)).length;
+  const singleThen = t.seen === undefined || copies(listFences(t.seen)) === 1;
+  if (here) {
+    if (normBody(here.body) !== normBody(t.body)) return { problem: "changed" };
+    if (!(singleThen && copies(fences) === 1) && !provesPlace(t.seen, text, t.lineStart, t.lineEnd)) return { problem: "moved" };
+    return { fence: here, text, relocated: false };
+  }
   const span = t.lineEnd - t.lineStart;
   const same = fences.filter((f) => f.lang === want && f.closeLine - f.openLine === span && f.closed && normBody(f.body) === normBody(t.body));
-  const only = same.length === 1 ? same[0] : undefined;
+  const only = same.length === 1 && singleThen ? same[0] : undefined;
   return only ? { fence: only, text, relocated: true } : { problem: "moved" };
 }
 
@@ -338,7 +377,7 @@ export async function readTargetText(
  *  dann gibt es kein `retarget` (nichts geraten). Die Beschriftung kommt von `spec.blockLabel`, Standard `<Notizname ohne .md>:<Öffnungszeile + 1>`.
  *  Herkunft: `svg-studio/src/obsidian/accept.ts` (`blockAfterInsert`, Review C4), dort mit fester Sprache und `Notiz:Zeile` als einziger Beschriftung; hier verschoben, damit der
  *  Baustein den Pfad einer neuen Datei und die Lage eines neuen Blocks selbst liefert, statt dass der Aufrufer die Meldungstexte abfängt. */
-export function blockAfterInsert(spec: Pick<AcceptSpec, "fenceLang" | "blockLabel">, notePath: string, before: string, after: string, body: string): Target | null {
+export function blockAfterInsert(spec: Pick<AcceptSpec, "fenceLang" | "blockLabel">, notePath: string, before: string, after: string, body: string): BlockTarget | null {
   const lines = (text: string): string[] => text.split(/\r?\n/);
   const was = lines(before);
   const now = lines(after);
@@ -350,7 +389,7 @@ export function blockAfterInsert(spec: Pick<AcceptSpec, "fenceLang" | "blockLabe
   if (hit === undefined) return null;
   const name = notePath.split("/").pop() ?? notePath;
   const label = spec.blockLabel?.(notePath, hit.openLine, hit.body) ?? `${name.replace(/\.md$/i, "")}:${String(hit.openLine + 1)}`;
-  return { kind: "block", path: notePath, lineStart: hit.openLine, lineEnd: hit.closeLine, label, body: hit.body };
+  return { kind: "block", path: notePath, lineStart: hit.openLine, lineEnd: hit.closeLine, label, body: hit.body, seen: after };
 }
 
 /** Der Haken, den der Rahmen als `AcceptSpec.beforeWrite` einsetzt: `snapshotFile` mit der `pluginId` des Plugins (`file-snapshot`); ein `ok: false` wird ein Wurf mit dem Text aus `failed(path, Grund)`,
@@ -375,6 +414,8 @@ export async function acceptPanel(env: AcceptEnv, spec: AcceptSpec, target: Targ
     if (target.kind === "other") return { ok: false, message: env.strings.unsupported(target.label) };
     // Ein `create` baut aus dem Nichts: auf einem bestehenden Block, einer Datei oder einer Markierung würde es deren Inhalt kommentarlos ersetzen.
     if (kind === "create" && (target.kind === "block" || target.kind === "file" || target.kind === "selection")) return { ok: false, message: env.strings.cannotReplace };
+    const foreign = target.kind === "new" ? null : await foreignBytes(env, target.path);
+    if (foreign !== null) return { ok: false, message: foreign };
     if (target.kind === "block") return await acceptIntoBlock(env, spec, target, heard);
     if (target.kind === "file") return await acceptIntoFile(env, spec, target, heard);
     if (target.kind === "selection") return await acceptIntoSelection(env, spec, target, heard);
@@ -382,6 +423,13 @@ export async function acceptPanel(env: AcceptEnv, spec: AcceptSpec, target: Targ
   } catch (error) {
     return withFeedback({ ok: false, message: env.strings.couldNotApply(errorMessage(error)) }, heard);
   }
+}
+
+/** Die Meldung, wenn die Datei `path` nicht in UTF-8 gespeichert ist (siehe Kopf), sonst `null`. Gibt es sie nicht (mehr), sagt das der Weg danach. */
+async function foreignBytes(env: AcceptEnv, path: string): Promise<string | null> {
+  const { vault } = env.app;
+  if (!(vault.getAbstractFileByPath(path) instanceof TFile) || strictText(await vault.adapter.readBinary(path)) !== null) return null;
+  return (env.strings.notText ?? ACCEPT_STRINGS_EN.notText)(path);
 }
 
 /** Die letzte Prüfung vor jedem Schreiben; `null` = darf geschrieben werden. */
@@ -426,7 +474,7 @@ async function acceptIntoBlock(env: AcceptEnv, spec: AcceptSpec, t: BlockTarget,
   const result = spec.compute(fence.body);
   if (!result.ok) return { ok: false, message: strings.notApplied(result.problem) };
   // Wiedergefundener Block: auch ohne Schreiben bekommt der Aufrufer die neue Lage, sonst sucht das Panel in der nächsten Runde wieder an der alten Stelle.
-  const moved: Target | undefined = found.relocated ? { ...t, lineStart: fence.openLine, lineEnd: fence.closeLine, body: fence.body } : undefined;
+  const moved: BlockTarget | undefined = found.relocated ? { ...t, lineStart: fence.openLine, lineEnd: fence.closeLine, body: fence.body, seen: text } : undefined;
   if (normBody(result.text) === normBody(fence.body)) return moved ? { ok: true, message: strings.unchanged, retarget: moved } : { ok: true, message: strings.unchanged };
   const opening = text.split(/\r?\n/)[fence.openLine] ?? "";
   // Einrückung beliebig, wie die Prüfung im Schreiber (code-kit `fence-body`): `closesFence` allein ließe eine tief eingerückte Zaunzeile durch, die erst nach dem Schnappschuss abgelehnt würde.
@@ -446,7 +494,7 @@ async function acceptIntoBlock(env: AcceptEnv, spec: AcceptSpec, t: BlockTarget,
     const again = check(written);
     if (again) return withFeedback(again, reviewed.feedback);
     // Der Dialog dauert: der Block wird neu gesucht und muss derselbe Rumpf sein; der Schnappschuss trägt den Stand von jetzt.
-    const now = await locateBlock(env.ports, { ...t, lineStart: fence.openLine, lineEnd: fence.closeLine, body: fence.body }, fenceSpec.lang);
+    const now = await locateBlock(env.ports, { ...t, lineStart: fence.openLine, lineEnd: fence.closeLine, body: fence.body, seen: text }, fenceSpec.lang);
     if ("problem" in now) return withFeedback({ ok: false, message: now.problem === "moved" ? strings.blockMoved : strings.blockChanged }, reviewed.feedback);
     current = now;
   }
@@ -455,7 +503,7 @@ async function acceptIntoBlock(env: AcceptEnv, spec: AcceptSpec, t: BlockTarget,
   await spec.beforeWrite?.(t.path, current.text);
   try {
     // `current.fence.body` ist der Text, gegen den der Schreiber vor dem Schreiben noch einmal prüft (Rumpf unverändert).
-    await writeBlockBody(env.ports, { path: t.path, lineStart: current.fence.openLine, lineEnd: current.fence.closeLine, fence: fenceSpec.lang }, current.fence.body, written);
+    await writeBlockBody(env.ports, { path: t.path, lineStart: current.fence.openLine, lineEnd: current.fence.closeLine, fence: fenceSpec.lang, seen: current.text }, current.fence.body, written);
   } catch (error) {
     if (error instanceof BlockChangedError) return withFeedback({ ok: false, message: strings.noteChanged }, reviewed.feedback);
     throw error;
@@ -463,7 +511,10 @@ async function acceptIntoBlock(env: AcceptEnv, spec: AcceptSpec, t: BlockTarget,
   // Schlusszeile = Öffnungszeile + Rumpfzeilen + 1.
   const lineStart = current.fence.openLine;
   const lineEnd = lineStart + written.split("\n").length + 1;
-  return withFeedback({ ok: true, message: reviewed.message ?? strings.appliedTo(t.label), retarget: { ...t, lineStart, lineEnd, body: written } }, reviewed.feedback);
+  // Der Text nach dem Schreiben, aus demselben Stand wie die Zeilen: die nächste Runde sucht den Block damit.
+  const seen = replaceFenceBody(current.text, { lineStart, lineEnd: current.fence.closeLine, fence: fenceSpec.lang }, current.fence.body, written) ?? undefined;
+  const retarget: BlockTarget = { ...t, lineStart, lineEnd, body: written, seen };
+  return withFeedback({ ok: true, message: reviewed.message ?? strings.appliedTo(t.label), retarget }, reviewed.feedback);
 }
 
 async function acceptIntoFile(env: AcceptEnv, spec: AcceptSpec, t: Extract<Target, { kind: "file" }>, heard: ChangeFeedback[]): Promise<AcceptOutcome> {
@@ -586,6 +637,8 @@ async function acceptAsNew(env: AcceptEnv, spec: AcceptSpec, whereGiven?: "block
   const refused = refuse(env, spec, result.text);
   if (refused) return refused;
   if (whereGiven === "note") return createAsNote(env, spec, result.text);
+  // Vor dem ersten `await`: Danach kann im selben Tab eine andere Notiz stehen.
+  const note = clickedNote(env);
   let where: "block" | "file" | null = "block";
   if (whereGiven !== undefined) {
     where = whereGiven;
@@ -595,7 +648,7 @@ async function acceptAsNew(env: AcceptEnv, spec: AcceptSpec, whereGiven?: "block
     where = setting === "ask" ? (env.choose ? await env.choose() : "block") : setting;
     if (where === null) return { ok: false, message: strings.cancelled };
   }
-  return where === "block" ? insertAsBlock(env, spec, result.text) : createAsFile(env, spec, result.text);
+  return where === "block" ? insertAsBlock(env, spec, result.text, note) : createAsFile(env, spec, result.text, note);
 }
 
 /** Text ans Ende der Notiz hängen (Lesemodus), mit Leerzeile davor, in den Zeilenenden der Notiz. Endet die Notiz in einem nie geschlossenen Zaun, würde der
@@ -613,37 +666,29 @@ async function appendToNote(env: AcceptEnv, path: string, text: string): Promise
   });
 }
 
-async function insertAsBlock(env: AcceptEnv, spec: AcceptSpec, text: string): Promise<AcceptOutcome> {
+async function insertAsBlock(env: AcceptEnv, spec: AcceptSpec, text: string, note: ClickedNote | null): Promise<AcceptOutcome> {
   const { strings } = env;
   const fenceSpec = fenceOf(spec);
   if (fenceSpec === null) return noFence(env);
-  const src = sourceViewOf(env.lastEditor());
-  if ("none" in src) return { ok: false, message: strings.noNoteOpen };
-  if ("reading" in src) {
-    if (env.readingMode === "refuse") return { ok: false, message: strings.noteInReadingView };
-    // Der Pfad wird einmal gemerkt: Vorher, Anhängen und Nachher gelten derselben Notiz, auch wenn die zuletzt aktive Notiz während der `await`s wechselt (svg-studio d67cfd4 las `before` und `after` ebenso aus dem Pfad
-    // der beschriebenen Notiz). Der Text vorher und nachher kommt mit `readNoteText` aus derselben Quelle wie in `insertAsBlock` im Quellmodus; kein Treffer heißt kein `retarget`, nichts geraten.
-    const appendPath = src.reading.file?.path ?? "";
-    const before = appendPath === "" ? null : await readNoteText(env.ports, appendPath).catch(() => null);
-    try {
-      await appendToNote(env, appendPath, fenceSpec.wrap(text));
-    } catch (error) {
-      const refusal = fenceRefusal(error, strings);
-      if (refusal !== null) return { ok: false, message: refusal };
-      throw error;
-    }
-    const after = appendPath === "" || before === null ? null : await readNoteText(env.ports, appendPath).catch(() => null);
-    const appended = after === null || before === null ? null : blockAfterInsert(spec, appendPath, before, after, text);
-    return appended !== null ? { ok: true, message: strings.appendedToNote, retarget: appended } : { ok: true, message: strings.appendedToNote };
-  }
-  const notePath = src.view.file?.path ?? null;
-  // Text VOR dem Einfügen merken: nur der Vergleich vorher/nachher findet den neuen Block. Gelesen mit `readNoteText` (Editor zuerst), aus derselben Quelle wie das Einfügen.
-  const before = notePath === null ? null : await readNoteText(env.ports, notePath).catch(() => null);
+  if (note === null) return { ok: false, message: strings.noNoteOpen };
+  const { path } = note.file;
+  if (note.reading && env.readingMode === "refuse") return { ok: false, message: strings.noteInReadingView };
+  const foreign = await foreignBytes(env, path);
+  if (foreign !== null) return { ok: false, message: foreign };
   try {
-    const where = insertAtCursor(src.view, `\n${fenceSpec.wrap(text)}\n`);
-    const after = notePath === null || before === null ? null : await readNoteText(env.ports, notePath).catch(() => null);
-    const block = notePath !== null && before !== null && after !== null ? blockAfterInsert(spec, notePath, before, after, text) : null;
-    return block !== null ? { ok: true, message: strings.appliedAsBlock(where), retarget: block } : { ok: true, message: strings.appliedAsBlock(where) };
+    if (note.reading) {
+      // Vorher, Anhängen und Nachher gelten demselben Pfad, auch wenn die zuletzt aktive Notiz während der `await`s wechselt (svg-studio d67cfd4). Kein Treffer heißt kein `retarget`, nichts geraten.
+      const before = await readNoteText(env.ports, path).catch(() => null);
+      await appendToNote(env, path, fenceSpec.wrap(text));
+      const after = before === null ? null : await readNoteText(env.ports, path).catch(() => null);
+      const appended = after === null || before === null ? null : blockAfterInsert(spec, path, before, after, text);
+      return appended !== null ? { ok: true, message: strings.appendedToNote, retarget: appended } : { ok: true, message: strings.appendedToNote };
+    }
+    const done = await insertIfStill(env.app, note.view, note.file, `\n${fenceSpec.wrap(text)}\n`);
+    if (done === null) return { ok: false, message: strings.noteSwitched ?? ACCEPT_STRINGS_EN.noteSwitched };
+    // Nur der Vergleich vorher/nachher findet den neuen Block.
+    const block = blockAfterInsert(spec, note.file.path, done.before, done.after, text);
+    return block !== null ? { ok: true, message: strings.appliedAsBlock(done.where), retarget: block } : { ok: true, message: strings.appliedAsBlock(done.where) };
   } catch (error) {
     const refusal = fenceRefusal(error, strings);
     if (refusal !== null) return { ok: false, message: refusal };
@@ -651,15 +696,12 @@ async function insertAsBlock(env: AcceptEnv, spec: AcceptSpec, text: string): Pr
   }
 }
 
-async function createAsFile(env: AcceptEnv, spec: AcceptSpec, text: string): Promise<AcceptOutcome> {
+async function createAsFile(env: AcceptEnv, spec: AcceptSpec, text: string, note: ClickedNote | null): Promise<AcceptOutcome> {
   const { strings, app } = env;
   const make = spec.newFile;
   if (!make) return { ok: false, message: (strings.missingSpec ?? ACCEPT_STRINGS_EN.missingSpec)("file") };
-  const src = sourceViewOf(env.lastEditor());
-  const noteView = "view" in src ? src.view : "reading" in src ? src.reading : null;
-  const notePath = noteView?.file?.path ?? null;
   const spec1 = make(text);
-  const created = await createAttachmentFile(app, { name: spec1.name, notePath, content: spec1.content });
+  const created = await createAttachmentFile(app, { name: spec1.name, notePath: note?.file.path ?? null, content: spec1.content });
   if (!created.ok) {
     return { ok: false, message: created.code === "exists" ? strings.fileExists(created.path) : strings.couldNotCreate(created.path, created.message) };
   }
@@ -669,19 +711,20 @@ async function createAsFile(env: AcceptEnv, spec: AcceptSpec, text: string): Pro
   const retarget: Target = { kind: "file", path, label: path.split("/").pop() ?? path };
   const done = (message: string): AcceptOutcome => ({ ok: true, message, retarget });
   try {
-    if ("none" in src) return done(strings.savedFileNoReference(path, "no-note"));
-    const reference = spec1.reference(app.metadataCache.fileToLinktext(created.file, notePath ?? "", false));
+    if (note === null) return done(strings.savedFileNoReference(path, "no-note"));
+    const foreign = await foreignBytes(env, note.file.path);
+    if (foreign !== null) return done(strings.savedFileReferenceFailed(path, foreign));
+    const reference = spec1.reference(app.metadataCache.fileToLinktext(created.file, note.file.path, false));
     // Das Anlegen hatte `await`s: die zuletzt aktive Notiz kann inzwischen eine andere sein oder im Lesemodus stehen. Der Verweis geht nur dorthin, wo er gebaut wurde.
-    const now = sourceViewOf(env.lastEditor());
-    const nowView = "view" in now ? now.view : "reading" in now ? now.reading : null;
-    if (nowView?.file?.path !== notePath || "view" in now !== "view" in src) return done(strings.savedFileNoReference(path, "note-changed"));
-    if ("reading" in now) {
+    const now = clickedNote(env);
+    if (now?.file !== note.file || now.reading !== note.reading) return done(strings.savedFileNoReference(path, "note-changed"));
+    if (now.reading) {
       if (env.readingMode === "refuse") return done(strings.savedFileNoReference(path, "reading"));
-      await appendToNote(env, notePath ?? "", reference);
+      await appendToNote(env, note.file.path, reference);
       return done(strings.savedFileAppended(path));
     }
-    insertAtCursor((now as { view: MarkdownView }).view, `\n${reference}\n`);
-    return done(strings.savedFileWithReference(path));
+    const inserted = await insertIfStill(app, now.view, note.file, `\n${reference}\n`);
+    return done(inserted === null ? strings.savedFileNoReference(path, "note-changed") : strings.savedFileWithReference(path));
   } catch (error) {
     const reason = fenceRefusal(error, strings) ?? errorMessage(error);
     return done(strings.savedFileReferenceFailed(path, reason));

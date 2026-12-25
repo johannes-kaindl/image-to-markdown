@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/obsidian/prompt-panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/obsidian/prompt-panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Rahmen der Auftrags-Fenster (K9, Welle 36): zeichnet die acht Stationen eines Fensters, das einen Auftrag an ein Modell gibt, das Ergebnis zeigt und es auf Knopfdruck schreibt.
 // Herkunft: svg-studio@0.1.4 `src/obsidian/panel/shell.ts` (`buildPanelShell`, 628 Zeilen), verschoben und auf den Halter umgebaut; die Tests stammen aus `tests/obsidian/panel-shell.test.ts`
 // (17 Tests, von happy-dom auf das Fake-DOM des Kits umgeschrieben). Spec: Cockpit `_SDD/2026-11-15-auftrags-fenster-rahmen-design`, Plan `…-plan-etappe-1-3`.
@@ -127,6 +127,7 @@ import { sameTarget, taskKind, type PanelSession, type Target } from "../kit/pan
 import { selectRound } from "../kit/rounds";
 import { errorMessage } from "../kit/error-message";
 import type { HostAcceptOutcome, HostEvent, HostQueueEntry, HostRunCall, HostRunResult, HostStatusPhase, PanelHost } from "../kit/panel-host";
+import { roundModel, withModelName } from "../kit/round-model";
 import { markChatHost } from "./chat-host";
 import { confirmAction } from "./confirm";
 import { createCopyButton } from "./copy-button";
@@ -1053,7 +1054,7 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
     roundsEl.empty();
     const { rounds, active } = session().rounds;
     buildVersionList(roundsEl, {
-      items: rounds.map((rd, i) => ({ label: slots.roundLabel(rd, i), meta: slots.roundMeta(rd) })),
+      items: rounds.map((rd, i) => ({ label: slots.roundLabel(rd, i), meta: withModelName(slots.roundMeta(rd), roundModel(rd)) })),
       active,
       onSelect: (i) => {
         // Im Lauf und beim Schreiben wirkungslos (`setSession` gibt dort `false`): die Anfrage baut auf der Runde, die beim Senden aktiv war.
@@ -1084,7 +1085,7 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
       return;
     }
     baseShown = null;
-    previewCaption.setText(st.previewOf(session().rounds.active + 1));
+    previewCaption.setText(withModelName(st.previewOf(session().rounds.active + 1), roundModel(round)));
     previewHost.empty();
     const text = slots.roundText(round);
     drawPreview(round, text, ticket);

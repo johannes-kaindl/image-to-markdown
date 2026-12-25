@@ -1,8 +1,9 @@
-// vendored from obsidian-kit@0.167.0, src/obsidian/crew-picker-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/obsidian/crew-picker-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Setting } from "obsidian";
 import type { SettingDefinitionRender } from "obsidian";
-import type { CrewInfo, VaultCrewsApi } from "../kit/vault-crews-source";
+import { VAULT_CREWS_PLUGIN_ID, type CrewInfo, type VaultCrewsApi } from "../kit/vault-crews-source";
 import { readCrewsApi } from "./capability-apis";
+import { pluginWaits } from "./plugin-api";
 
 /** Die Einstellungszeile „An Crew übergeben“ (Welle 40, kw40d; Spec vault-crews „Plugin-API für vault-crews“ 2026-11-14, Abschnitt Kit-Bausteine; Vorbild der Bauart `link-settings`): eine Auswahl aus „keine“ und
  *  allen Crews von vault-crews, die Notizen annehmen und gültig sind. Das Plugin speichert **nur die Crew-Id** (Standard „keine“, `null`) und übergibt sie an `handOverToCrew` (`crew-handover`).
@@ -27,6 +28,8 @@ export interface CrewPickerStrings {
   none: string;
   /** Hinweis statt Auswahl, wenn vault-crews fehlt. */
   noPlugin: string;
+  /** Hinweis statt Auswahl, wenn vault-crews eingeschaltet ist, aber seine Einstellungen nicht lesen kann (`pluginWaits`). */
+  pluginWaits: string;
   /** Zusatz hinter dem Hinweis, wenn eine Crew gespeichert ist, die die Zeile gerade nicht zeigen kann (die Id bleibt lesbar, sie wird nicht gelöscht). */
   chosen: (id: string) => string;
   /** Hinweis statt Auswahl, wenn keine Crew Notizen annimmt (mit Verweis auf die Beispiel-Crew). */
@@ -47,6 +50,7 @@ export const CREW_PICKER_STRINGS_EN: CrewPickerStrings = {
   desc: "Notes created by this plugin are handed to this crew, which works on them without you. It can only write where its own file allows.",
   none: "None",
   noPlugin: "vault-crews is not installed or not switched on, so there is nothing to choose from.",
+  pluginWaits: "vault-crews is turned on, but its settings file cannot be read, so there is nothing to choose from right now. Your choice stays saved.",
   chosen: (id) => `Chosen: ${id}`,
   noCrewAcceptsNotes: "No crew takes notes yet. Install the example crew for hand-overs in vault-crews, or give a crew a notes input.",
   missing: (id) => `${id} (missing)`,
@@ -60,6 +64,7 @@ export const CREW_PICKER_STRINGS_DE: CrewPickerStrings = {
   desc: "Notizen, die dieses Plugin anlegt, gehen an diese Crew, die ohne dich daran weiterarbeitet. Sie schreibt nur dort, wo ihre eigene Datei es erlaubt.",
   none: "Keine",
   noPlugin: "vault-crews ist nicht installiert oder nicht eingeschaltet, deshalb gibt es nichts zur Auswahl.",
+  pluginWaits: "vault-crews ist eingeschaltet, seine Einstellungsdatei ist aber nicht lesbar, deshalb gibt es gerade nichts zur Auswahl. Deine Wahl bleibt gespeichert.",
   chosen: (id) => `Gewählt: ${id}`,
   noCrewAcceptsNotes: "Noch keine Crew nimmt Notizen an. Installiere in vault-crews die Beispiel-Crew für Übergaben oder gib einer Crew eine Notiz-Eingabe.",
   missing: (id) => `${id} (fehlt)`,
@@ -134,7 +139,7 @@ function apply(setting: Setting, opts: CrewPickerOptions): Setting {
   const model = crewPickerModel(crews, opts.value, s);
   setting.setName(s.name);
   if (model.state !== "choose") {
-    const hint = model.state === "no-plugin" ? s.noPlugin : s.noCrewAcceptsNotes;
+    const hint = model.state === "no-plugin" ? (pluginWaits(opts.app, VAULT_CREWS_PLUGIN_ID) ? s.pluginWaits : s.noPlugin) : s.noCrewAcceptsNotes;
     setting.setDesc(model.saved === null ? hint : `${hint} ${s.chosen(model.saved)}`);
     return setting;
   }

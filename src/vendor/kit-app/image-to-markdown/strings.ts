@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/apps/image-to-markdown/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/apps/image-to-markdown/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Image to Markdown — UI-Texte (EN kanonisch, DE Übersetzung; Kit-Konvention `…_STRINGS_EN/DE`). Aus image-to-markdown@0.38.0 `src/i18n.ts` gehoben (Welle 42).
 // EN und DE müssen dieselben Schlüssel tragen (Test `tests/apps/image-to-markdown/i18n.test.ts`). Die Sprache setzt `mountImageToMarkdown` mit `initPluginLanguage`, die Module lesen `t()` aus code-kit `i18n`.
 
@@ -40,6 +40,13 @@ export const IMAGE_TO_MARKDOWN_STRINGS_EN: Record<string, string> = {
   // kanonisch (PROF-OBS-07).
   "settings.connected": "connected",
   "settings.offline": "offline",
+  "settings.functions.name": "Model per function",
+  "settings.functions.desc": "Pick a separate model for single functions. It applies to the endpoint it was chosen for; at another endpoint the function uses the model of the plugin. Choose again after you change the address of a row in the local list.",
+  "settings.functions.empty": "Same as the plugin",
+  "settings.functions.describe.name": "Description model",
+  "settings.functions.describe.desc": "Model for describing images, also when another plugin asks for a description.",
+  "settings.functions.pdfText.name": "PDF text model",
+  "settings.functions.pdfText.desc": "Model for pages with embedded PDF text. No image is sent, so a text model is enough.",
   "settings.capability.name": "Vision capability",
   "settings.testVision": "Test vision",
   "settings.endpointUnreachable": "Endpoint unreachable",
@@ -259,6 +266,13 @@ export const IMAGE_TO_MARKDOWN_STRINGS_DE: Record<string, string> = {
   // s. Kommentar im EN-Block: gemappt ueber kind/rule, nicht der Kit-Klartext.
   "settings.connected": "verbunden",
   "settings.offline": "offline",
+  "settings.functions.name": "Modell je Funktion",
+  "settings.functions.desc": "Für einzelne Funktionen ein eigenes Modell wählen. Es gilt an dem Endpunkt, an dem es gewählt wurde; an einem anderen nimmt die Funktion das Modell des Plugins. Änderst du die Adresse einer Zeile der lokalen Liste, wähle neu.",
+  "settings.functions.empty": "Wie im Plugin",
+  "settings.functions.describe.name": "Modell für Beschreibungen",
+  "settings.functions.describe.desc": "Modell zum Beschreiben von Bildern, auch wenn ein anderes Plugin eine Beschreibung anfragt.",
+  "settings.functions.pdfText.name": "Modell für PDF-Text",
+  "settings.functions.pdfText.desc": "Modell für Seiten mit eingebettetem PDF-Text. Es geht kein Bild mit, ein Textmodell genügt.",
   "settings.capability.name": "Vision-Fähigkeit",
   "settings.testVision": "Vision testen",
   "settings.endpointUnreachable": "Endpunkt nicht erreichbar",

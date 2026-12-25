@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/apps/image-to-markdown/core/pdf-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/apps/image-to-markdown/core/pdf-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { ImgToMdIO, replaceEmbed, transcriptNotePath, basenameNoExt, rewriteTranscript, overwriteTranscript, updateSource, type WriteResult } from "./img-to-md";
 import { quoteScalar } from "../../../kit/frontmatter";
 import { t } from "../../../kit/i18n";

@@ -1,4 +1,4 @@
-// vendored from code-kit@0.145.0, src/ts/pure/error_body.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.148.1, src/ts/pure/error_body.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Lesbare Fehlermeldung aus einem JSON-Fehlerkörper eines OpenAI-kompatiblen bzw.
  *  FastAPI-/DRF-artigen Servers. Eine Kaskade über vier Quellen, mehr nicht — kein
  *  Transport, kein Status-Wissen, keine Übersetzung. Wer nichts findet, bekommt `null`
@@ -44,6 +44,7 @@
  *  Eigene Kandidaten mit eigener Zählung und teils offener Bauform-Frage. */
 
 import { isRecord } from "./is-record";
+import { nonEmptyTrimmed, tryParseJson } from "./read-value";
 
 /** Steuert, wie viel der Aufrufer über den Körper schon weiss. */
 export interface ErrorBodyOptions {
@@ -59,13 +60,6 @@ export interface ErrorBodyOptions {
    *  Default `false`: der Aufrufer kam bereits über einen Fehlerpfad (Status != 2xx, oder
    *  die Content-Extraktion hat schon `null` geliefert) und darf jedes Feld lesen. */
   bodyMayBeSuccess?: boolean;
-}
-
-/** Getrimmter String oder null — leer und nur-Whitespace zählen als „nicht vorhanden". */
-function trimmedString(v: unknown): string | null {
-  if (typeof v !== "string") return null;
-  const s = v.trim();
-  return s === "" ? null : s;
 }
 
 /** Lesbare Meldung aus einem BEREITS GEPARSTEN JSON-Fehlerkörper.
@@ -86,16 +80,16 @@ export function errorMessageFromBody(body: unknown, opts?: ErrorBodyOptions): st
 
   const err = body.error;
   if (isRecord(err)) {
-    const nested = trimmedString(err.message);
-    if (nested !== null) return nested;
+    const nested = nonEmptyTrimmed(err.message);
+    if (nested !== undefined) return nested;
   }
-  const flat = trimmedString(err);
-  if (flat !== null) return flat;
+  const flat = nonEmptyTrimmed(err);
+  if (flat !== undefined) return flat;
 
   // Ab hier nur noch Felder, die auch in einer gültigen Completion vorkommen können.
   if (opts?.bodyMayBeSuccess === true && "choices" in body) return null;
 
-  return trimmedString(body.message) ?? trimmedString(body.detail);
+  return nonEmptyTrimmed(body.message) ?? nonEmptyTrimmed(body.detail) ?? null;
 }
 
 /** Wie {@link errorMessageFromBody}, parst den Rohtext aber selbst.
@@ -111,13 +105,7 @@ export function errorMessageFromBody(body: unknown, opts?: ErrorBodyOptions): st
  *  @example errorMessageFromText("<html>502</html>") // → null */
 export function errorMessageFromText(text: string, opts?: ErrorBodyOptions): string | null {
   if (text.trim() === "") return null;
-  let body: unknown;
-  try {
-    body = JSON.parse(text) as unknown;
-  } catch {
-    // Kein JSON — der Rohtext ist die beste verfügbare Meldung, aber das entscheidet
-    // der Aufrufer (er kennt sein Kürzungsmass), nicht diese Funktion.
-    return null;
-  }
-  return errorMessageFromBody(body, opts);
+  // Kein JSON → `null`: der Rohtext ist die beste verfügbare Meldung, aber das entscheidet
+  // der Aufrufer (er kennt sein Kürzungsmass), nicht diese Funktion.
+  return errorMessageFromBody(tryParseJson(text), opts);
 }

@@ -1,9 +1,10 @@
-// vendored from obsidian-kit@0.167.0, src/apps/image-to-markdown/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/apps/image-to-markdown/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, PluginSettingTab, Setting, setIcon, Notice, type Plugin, type SettingDefinitionItem } from "obsidian";
 import { clampPromptHistoryKeep, DEFAULT_PROMPT_HISTORY_KEEP, promptHistorySettingDefinitions } from "../../../kit-obsidian/prompt-history";
 import type { LlmConnection } from "../../../kit-obsidian/llm-connection";
 import { VisionClient } from "../core/vision-client";
 import { modelVision } from "../../../kit/endpoint-source";
+import { defaultLlmEndpoints } from "../../../kit/llm-settings";
 import { resolveVisionProbe, visionDisplay, VISION_TEST_TOKEN, type VisionProbe } from "../core/capabilities";
 import { t, getLang } from "../../../kit/i18n";
 import { defaultVisionPrompt, SHIPPED_VISION_PROMPTS } from "../core/prompts";
@@ -22,6 +23,8 @@ import { crewPickerSettingDefinition } from "../../../kit-obsidian/crew-picker-s
 import { fillMissingRowModels, migrateEndpointList, type EndpointConfig } from "../../../kit/endpoint_config";
 import { FolderSuggest } from "../../../kit-obsidian/folder-suggest";
 import type { EndpointChoice } from "../../../kit/endpoint-source";
+import type { FunctionChoices } from "../../../kit/llm-settings";
+import { functionChoiceStore, renderFunctionModelPicker, renderFunctionModels, type FunctionModelRow } from "../../../kit-obsidian/function-models-setting";
 import type { SettingsLayout } from "../../../kit/shared-settings";
 
 export const PROMPT_HISTORY_DEFAULT_FOLDER = "Image to Markdown/History";
@@ -48,11 +51,17 @@ export function migrateVisionModel(
   return { endpoints: fillMissingRowModels(endpoints, saved?.visionModel), changed: saved != null && "visionModel" in saved };
 }
 
+/** Funktionen mit wählbarem Modell. Umwandeln ist die Aufgabe des Plugins selbst und nimmt dessen Modell. */
+export const FUNCTION_PDF_TEXT = "pdf-text";
+export const FUNCTION_DESCRIBE = "describe";
+
 export interface ImageToMarkdownSettings {
   visionEndpoints: EndpointConfig[];
   /** Wahl gegenüber dem LLM Endpoint Manager (Endpunkt + Modell). Leer = automatisch. Nur
    *  relevant, solange der Manager installiert ist; sonst gilt `visionEndpoints` + `visionModel`. */
   choice: EndpointChoice;
+  /** Eigenes Modell je Funktion ({@link FUNCTION_PDF_TEXT}, {@link FUNCTION_DESCRIBE}); fehlt, wenn keine gewählt ist. */
+  functions?: FunctionChoices;
   visionPrompt: string;
   promptPreset: string;
   pdfMaxPages: number;
@@ -88,7 +97,7 @@ export interface ImageToMarkdownSettings {
 /** Default-Settings zur Aufrufzeit (nach setLang) — der Default-Prompt folgt der UI-Sprache. */
 export function defaultSettings(): ImageToMarkdownSettings {
   return {
-    visionEndpoints: [{ url: "http://localhost:1234" }],
+    visionEndpoints: defaultLlmEndpoints(),
     choice: {},
     visionPrompt: "",   // leer = der mitgelieferte Text gilt (Kit-Vertrag der Systemprompt-Zeile)
     promptPreset: "default",
@@ -325,6 +334,8 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
             render: (row: Setting) => { this.renderConnection(row); } },
           { name: t("settings.capability.name"),
             render: (row: Setting) => { this.renderCapability(row); } },
+          { name: t("settings.functions.name"), desc: t("settings.functions.desc"), aliases: [t("settings.functions.describe.name"), t("settings.functions.pdfText.name")],
+            render: (row: Setting) => { this.renderFunctionGroup(row); } },
         ],
       },
     ];
@@ -416,6 +427,23 @@ export class ImageToMarkdownSettingTab extends PluginSettingTab {
   private renderConnection(setting: Setting): void {
     const host = settingBodyHost(setting);
     this.owner.llm.renderSettings(host, { lang: getLang() });
+  }
+
+  /** „Modell je Funktion“: Beschreiben und eingebetteter PDF-Text. Der PDF-Text geht ohne Bild an das Modell, seine Liste zeigt deshalb auch reine Textmodelle. */
+  private renderFunctionGroup(setting: Setting): void {
+    const { owner } = this;
+    const choices = functionChoiceStore(() => owner.settings, () => owner.saveSettings());
+    const row = (id: string, name: string, desc: string, allModels = false): FunctionModelRow => ({
+      id, name, desc,
+      render: (s) => { renderFunctionModelPicker(s, { llm: owner.llm, id, choices, name, desc, emptyLabel: t("settings.functions.empty"), allModels, lang: getLang() }); },
+    });
+    renderFunctionModels(settingBodyHost(setting), {
+      title: t("settings.functions.name"), desc: t("settings.functions.desc"),
+      rows: [
+        row(FUNCTION_DESCRIBE, t("settings.functions.describe.name"), t("settings.functions.describe.desc")),
+        row(FUNCTION_PDF_TEXT, t("settings.functions.pdfText.name"), t("settings.functions.pdfText.desc"), true),
+      ],
+    });
   }
 
   /** Export-Ordner: Textfeld mit Ordner-Autocomplete (Kit-`FolderSuggest`), leer = neben der

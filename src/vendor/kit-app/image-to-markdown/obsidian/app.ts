@@ -1,11 +1,12 @@
-// vendored from obsidian-kit@0.167.0, src/apps/image-to-markdown/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/apps/image-to-markdown/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { type App, type Plugin, WorkspaceLeaf, Notice, Editor, Menu, Platform, type TFile } from "obsidian";
-import { migrateVisionModel, defaultSettings, ImageToMarkdownSettings, ImageToMarkdownSettingTab, migrateEndpoints, fmMapFromSettings } from "./settings";
+import { FUNCTION_DESCRIBE, FUNCTION_PDF_TEXT, migrateVisionModel, defaultSettings, ImageToMarkdownSettings, ImageToMarkdownSettingTab, migrateEndpoints, fmMapFromSettings } from "./settings";
 import { mergeSettings } from "../../../kit/settings";
 import { normalizePromptOverride } from "../../../kit/prompt-override";
 import { setHttp } from "../core/vision-client";
 import { ENDPOINT_CALLER } from "../core/resolve-endpoint";
-import { sanitizeChoice } from "../../../kit/endpoint-source";
+import { endpointKeyOf, sanitizeChoice } from "../../../kit/endpoint-source";
+import { functionModelAt, sanitizeFunctionChoices } from "../../../kit/llm-settings";
 import { findEndpointManager, onEndpointManagerChanged } from "../../../kit-obsidian/endpoint-source";
 import { createLlmConnection, type CompleteHandlers, type LlmConnection, type LlmConnectionSettings } from "../../../kit-obsidian/llm-connection";
 import type { ChatWireMessage } from "../../../kit-obsidian/chat-client";
@@ -159,6 +160,8 @@ export class ImageToMarkdownApp {
     // „Expand thinking by default“ ist entfallen (Chat-Kanon E4: im Lauf offen, danach zu): das Feld still entfernen.
     delete (this.settings as { reasoningExpanded?: unknown }).reasoningExpanded;
     this.settings.choice = sanitizeChoice(this.settings.choice);
+    const functions = sanitizeFunctionChoices(this.settings.functions);
+    if (functions) this.settings.functions = functions; else delete this.settings.functions;
     this.settings.promptPreset = normalizePreset(this.settings.promptPreset);
     if (!SETTINGS_LAYOUTS.includes(this.settings.settingsLayout)) this.settings.settingsLayout = "jump";
     // Ein früher mitgespeicherter Standardtext ist keine eigene Fassung: leer, dann gilt der ausgelieferte Text in der Sprache der Oberfläche.
@@ -370,13 +373,18 @@ export class ImageToMarkdownApp {
   /** EIN Aufruf der Verbindung mit Ergebnis oder Fehler im Format der View. Mit `retry`: schlägt er
    *  fehl (und wurde nicht abgebrochen), löst die Verbindung neu auf — ein anderer Endpunkt der Liste
    *  kann inzwischen erreichbar sein — und versucht es einmal erneut. */
-  /** Prüfnaht des GUI-Smoke (am Plugin-Objekt sichtbar). */
-  async callLlm(messages: readonly ChatWireMessage[], h: CompleteHandlers, retry = false): Promise<ChatOut> {
+  /** Mit `fn` das eigene Modell dieser Funktion, sofern es an dem Endpunkt gewählt wurde, der gerade antwortet; je Versuch neu bestimmt.
+   *  Prüfnaht des GUI-Smoke (am Plugin-Objekt sichtbar). */
+  async callLlm(messages: readonly ChatWireMessage[], h: CompleteHandlers, retry = false, fn?: string): Promise<ChatOut> {
     // Kam schon Text an (die Karte hängt ihn an), würde ein zweiter Lauf ihn doppeln: dann kein Retry.
     let received = false;
-    const run = async (): Promise<ChatOut> => chatOutOrThrow(await this.llm.complete({ messages }, {
-      ...h, onToken: (text: string) => { received = true; h.onToken?.(text); },
-    }));
+    const withImage = messages.some((m) => Array.isArray(m.content));
+    const run = async (): Promise<ChatOut> => {
+      const model = fn === undefined ? "" : functionModelAt(this.settings.functions, fn, endpointKeyOf(await this.llm.resolve()));
+      return chatOutOrThrow(await this.llm.complete({ messages }, {
+        ...h, ...(model !== "" ? { model } : {}), onToken: (text: string) => { received = true; h.onToken?.(text); },
+      }), withImage);
+    };
     if (!retry) return run();
     try {
       return await run();
@@ -517,7 +525,7 @@ export class ImageToMarkdownApp {
     const src = await this.llm.resolve();
     if (!src.config) return { error: "backend-unavailable", message: noEndpointText(resolveLlmConnectionStrings({ lang: getLang() }), src, src.reason ?? "") };
     const dataUrl = await this.imageDataUrl(vaultPath, ext);
-    const r = await this.callLlm(this.imageMessages(dataUrl, o.prompt), { stream: false, thinking: "off", ...(o.signal ? { signal: o.signal } : {}) });
+    const r = await this.callLlm(this.imageMessages(dataUrl, o.prompt), { stream: false, thinking: "off", ...(o.signal ? { signal: o.signal } : {}) }, false, FUNCTION_DESCRIBE);
     return { raw: r.content, model: r.model, ...(r.finishReason !== undefined ? { finishReason: r.finishReason } : {}) };
   }
 
@@ -743,7 +751,7 @@ export class ImageToMarkdownApp {
             try { layerText = await this.pdf.extractPageText(bytes, page ?? 1); } catch { layerText = ""; }
             if (countNonWhitespace(layerText) >= PDF_TEXTLAYER_MIN_CHARS) {
               const fmt = t("pdf.textLayerPrompt");
-              return this.callLlm([{ role: "user", content: `${withHint(fmt, hint)}\n\n${layerText}` }], streamHandlers(onContent, onReasoning, signal, onContentReset), true);
+              return this.callLlm([{ role: "user", content: `${withHint(fmt, hint)}\n\n${layerText}` }], streamHandlers(onContent, onReasoning, signal, onContentReset), true, FUNCTION_PDF_TEXT);
             }
           }
           dataUrl = await this.pdf.renderPage(bytes, page ?? 1, scale);
@@ -786,7 +794,7 @@ export class ImageToMarkdownApp {
           dataUrl = await this.imageDataUrl(filePath, ext);
         }
         const prompt = withHint(buildDescribePrompt(this.settings.describeTaxonomy, getLang()), hint);
-        const r = await this.callLlm(this.imageMessages(dataUrl, prompt), streamHandlers(onContent, onReasoning, signal, onContentReset), true);
+        const r = await this.callLlm(this.imageMessages(dataUrl, prompt), streamHandlers(onContent, onReasoning, signal, onContentReset), true, FUNCTION_DESCRIBE);
         return { raw: r.content, reasoning: r.reasoning, model: r.model, finishReason: r.finishReason };
       },
       refine: async (base, steps, feedback, onContent, onReasoning, signal, onContentReset) => {

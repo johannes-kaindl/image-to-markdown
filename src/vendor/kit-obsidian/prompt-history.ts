@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/obsidian/prompt-history.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/obsidian/prompt-history.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Auftrags-Verlauf der Auftrags-Fenster (Welle 50): jeder gelungene Lauf wird als `.json` im Vault abgelegt (Auftrag, Ziel, Modell, Ergebnis), ein Knopf „Verlauf“ neben „Neu“ öffnet den Dialog „Vergangene
  *  Aufträge“: Auftrag wieder ins Feld, Ergebnis als Ausgangslage einer neuen Runde, als Notiz speichern, löschen, optional „In Bibliothek übernehmen“.
  *
@@ -20,12 +20,14 @@ import { checkChatArchiveFolder, createChatArchive, type ChatArchive } from "../
 import type { ChatArchiveStringsOverride } from "../kit/chat-archive-strings";
 import type { JsonValue } from "../kit/chat-history";
 import type { HostRunCall, HostRunResult } from "../kit/panel-host";
-import type { PanelSession, Target } from "../kit/panel-session";
+import { sameTarget, type PanelSession, type Target } from "../kit/panel-session";
 import { redactFields, redactText, SECRET_REDACT_RULES } from "../kit/redact";
 import { baseName, pathAfterRename } from "../kit/rel-path";
 import { pushRound } from "../kit/rounds";
 import { runExclusive } from "../kit/run-exclusive";
 import { errorMessage } from "../kit/error-message";
+import { quietBlock } from "../kit/quiet-code";
+import { stampRoundModel } from "../kit/round-model";
 import { openChatArchive, type ChatArchiveAction } from "./chat-archive-dialog";
 import { chatArchiveSettingDefinitions, type ChatArchiveSettingsOptions } from "./chat-archive-settings";
 import type { PromptHistoryEnv, PromptHistoryStep } from "./prompt-history-types";
@@ -57,6 +59,8 @@ export interface PromptHistoryStrings {
   /** Meldung bei geschwärztem Eintrag: das Ergebnis lässt sich nicht weiterverwenden. */
   redacted: string;
   noResult: string;
+  /** Meldung, wenn sich das Ziel vor dem Übernehmen nicht lesen lässt oder sich inzwischen geändert hat. */
+  targetGone: string;
   /** Hinweis, wenn der Auftrag eines geschwärzten Eintrags ins Feld kommt. */
   redactedPick: string;
   useResultFailed(reason: string): string;
@@ -76,6 +80,7 @@ export const PROMPT_HISTORY_STRINGS_EN: PromptHistoryStrings = {
   redactedPick: "A known key format was replaced in this entry. Check the request before sending it.",
   useResultFailed: (reason) => `Could not use the result: ${reason}`,
   noResult: "This entry has no result that can be used here.",
+  targetGone: "The target can’t be read or has changed. Choose it again, then use the result.",
   libraryFailed: (reason) => `Could not add to the library: ${reason}`,
   moveFailed: "The history could not follow the renamed file.",
   archive: {
@@ -110,6 +115,7 @@ export const PROMPT_HISTORY_STRINGS_DE: PromptHistoryStrings = {
   redactedPick: "In diesem Eintrag wurde ein bekanntes Schlüsselformat ersetzt. Prüfe den Auftrag vor dem Senden.",
   useResultFailed: (reason) => `Ergebnis nicht verwendbar: ${reason}`,
   noResult: "Dieser Eintrag hat kein Ergebnis, das hier verwendbar ist.",
+  targetGone: "Das Ziel ist nicht lesbar oder hat gewechselt. Wähle es neu und übernimm dann das Ergebnis.",
   libraryFailed: (reason) => `Nicht in die Bibliothek übernommen: ${reason}`,
   moveFailed: "Der Verlauf konnte der umbenannten Datei nicht folgen.",
   archive: {
@@ -175,6 +181,9 @@ export interface PromptHistoryOptions<R> {
   toRound?: (entry: PromptHistoryEntry, session: PanelSession<R>) => R | null;
   /** „In Bibliothek übernehmen“ (transmute). Fehlt die Funktion, gibt es die Aktion nicht. */
   library?: { label?: string; add: (entry: PromptHistoryEntry) => void | Promise<void> };
+  /** Der Text des Ziels jetzt (derselbe wie im Rahmen). Mit ihm liest der Verlauf ein bestehendes Ziel ohne Runde vor `toRound` und legt den Text als `startText` in die Sitzung: daran erkennt der
+   *  Schreibweg eine fremde Änderung. Ohne die Funktion fehlt dieser Stand; dann muss `toRound` den Fall ablehnen, sonst überschreibt das Übernehmen ungeprüft. */
+  readTarget?: (target: Target) => Promise<string | null>;
   strings?: Partial<Omit<PromptHistoryStrings, "archive">>;
   /** Standard: `new Notice`. */
   onError?: (message: string, error?: unknown) => void;
@@ -193,13 +202,26 @@ export interface PromptHistory<R> {
   settled(): Promise<void>;
 }
 
-/** Ein Codeblock, dessen Zaun länger ist als jeder im Text: Modelltext bleibt in der Notiz Text (kein Bild, kein Block-Prozessor). */
+/** Ein Codeblock, dessen Zaun länger ist als jeder im Text: Modelltext bleibt in der Notiz Text (kein Bild, kein Block-Prozessor, siehe `quiet-code`). */
 function fenced(text: string): string {
   let longest = 2;
   for (const run of text.match(/`+/g) ?? []) longest = Math.max(longest, run.length);
   const fence = "`".repeat(longest + 1);
-  return `${fence}text\n${text}\n${fence}`;
+  return `${fence}text\n${quietBlock(text)}\n${fence}`;
 }
+
+/** Kann etwas im Text über Leerzeilen hinweg offen bleiben? Zaun, Formelblock, Kommentar, HTML und eine eckige Klammer ohne Schluss (Obsidian liest die
+ *  Beschriftung einer Link-Definition über Leerzeilen und Zäune weiter, gemessen an 1.16.2). Lieber einmal zu oft ja. */
+function mayStayOpen(text: string): boolean {
+  if (/`{3}|~{3}|\$\$|%%|</.test(text)) return true;
+  let depth = 0;
+  // Ein maskiertes `\]` schließt nicht.
+  for (const c of text.replaceAll("\\]", "")) depth = c === "[" ? depth + 1 : c === "]" ? Math.max(0, depth - 1) : depth;
+  return depth > 0;
+}
+
+/** Der Auftrag steht so in der Notiz, wie er geschrieben wurde. Kann er offen bleiben, bekommt er einen eigenen Zaun: sonst reichte er bis in die Antwort. */
+const instructionInNote = (text: string): string => (mayStayOpen(text) ? fenced(text) : text);
 
 function parseEntry(record: ChatRecord): PromptHistoryEntry | null {
   if (record.payloadType !== PROMPT_HISTORY_PAYLOAD) return null;
@@ -315,7 +337,8 @@ export function createPromptHistory<R>(opts: PromptHistoryOptions<R>): PromptHis
     moves = null;
     void track(archive.save({
       // NFC: `normalizePath` legt NFC ab; ein zerlegter Titel fände den belegten Namen nicht und überschriebe ihn.
-      title: cleanInstruction.normalize("NFC"),
+      // Ohne Auftragstext (freiwilliger Zusatz) unterscheidet nur das Ziel die Einträge.
+      title: (cleanInstruction.trim() === "" ? (cleanTarget ?? "") : cleanInstruction).normalize("NFC"),
       model: model === "" ? null : model,
       thinking: null,
       payloadType: PROMPT_HISTORY_PAYLOAD,
@@ -335,13 +358,23 @@ export function createPromptHistory<R>(opts: PromptHistoryOptions<R>): PromptHis
     if (toRound !== undefined) {
       out.push({
         id: "use-result", icon: "corner-down-left", label: st.useResult, close: true,
-        run: (r) => {
+        run: async (r) => {
           const entry = usable(r);
           if (entry === null) return;
-          const session = env.session() as PanelSession<R>;
+          let session = env.session() as PanelSession<R>;
+          if (opts.readTarget !== undefined && session.rounds.rounds.length === 0 && session.target.kind !== "new" && session.target.kind !== "other") {
+            const asked = session;
+            let startText: string | null;
+            try { startText = await opts.readTarget(asked.target); } catch (e) { onError(st.targetGone, e); return; }
+            session = env.session() as PanelSession<R>;
+            // Der gelesene Text gehört zum Ziel von eben: ein Wechsel oder eine neue Runde während des Lesens macht ihn wertlos.
+            if (startText === null || session.rounds !== asked.rounds || !sameTarget(session.target, asked.target)) { new Notice(st.targetGone); return; }
+            session = { ...session, startText } as PanelSession<R>;
+          }
           let round: R | null;
           try { round = toRound(entry, session); } catch (e) { onError(st.useResultFailed(errorMessage(e)), e); return; }
           if (round === null) { new Notice(st.noResult); return; }
+          stampRoundModel(round, entry.model);
           if (!env.setSession({ ...session, rounds: pushRound(session.rounds, round) })) new Notice(st.busy);
         },
       });
@@ -370,7 +403,7 @@ export function createPromptHistory<R>(opts: PromptHistoryOptions<R>): PromptHis
         actions: actions(env),
         render: (r) => {
           const e = parseEntry(r);
-          return e === null ? null : `## ${st.archive.exportQuestion ?? ""}\n\n${e.instruction}\n\n## ${st.archive.exportAnswer ?? ""}\n\n${fenced(e.text)}\n`;
+          return e === null ? null : `## ${st.archive.exportQuestion ?? ""}\n\n${instructionInNote(e.instruction)}\n\n## ${st.archive.exportAnswer ?? ""}\n\n${fenced(e.text)}\n`;
         },
         onPick: (r) => {
           const entry = parseEntry(r);

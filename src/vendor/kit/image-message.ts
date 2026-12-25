@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/pure/image-message.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/pure/image-message.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Eine Nachricht mit Text und Bildern in der Wire-Form, die OpenAI-kompatible Server verstehen (`image_url` mit Daten-URL). Der Übersetzer in code-kit `anthropic-wire` macht daraus `image`-Blöcke.
 // Herkunft: image-to-markdown `imageMessages`. Kein DOM, kein `obsidian`-Import.
 

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/obsidian/snapshot-browser.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/obsidian/snapshot-browser.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // „Stände dieser Datei“ (Welle 42, K-A, Design Runde A, F2 und F3): jedes schreibende Plugin zeigt die Stände, die es selbst gesichert hat, und holt sie ohne Dateimanager zurück.
 //
 // - **Liste:** die Stände je Datei (`listFileSnapshots`) als `version-list` im Modus `action` mit den Gruppen Heute / Tage / Wochen / Monate, darunter die Läufe aus `listRuns`, die den Pfad berühren (`runTouches`).
@@ -150,6 +150,13 @@ class SnapshotBrowserModal extends Modal {
 
   private when(time: number): string { return formatWhen(time, this.o.strings?.lang); }
 
+  private standLabel(stand: FileStand): string { return stand.earlier === true ? `${this.when(stand.time)} · ${this.s.earlierFile}` : this.when(stand.time); }
+
+  private standMeta(stand: FileStand): string | undefined {
+    const parts = [...(stand.earlier === true ? [this.s.earlierFile] : []), ...(stand.size === undefined ? [] : [formatBytes(stand.size)])];
+    return parts.length === 0 ? undefined : parts.join(" · ");
+  }
+
   private originOf(run: RunInfo): string { return originLabel(run, this.o.runLabel, this.s); }
 
   /** Leert den Inhalt, schreibt den Kopf der Ansicht und liefert, ob die Ansicht noch gilt. */
@@ -195,7 +202,7 @@ class SnapshotBrowserModal extends Modal {
       const group = (time: number): string => ageGroup(time, this.now(), calendar, this.s);
       buildVersionList(body, {
         mode: "action", minItems: 1, heading: this.s.standsHeading,
-        items: stands.map((st) => ({ label: this.when(st.time), meta: st.size === undefined ? undefined : formatBytes(st.size), group: group(st.time) })),
+        items: stands.map((st) => ({ label: this.when(st.time), meta: this.standMeta(st), group: group(st.time) })),
         onSelect: (i) => { const st = stands[i]; if (st) void this.showStand(st); },
       });
       buildVersionList(body, {
@@ -237,7 +244,7 @@ class SnapshotBrowserModal extends Modal {
   /** Eine Binärdatei: gleich oder verschieden, mit den Größen; kein Vergleich, kein Text. */
   private async showBinaryStand(stand: FileStand): Promise<void> {
     const { body, alive } = this.begin(true);
-    body.createDiv({ text: this.when(stand.time), cls: "okit-snap-heading" });
+    body.createDiv({ text: this.standLabel(stand), cls: "okit-snap-heading" });
     const { pluginId, path } = this.o;
     let shown: ArrayBuffer | null = null;
     await this.load(body, alive, async () => ({ old: await readFileSnapshotBytes(this.app, { pluginId, path, id: stand.id }), today: await readCurrentBytes(this.app, path) }), ({ old, today }) => {
@@ -254,7 +261,7 @@ class SnapshotBrowserModal extends Modal {
   private async showStand(stand: FileStand): Promise<void> {
     if (this.o.binary === true) { await this.showBinaryStand(stand); return; }
     const { body, alive } = this.begin(true);
-    body.createDiv({ text: this.when(stand.time), cls: "okit-snap-heading" });
+    body.createDiv({ text: this.standLabel(stand), cls: "okit-snap-heading" });
     const { pluginId, path } = this.o;
     await this.load(body, alive, async () => ({ old: await readFileSnapshot(this.app, { pluginId, path, id: stand.id }), today: await readCurrentText(this.app, path) }), ({ old, today }) => {
       for (const r of [old, today]) {

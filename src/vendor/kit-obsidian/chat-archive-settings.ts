@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/obsidian/chat-archive-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/obsidian/chat-archive-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Setting, setIcon, type App } from "obsidian";
 import type { SettingDefinitionRender } from "obsidian";
 import { MAX_KEEP_CHATS } from "../kit/chat-archive";

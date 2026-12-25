@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/obsidian/run-restore-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/obsidian/run-restore-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Dialog „Lauf zurückholen“ (Welle 42, K-A, Design Runde A, F2). Herkunft: settings-assistant `src/obsidian/restore-modal.ts` (hier im Kit unter `src/apps/settings-assistant/`, bestes Exemplar laut Spec),
 // gehoben mit dem Ablauf aus `apply-service.ts`/`snapshots.ts` (Sicherungslauf davor, `force` nur für angehakte geänderte Dateien, beim ersten Fehler anhalten).
 //
@@ -18,6 +18,7 @@
 
 import { ButtonComponent, Modal, Notice, Setting, type App } from "obsidian";
 import { errorMessage } from "../kit/error-message";
+import { noteName } from "../kit/rel-path";
 import { confirmAction } from "./confirm";
 import type { RunRestoreStep } from "../kit/run-manifest";
 import { readCurrentText } from "./file-snapshot";
@@ -245,12 +246,22 @@ export async function restoreRunInteractive(app: App, o: RunRestoreInteractiveOp
         ...run, io: recording, id, only, force: picked.filter((r) => r.decision !== "restore").map((r) => r.path), stopOnError: true,
         checked, allowPath: allow, secured: safety.secured(),
       });
-      for (const path of tried) left.set(path, bytesAt.has(path) && (await app.vault.adapter.exists(path)) ? await app.vault.adapter.readBinary(path) : await io.read(path));
+      for (const path of tried) {
+        // Eine offene Notiz, die sich nicht sichern lässt, ist auch nicht zu lesen. Sie steht schon in `failed`; was zurückgeholt ist, wird trotzdem gemeldet, und der Sicherungslauf führt sie als unverändert.
+        try { left.set(path, bytesAt.has(path) && (await app.vault.adapter.exists(path)) ? await app.vault.adapter.readBinary(path) : await io.read(path)); } catch { continue; }
+      }
     } finally {
       // Der Sicherungslauf bekommt, was das Zurückholen hinterlassen hat; scheitert das, bleibt er ungeprüft und lässt sich mit Anhaken zurückholen.
       await safety.finish(left).catch(() => undefined);
     }
-    if (notify !== false) new Notice(strings.restored(result.restored.length, picked.length - result.restored.length));
+    if (notify !== false) {
+      new Notice(strings.restored(result.restored.length, picked.length - result.restored.length));
+      // Versiegelt: Namen stehen nur im Dialog.
+      const kept = o.seal ? [] : result.refused.map((r) => noteName(r.path));
+      if (kept.length > 0) new Notice(strings.changedMeanwhile(kept.slice(0, 3), Math.max(0, kept.length - 3)));
+      const [why] = result.failed;
+      if (why !== undefined) new Notice(strings.failed(why.message));
+    }
     return { status: "restored", restored: result.restored, refused: result.refused, failed: result.failed, skipped: result.skipped, safetyId: safety.id };
   } catch (error) {
     return fail(error);

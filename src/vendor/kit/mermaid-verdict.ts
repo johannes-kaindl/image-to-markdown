@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/pure/mermaid-verdict.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/pure/mermaid-verdict.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Prüfer für `askUntilValid` (code-kit `answer-retry`): ist die Antwort eines Modells ein Mermaid-Diagramm, das gezeichnet werden kann? Pure; das Lesen (`mermaid.parse`) wird hineingereicht
  *  (in Obsidian `createMermaidCheck` aus `obsidian/mermaid-check`). Der Satz in `problem` geht als Rückmeldung an das Modell. Zuschnitt: Welle 50, Task „Mermaid-Werkstatt“. */
 import type { Verdict } from "./answer-retry";

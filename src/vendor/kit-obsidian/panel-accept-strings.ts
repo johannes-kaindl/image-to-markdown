@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/obsidian/panel-accept-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/obsidian/panel-accept-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { INSERT_STRINGS_DE, INSERT_STRINGS_EN } from "./insert-at-cursor";
 import type { AcceptStrings } from "./panel-accept";
 
@@ -30,6 +30,7 @@ export const ACCEPT_STRINGS_EN: AcceptStringsFull = {
   cancelled: "Cancelled; nothing was written.",
   noNoteOpen: "No note is open to put a code block in; nothing was written.",
   noteInReadingView: "The note is in reading view; nothing was written. Switch it to editing.",
+  noteSwitched: "The note was switched or is still loading; nothing was written. Open the note you want and apply again.",
   appliedTo: (label) => `Applied to ${label}.`,
   appliedAsBlock: INSERT_STRINGS_EN.appliedAsBlock,
   appendedToNote: "The note is in reading view, so the code block was added at the end of the note.",
@@ -52,6 +53,7 @@ export const ACCEPT_STRINGS_EN: AcceptStringsFull = {
   noFence: "This write would put a code block into the note, but the plugin gave no fence for it; nothing was written.",
   savedNote: (path) => `Note created: ${path}`,
   couldNotApply: (reason) => `Could not apply: ${reason}`,
+  notText: (path) => `${path} is not saved as UTF-8; writing would destroy its accented characters, so nothing was written. Save the file as UTF-8 and apply again.`,
   reviewCancelled: "Nothing was written.",
   reviewRevise: "Nothing was written; your feedback is ready for the next round.",
 };
@@ -68,6 +70,7 @@ export const ACCEPT_STRINGS_DE: AcceptStringsFull = {
   cancelled: "Abgebrochen; nichts geschrieben.",
   noNoteOpen: "Keine Notiz offen, in die ein Codeblock käme; nichts geschrieben.",
   noteInReadingView: "Die Notiz steht im Lesemodus; nichts geschrieben. Stelle sie auf Bearbeiten.",
+  noteSwitched: "Die Notiz wurde gewechselt oder lädt noch; nichts geschrieben. Öffne die gewünschte Notiz und übernimm noch einmal.",
   appliedTo: (label) => `Übernommen in ${label}.`,
   appliedAsBlock: INSERT_STRINGS_DE.appliedAsBlock,
   appendedToNote: "Die Notiz steht im Lesemodus, deshalb steht der Codeblock am Ende der Notiz.",
@@ -90,6 +93,7 @@ export const ACCEPT_STRINGS_DE: AcceptStringsFull = {
   noFence: "Dieser Weg würde einen Codeblock in die Notiz setzen, aber das Plugin hat keinen Zaun dafür angegeben; nichts geschrieben.",
   savedNote: (path) => `Notiz angelegt: ${path}`,
   couldNotApply: (reason) => `Übernehmen nicht möglich: ${reason}`,
+  notText: (path) => `${path} ist nicht als UTF-8 gespeichert; beim Schreiben gingen Umlaute und Sonderzeichen verloren, deshalb wurde nichts geschrieben. Speichere die Datei als UTF-8 und übernimm noch einmal.`,
   reviewCancelled: "Nichts geschrieben.",
   reviewRevise: "Nichts geschrieben; die Rückmeldung für die nächste Runde liegt bereit.",
 };

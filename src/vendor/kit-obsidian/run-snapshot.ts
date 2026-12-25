@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/obsidian/run-snapshot.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/obsidian/run-snapshot.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: obsidian-transmute `src/obsidian/snapshot-io.ts:21` (`writeSnapshot`, `finalizeSnapshot`, `restoreSnapshot`, `rotateSnapshots`; bestes Exemplar), settings-assistant
 // `src/obsidian/snapshots.ts:34` (`beginSnapshot` mit `existed`, `pruneSnapshots` mit `protect`, `freeDirName`), vault-crews `src/obsidian/snapshot-store.ts:19` (`capture` je Schreibvorgang,
 // `captureMove`, `finalize`, GFS mit `keepNewest`). Divergenz-Lauf 2026-11-25, Task „Schnappschuss je Lauf mit Manifest und Rückholen“, gebaut Welle 39 (kw39c). Der reine Teil (Format,
@@ -111,7 +111,10 @@ import { TFile } from "obsidian";
 import { isLinkRetarget, isLinkRetargetByMoves, linksToFile } from "../kit/link-retarget";
 import { isValidPluginId } from "../kit/plugin-id";
 import { isVaultContentPath } from "../kit/vault-write-guard";
+import { replaceNote } from "./edit-note";
 import { nonUtf8Linkers } from "./non-utf8-linkers";
+import { flushNote } from "./note-flush";
+import { sourceEditor } from "./write-ports";
 import { errorMessage } from "../kit/error-message";
 import { ensureDir } from "../kit/ensure-dir";
 import { isRecord } from "../kit/is-record";
@@ -123,6 +126,8 @@ import {
 } from "../kit/run-manifest";
 import { RUN_TREE, strictText } from "./file-snapshot";
 import { reservePath } from "./path-reservation";
+import { isOtherFileByShortName } from "./short-name";
+import { trashPath } from "./trash-path";
 import { existsOrPrev, readBytesOrPrev, readTextOrPrev, replaceBytesSafely } from "./replace-file-safely";
 
 /** Wie die Dateien eines Laufs gelesen und geschrieben werden. `read` liefert `null`, wenn es die Datei nicht gibt. */
@@ -411,7 +416,9 @@ async function moveKeepingBytes(app: App, io: RunSnapshotIo, runDir: string, fro
   await adapter.remove(copy).catch(() => undefined);
 }
 
-/** Die Vorgabe für `io`: Vault-API für Dateien im Index, Adapter für alles andere (etwa unter `configDir`). */
+/** Die Vorgabe für `io`: Vault-API für Dateien im Index, Adapter für alles andere (etwa unter `configDir`).
+ *  Gelesen wird die Platte, mit BOM und Zeilenenden, wie sie sind; eine offene Notiz wird vorher gesichert (`flushNote`). Geschrieben wird eine offene Notiz im Editor und gleich gesichert, sonst legte
+ *  ihr nächstes Sichern den alten Stand über den zurückgeholten. Kommt ihre Ansicht nicht zur Ruhe oder kam seit dem Lesen Getipptes dazu, wirft es mit dem Namen der Notiz. */
 export function vaultRunIo(app: App): RunSnapshotIo {
   const adapter = app.vault.adapter;
   const fileAt = (path: string): TFile | null => {
@@ -419,15 +426,27 @@ export function vaultRunIo(app: App): RunSnapshotIo {
     return f instanceof TFile ? f : null;
   };
   const parentOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+  /** Je Notiz, was `read` zuletzt lieferte. */
+  const seen = new Map<string, string>();
   return {
     async read(path) {
       const f = fileAt(path);
-      if (f) return app.vault.read(f);
+      if (f) { await flushNote(app, path); const text = await app.vault.read(f); seen.set(path, text); return text; }
       return (await exists(adapter, path)) ? adapter.read(path) : null;
     },
     async write(path, text) {
       const f = fileAt(path);
-      if (f) { await app.vault.modify(f, text); return; }
+      if (f) {
+        const changed = (): Error => new Error(`${path} changed in the meantime; nothing was written`);
+        const flushed = await flushNote(app, path);
+        const before = await app.vault.read(f);
+        // Getippt, seit hier zuletzt gelesen wurde: Der Text steht jetzt auf der Platte und darf nicht überschrieben werden.
+        if (flushed && seen.has(path) && before !== seen.get(path)) throw changed();
+        // Im offenen Editor, sonst sicherte ein Wechsel nach einem Tastendruck in diesem Augenblick den alten Stand darüber. Ein BOM und `\r` kann nur die Datei tragen.
+        if (/[\r\uFEFF]/.test(text) || sourceEditor(app, path) === null) { await app.vault.modify(f, text); return; }
+        if ((await replaceNote(app, path, before, text)) === "stale") throw changed();
+        return;
+      }
       if (await exists(adapter, path)) { await adapter.write(path, text); return; }
       if (parentOf(path) !== "") await ensureDir(adapter, parentOf(path));
       if (path.startsWith(`${app.vault.configDir}/`)) await adapter.write(path, text);
@@ -440,12 +459,7 @@ export function vaultRunIo(app: App): RunSnapshotIo {
       if (await exists(adapter, path)) throw new Error("File already exists.");
       await adapter.write(path, text);
     },
-    async remove(path) {
-      const f = fileAt(path);
-      if (f) { await app.fileManager.trashFile(f); return; }
-      // Nicht im Index (unter `configDir`, oder auf einer Platte ohne Groß/klein anders geschrieben): auch dann in den Papierkorb, nie endgültig.
-      if ((await exists(adapter, path)) && !(await adapter.trashSystem(path))) await adapter.trashLocal(path);
-    },
+    remove: (path) => trashPath(app, path),
     async rename(from, to) {
       if (parentOf(to) !== "") await ensureDir(adapter, parentOf(to));
       const f = fileAt(from);
@@ -899,6 +913,7 @@ async function restore(app: App, o: RestoreRunOptions): Promise<RestoreRunResult
     try {
       for (const p of pathsOf(e)) {
         if (current.has(p)) continue;
+        if (own === undefined && (await isOtherFileByShortName(app, p))) throw new Error(`${JSON.stringify(p)} is the short name of another file`);
         const { state, bytes } = await readState(adapter, io, p);
         current.set(p, state);
         if (bytes !== null) binaryAt.set(p, bytes);

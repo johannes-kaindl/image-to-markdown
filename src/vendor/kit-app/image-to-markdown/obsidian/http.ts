@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/apps/image-to-markdown/obsidian/http.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/apps/image-to-markdown/obsidian/http.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { requestWithTimeout, type RequestWithTimeoutOptions } from "../../../kit-obsidian/request";
 import { keyedRequest } from "../../../kit-obsidian/safe-redirect-request";
 import type { HttpFetch } from "../core/vision-client";

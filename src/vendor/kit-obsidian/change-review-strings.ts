@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/obsidian/change-review-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/obsidian/change-review-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Texte (EN/DE) für „Änderungen prüfen“ (`change-review`): Dialog, Karten, Kommentar, Einstellungszeile und die Rückmeldung an die nächste Runde. Muster wie `redline-strings`:
  *  `strings: { lang: "de", title: "…" }` ist ein Teil-Merge über dem Default der Sprache; `kind`, `decided` und `feedback` werden je Eintrag zusammengeführt. */
 import type { ChangeFeedbackLabels, ChangeKind, ChangeVerdict } from "../kit/change-review";
@@ -42,6 +42,8 @@ export interface ChangeReviewStrings {
   apply: (accepted: number, total: number) => string;
   /** Hauptknopf, wenn das Ergebnis dem jetzigen Text gleicht (gesperrt). */
   applyNothing: string;
+  /** Derselbe Fall mit `allowUnchanged`: der Knopf bleibt frei. */
+  applyUnchanged: string;
   revise: string;
   cancel: string;
   /** Die Stellung „In der Notiz“ hat noch keinen Schreibweg: es wird hier geprüft. */
@@ -93,6 +95,7 @@ export const CHANGE_REVIEW_STRINGS_EN: ChangeReviewStrings = {
   commentCancel: "Cancel",
   apply: (accepted, total) => (accepted === total ? "Apply all" : `Apply ${String(accepted)} of ${String(total)}`),
   applyNothing: "Nothing to apply",
+  applyUnchanged: "Keep the current text",
   revise: "Don't write, revise",
   cancel: "Cancel",
   inNoteUnavailable: "Reviewing in the note is not available yet; review here before writing.",
@@ -141,6 +144,7 @@ export const CHANGE_REVIEW_STRINGS_DE: ChangeReviewStrings = {
   commentCancel: "Abbrechen",
   apply: (accepted, total) => (accepted === total ? "Alles übernehmen" : `${String(accepted)} von ${String(total)} übernehmen`),
   applyNothing: "Nichts zu übernehmen",
+  applyUnchanged: "Jetzigen Text behalten",
   revise: "Nicht schreiben, nachschärfen",
   cancel: "Abbrechen",
   inNoteUnavailable: "„In der Notiz prüfen“ gibt es noch nicht; du prüfst hier vor dem Schreiben.",

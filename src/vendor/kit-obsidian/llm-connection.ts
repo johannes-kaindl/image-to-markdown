@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/obsidian/llm-connection.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/obsidian/llm-connection.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die LLM-Anbindung eines Fachplugins als EINE Komposition: Endpunkt-Quelle (Manager oder lokale
  *  Liste mit Schlüsselbund), gemerkte Auflösung, Modellliste, Anfrage-Parameter je Modus, Client mit
  *  Transport und Fristen, Prüfung der Antwort und beide Settings-Abschnitte.
@@ -65,7 +65,7 @@ import {
   type BackendId, type Deviation, type FamilyKey, type ModeId, type RequestSettings, type ResponseFacts, type ThinkingLevel, type TruncatedPolicy,
 } from "../kit/sampling-profiles";
 import {
-  resolveEndpointSource, describeModel, sanitizeChoice, type Capability, type EndpointChoice, type EndpointSourceResult, type ModelBarEndpoint, type ShortcutTransportConfig,
+  endpointKeyOf, resolveEndpointSource, describeModel, sanitizeChoice, type Capability, type EndpointChoice, type EndpointSourceResult, type ModelBarEndpoint, type ShortcutTransportConfig,
 } from "../kit/endpoint-source";
 import {
   createChatClient, JIT_FIRST_CHUNK_TIMEOUT_MS, DEFAULT_IDLE_TIMEOUT_MS,
@@ -269,7 +269,9 @@ export interface CompleteHandlers {
 export interface LlmConnection {
   resolve(opts?: { force?: boolean }): Promise<EndpointSourceResult>;
   invalidate(): void;
-  models(opts?: { force?: boolean }): Promise<ModelListResult>;
+  /** Die Modelle des aufgelösten Endpunkts. `unfiltered` lässt den `modelFilter` weg: für eine Funktion, die anderes braucht als das Plugin
+   *  (image-to-markdown blendet reine Textmodelle aus, sein PDF-Weg schickt aber nur Text). */
+  models(opts?: { force?: boolean; unfiltered?: boolean }): Promise<ModelListResult>;
   source(): RequestSectionState;
   complete(req: CompleteRequest, handlers?: CompleteHandlers): Promise<LlmResult>;
   /** Ohne `strings` gelten die englischen Default-Texte; `{ lang: "de" }` die deutschen, ein Teil-Bündel
@@ -294,6 +296,9 @@ export interface LlmConnection {
   /** Der Endpunkt, den die Verbindung nach der letzten Auflösung wirklich benutzt: die Wahl, wenn sie sich materialisieren ließ, sonst der automatische.
    *  Vor der ersten Auflösung, ohne Manager und ohne Endpunkt `undefined`. */
   activeEndpointId(): string | undefined;
+  /** Wie `activeEndpointId()`, kennt aber auch die lokale Liste: dort die Adresse der Zeile, die antwortet (`endpointKeyOf`). Daran bindet eine
+   *  Modellwahl je Funktion (`functionModelAt`). */
+  endpointKey(): string | undefined;
   /** Die Modellliste eines bestimmten Endpunkts, wirft nie (`managerModelList`). Mit `api.modelList` (additiv in API v1, optional) kommt die Erreichbarkeit vom Manager: ein gestoppter Server ist
    *  `{ models: [], reachable: false }`, ein Server ohne Liste `{ models: [], reachable: true }`. Nur im Rückfall auf `api.models(id)` (Manager ohne `modelList`) gilt: eine leere Liste ist `reachable: true`
    *  (der Manager unterscheidet Offline dort nicht von „keine Liste“, Spec § 4.7). Fehler, `ApiError`, eine Antwort falscher Form und ein Wurf sind `{ models: [], reachable: false }`. Ohne Manager `reachable: false`. */
@@ -480,19 +485,20 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
   function invalidate(): void { pending = null; last = null; client = null; freshSinceInvalidate = false; modelCache.clear(); settingsCache.clear(); }
 
   // ── Modellliste ────────────────────────────────────────────────────────────────────────────
-  async function models(opts?: { force?: boolean }): Promise<ModelListResult> {
+  async function models(opts?: { force?: boolean; unfiltered?: boolean }): Promise<ModelListResult> {
+    const shape = opts?.unfiltered ? (list: ModelListResult): ModelListResult => list : filtered;
     const r = await resolveInternal(undefined, true);
     if (r.kind === "manager") {
       const api = findEndpointManager(o.app);
       const id = r.endpointId;
       if (!api || !id) return { models: [], reachable: false };
-      return filtered(await managerModelList(api, id, opts), id);
+      return shape(await managerModelList(api, id, opts), id);
     }
     if (!r.config) return { models: [], reachable: false };
     const key = normalizeEndpoint(r.config.url);
     if (opts?.force) modelCache.invalidate(key);
     const cfg = r.config;
-    return filtered(await modelCache.load(key, { listModels: () => listOf(cfg), probe: async () => ({ reachable: await probeOf(cfg) }) }));
+    return shape(await modelCache.load(key, { listModels: () => listOf(cfg), probe: async () => ({ reachable: await probeOf(cfg) }) }));
   }
 
   function filtered(list: ModelListResult, endpointId?: string): ModelListResult {
@@ -537,6 +543,7 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
     const list = api.list(optInTransports() ? { capability: o.capability, transports: optInTransports() } : { capability: o.capability });
     return list.filter((e) => e.enabled).map((e) => ({ id: e.id, label: e.label, ...(e.defaultModel ? { defaultModel: e.defaultModel } : {}) }));
   }
+  const endpointKey = (): string | undefined => (shown ? endpointKeyOf(shown) : undefined);
   const activeEndpointId = (): string | undefined => (shown?.kind === "manager" && shown.config ? shown.endpointId : undefined);
   async function modelsOf(endpointId: string, opts?: { force?: boolean }): Promise<ModelListResult> {
     const api = findEndpointManager(o.app);
@@ -750,7 +757,7 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
 
   return {
     resolve, invalidate, models, source, complete, renderSettings, setModel, modelInUse,
-    endpoints, activeEndpointId, modelsOf, choice, setChoice, subscribe,
+    endpoints, activeEndpointId, endpointKey, modelsOf, choice, setChoice, subscribe,
     hideSettings: () => { settingsCache.clear(); plumbing.modelContext.clear(); },
     session,
   };

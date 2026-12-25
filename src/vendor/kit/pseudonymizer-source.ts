@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/pure/pseudonymizer-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/pure/pseudonymizer-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /* VERTRAG v1, EINGEFROREN von Anfang an (Spec pseudonymizer 2026-11-18, Abschnitt 8.7, von Johannes um 22:44 freigegeben; mit mailstone abgestimmt): `ApiError` (im Index
  * `PseudonymizerApiError`), `TransformPart`, `TransformEntity`, `TransformRequest`, `TransformResult`, `RestoreResult` und `PseudonymizerApi` gelten wie gebaut als Vertrag der Plugin-API v1; geändert
  * werden sie nur ADDITIV oder als v2 mit Übergang (`version: 2`, `isPseudonymizerApi` nimmt beide, das Kit bedient beide, bis das Plugin v1 abkündigt). Additiv heißt je Typ (dieselbe Tabelle
@@ -9,9 +9,11 @@
  * (nichts hinausgeben, nichts schreiben, warten). Ein neues PFLICHTfeld, ein entferntes, umbenanntes oder umgetyptes Feld ist v2. Gehalten wird die Form von
  * `tests/pseudonymizer-source.types.test.ts`: `npm run typecheck` bricht bei einer nicht additiven Änderung. `forget` fehlt in v1 mit Absicht (Entscheidung C der Planung, Spec 5.2). */
 
+import { findPlaceholders } from "./placeholder";
+
 /** Vertrag der Plugin-API v1 des Plugins `pseudonymizer` (Spec 2026-11-18, § 8.7), so wie ein Plugin ihn braucht, das Text hinausgibt oder schreibt. Das Plugin besitzt die Platzhalter-Tabelle,
  *  den Schlüssel, die Erkennung und das Einblenden des Klartexts; wer Text pseudonymisieren oder zurücksetzen will, ruft die API (`readPseudonymizerApi`, `src/obsidian/`; der Aufruf mit dem Schalter
- *  Aus / Wenn verfügbar / Verlangt ist `pseudonymizeFor` / `restoreFor`, nicht hier). Die Datei hat keine Importe und keinen `obsidian`-Import.
+ *  Aus / Wenn verfügbar / Verlangt ist `pseudonymizeFor` / `restoreFor`, nicht hier). Die Datei hat keinen `obsidian`-Import; aus code-kit kommt nur die Grammatik der Platzhalter (`pure/placeholder`).
  *
  *  **Regeln des Vertrags:**
  *  - **Fehler sind Werte, nie Ausnahmen** (`ApiError`); `version` wird streng mit `1` verglichen.
@@ -35,7 +37,8 @@ export const PSEUDONYMIZER_API_VERSION = 1;
 
 export interface ApiError { error: "not-ready" | "locked" | "cancelled" | "deferred" | "invalid-input" | "storage-failed"; message: string }
 
-export interface TransformPart { id: string; kind: "text" | "line" | "filename"; value: string }
+/** `noSpace`: Der Wert verträgt kein Leerzeichen (eine Eigenschaft wie `tags`). Gilt nur zusammen mit `TransformRequest.acceptStuck`; dann bleibt darin ein Fund, der an einem Wort klebt, stehen und steht in `TransformResult.stuck`. */
+export interface TransformPart { id: string; kind: "text" | "line" | "filename"; value: string; noSpace?: boolean }
 export interface TransformEntity { name?: string; email?: string }
 
 export interface TransformRequest {
@@ -46,9 +49,21 @@ export interface TransformRequest {
   parts: TransformPart[];    // die Textteile; der Aufrufer vergibt die ids
   entities?: TransformEntity[]; // bekannte Paare, etwa aus dem Mail-Kopf
   keep?: string[];           // Werte, die nie ersetzt werden (eigene Identitäten, Vorgangs-Token)
+  /** Der Aufrufer liest `TransformResult.stuck` und sagt der Person, dass dort noch Klartext steht. Ohne das Feld bleibt nichts ungesagt stehen: Ein klebender Wert bekommt ein Leerzeichen, und wo auch das nichts
+   *  nützt, kommt `deferred`. Wer die Teile ungelesen übernimmt (eine Notiz schreibt, Text hinausgibt), lässt es weg. */
+  acceptStuck?: boolean;
 }
 
-export interface TransformResult { parts: { id: string; value: string }[]; entities: TransformEntity[]; applied: number }
+/** Wo ein Fund stehen bleibt, weil er an einem Wort klebt und ein Leerzeichen dort etwas zerbräche: ein Teil mit `noSpace`, ein Mail-Link, eine Fußnotenmarke, eine Mail-Adresse. */
+export type StuckPlace = "property" | "link" | "footnote" | "address";
+
+/** `spaced`: je Stelle der Teil und der Platzhalter, neben dem ein Leerzeichen dazukam (im Dateinamen ein Bindestrich), weil der Wert an einem Wort klebte; `restore` nimmt es nicht zurück.
+ *  `stuck`: wo ein Fund deshalb stehen bleibt, je Art einmal, nur auf Anfrage (`TransformRequest.acceptStuck`). Beide fehlen, wenn es nichts gibt. */
+export interface TransformResult { parts: { id: string; value: string }[]; entities: TransformEntity[]; applied: number; spaced?: { id: string; placeholder: string }[]; stuck?: StuckPlace[];
+  /** Mitgegebene Werte (`entity`: Stelle in `TransformRequest.entities`), die nach dem Ersetzen noch im Teil `id` stehen, auch ohne Randzeichen oder Zusatz in Klammern (`Erika Muster (Vertrieb)`), ab zwei Wörtern auch im Genitiv oder in einer
+   *  Zusammensetzung (`Erika Muster-Team`), und auch dort, wo nie ersetzt wird (Code, Link-Ziele, Tags). Was die Person behalten will (`keep`, Ausnahmeliste, „hier lassen“), steht nicht darin. Wer nichts im Klartext hinausgeben darf, hält hier an.
+   *  Mit `entities` ist das Feld immer da, leer heißt geprüft; fehlt es trotzdem, hat eine ältere Version des Plugins nicht geprüft. */
+  remaining?: { id: string; entity: number }[] }
 export interface RestoreResult { text: string; restored: number; unknown: string[]; forgotten: string[] }
 
 /** Optionen von `restore`. `skipAddressesAndCode`: Platzhalter in Link-Zielen, Bild-URLs, Code und den übrigen Stellen stehen lassen, an denen `transform` nicht ersetzt (Vertragskopf, „Grenze von `restore`“). Ohne Angabe: überall. */
@@ -64,6 +79,20 @@ export interface PseudonymizerApi {
 }
 
 const METHODS = ["status", "transform", "restore", "containsPlaceholder"] as const;
+
+/** Was der Pseudonymizer zeigt, solange er seine Einstellungen nicht gelesen hat (`waitingApi` in `external-settings`). Er meldet sich als bereit und lehnt jede Anfrage mit `not-ready` ab: der Aufrufer wartet dann. Meldete er sich als nicht
+ *  eingerichtet oder fehlte er, gäbe „Wenn verfügbar“ den Klartext hinaus, obwohl das Plugin eingeschaltet und eingerichtet ist. Text ohne Platzhalter geht beim Zurücksetzen durch, da gibt es nichts aufzulösen. */
+export function waitingPseudonymizer(message: () => string): PseudonymizerApi {
+  const notReady = (): ApiError => ({ error: "not-ready", message: message() });
+  const containsPlaceholder = (text: string): boolean => findPlaceholders(text).length > 0;
+  return {
+    version: 1,
+    status: () => ({ state: "ready", showPlaintext: false }),
+    transform: () => Promise.resolve(notReady()),
+    restore: (text) => (containsPlaceholder(text) ? notReady() : { text, restored: 0, unknown: [], forgotten: [] }),
+    containsPlaceholder,
+  };
+}
 
 /** Form-Prüfung statt Vertrauen: ein Fremdplugin bekommt kein TS-Vertrauen geschenkt. */
 export function isPseudonymizerApi(x: unknown): x is PseudonymizerApi {

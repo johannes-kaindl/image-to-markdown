@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/obsidian/chat-archive-dialog.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/obsidian/chat-archive-dialog.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Dialog „Vergangene Chats“ (UI-STANDARD § 8, Baustein Chat-Verlauf): `SuggestModal` mit Suche, Titel und Datum je Zeile und zwei Zeilenaktionen, Export und Löschen.
  *
  *  Die Klasse ist dünn. Was sich ohne Obsidians Dialog prüfen lässt, steht außerhalb und wird ohne Stub getestet: `filterArchiveEntries`, `formatArchiveDate`,
@@ -23,6 +23,7 @@ import type { ChatRecord } from "../kit/chat-archive";
 import { realClock, type ClockPort } from "./clock";
 import type { ChatArchive, ChatArchiveEntry, ChatArchiveList } from "../kit/chat-archive-store";
 import { resolveChatArchiveStrings, type ChatArchiveStrings, type ChatArchiveStringsOverride } from "../kit/chat-archive-strings";
+import { withModelName } from "../kit/round-model";
 import { confirmAction } from "./confirm";
 
 export type ArchiveLang = "en" | "de";
@@ -84,12 +85,12 @@ export interface ArchiveRowContext {
   extra?: readonly { id: string; icon: string; label: string; run: (entry: ChatArchiveEntry) => void }[];
 }
 
-/** Eine Zeile: Titel, darunter das Datum, rechts die zwei Symbole. Ein Klick auf ein Symbol ruft nur seine Aktion und hält die Wahl der Zeile an. */
+/** Eine Zeile: Titel, darunter Datum und Modell, rechts die zwei Symbole. Ein Klick auf ein Symbol ruft nur seine Aktion und hält die Wahl der Zeile an. */
 export function drawArchiveRow(el: HTMLElement, entry: ChatArchiveEntry, ctx: ArchiveRowContext): void {
   el.addClass("okit-chat-archive-row");
   const text = el.createDiv({ cls: "okit-chat-archive-text" });
   text.createDiv({ cls: "okit-chat-archive-title", text: entry.title });
-  text.createDiv({ cls: "okit-chat-archive-date", text: formatArchiveDate(entry.updated, ctx.now, ctx.lang, ctx.strings) });
+  text.createDiv({ cls: "okit-chat-archive-date", text: withModelName(formatArchiveDate(entry.updated, ctx.now, ctx.lang, ctx.strings), entry.model) });
   const actions = el.createDiv({ cls: "okit-chat-archive-actions" });
   const action = (cls: string, icon: string, label: string, run: (e: ChatArchiveEntry) => void): void => {
     const btn = actions.createEl("button", { cls: `clickable-icon ${cls}`, attr: { type: "button", "aria-label": label } });
@@ -124,6 +125,12 @@ export interface OpenChatArchiveOptions {
   render?: (record: ChatRecord) => string | null;
 }
 
+/** Der Speicher löscht über `chatArchiveAdapter`; ob es einen Weg zurück gibt, entscheidet die Einstellung des Vaults. */
+const DELETE_MESSAGE: Record<ArchiveLang, string> = {
+  en: "Delete this chat? Obsidian’s setting “Deleted files” decides where it goes.",
+  de: "Diesen Chat löschen? Wohin er kommt, bestimmt Obsidians Einstellung „Gelöschte Dateien“.",
+};
+
 export class ChatArchiveModal extends SuggestModal<ChatArchiveEntry> {
   private readonly strings: ChatArchiveStrings;
   private readonly lang: ArchiveLang;
@@ -133,8 +140,8 @@ export class ChatArchiveModal extends SuggestModal<ChatArchiveEntry> {
 
   constructor(app: App, private readonly archive: ChatArchive, private readonly opts: OpenChatArchiveOptions) {
     super(app);
-    this.strings = resolveChatArchiveStrings(opts.strings);
     this.lang = opts.strings?.lang === "de" ? "de" : "en";
+    this.strings = resolveChatArchiveStrings({ deleteMessage: DELETE_MESSAGE[this.lang], ...opts.strings });
     this.clock = opts.clock ?? realClock;
     this.limit = 0;
     this.emptyStateText = this.strings.empty;

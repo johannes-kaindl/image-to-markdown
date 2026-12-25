@@ -1,4 +1,4 @@
-// vendored from code-kit@0.145.0, src/ts/pure/panel-session.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.148.1, src/ts/pure/panel-session.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Origin: obsidian-plugins `3d-codeblocks/src/core/shapes/panel-state.ts` (`PanelTarget`, `sameTarget`, `followTarget`, `resolveChain`/`chainOf`,
 // `acceptText`, `baseTextForRefine`) and `src/obsidian/prompt-panel.ts` (`kind()`, `settleTarget()`), generalised: the round type `R` is the caller's,
 // the format-bound steps (`applyChanges`, the round kinds `create`/`refine`, the `shapes-block`/`shapes-file` names) are parameters or renamed.
@@ -7,13 +7,14 @@
 import { activeRound, type Rounds } from "./rounds";
 
 /** What the panel works on. `block`: a fenced block in a note, `lineStart`/`lineEnd` its lines, `body` the text at the click (the fingerprint the
- *  writer checks against, it does not count for equality); `file`: a whole file; `selection` (since 0.91.0): a selected span of a note, `from`/`to`
+ *  writer checks against, it does not count for equality), `seen` the text of the note `lineStart`/`lineEnd` were read from (`getSectionInfo(el).text`; when
+ *  the same block stands in the note more than once, only it proves which one is meant, and it does not count for equality); `file`: a whole file; `selection` (since 0.91.0): a selected span of a note, `from`/`to`
  *  editor positions (0-based line, character in the line, as `Editor.getCursor("from" | "to")` gives them), `text` the selected text when the target
  *  was offered (the fingerprint; `editor-span` finds and replaces it), `noteLines` the line count of the note then (`Editor.lineCount()`; only with it is the
  *  span found again after lines were typed above it, and it does not count for equality); `other`: something the panel shows but cannot change. */
 export type Target =
   | { kind: "new" }
-  | { kind: "block"; path: string; lineStart: number; lineEnd: number; label: string; body: string }
+  | { kind: "block"; path: string; lineStart: number; lineEnd: number; label: string; body: string; seen?: string }
   | { kind: "file"; path: string; label: string }
   | { kind: "selection"; path: string; from: { line: number; ch: number }; to: { line: number; ch: number }; label: string; text: string; noteLines?: number }
   | { kind: "other"; label: string };

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/obsidian/model-bar.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/obsidian/model-bar.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Modellzeile (UI-STANDARD § 8, neu in 0.67.0): eine Zeile, in der man sieht, welches Modell eine Aufgabe benutzt, und es wechselt — Dropdown mit den Modellen
  * des aktiven Endpunkts (seit 0.87.0 aller Endpunkte, gruppiert), „Endpunkte verwalten …“, Neu-laden-Knopf und optional die Denk-Steuerung. Läuft eigenständig in jeder Seitenleiste und im
@@ -257,7 +257,8 @@ export function buildModelBar(opts: ModelBarOptions): ModelBar {
   const endpointsNow = (): ModelBarEndpoint[] => { try { return llm.endpoints(); } catch (e) { report(e); return []; } };
   /** Name eines verwaisten Endpunkts für den Hinweis: `llm.endpoints()` nennt nur eingeschaltete (ein abgeschalteter fehlt dort), der Manager kennt auch ihn (`get(id)`). Ohne Manager oder ohne Eintrag
    *  (gelöscht) bleibt die Kennung, sonst stünde in der sichtbaren Hinweiszeile eine UUID (Welle 39, gemessen im Pilot `model-bar-hinweis`: „d is switched off“ statt des Namens). */
-  const orphanLabel = (id: string): string => { try { const label = findEndpointManager(opts.app)?.get(id)?.label; return label !== undefined && label !== "" ? label : id; } catch { return id; } };
+  // Ohne Namen leer, nie die Kennung: Die sagt niemandem etwas, der Satz dafür steht in `orphaned`.
+  const orphanLabel = (id: string): string => { try { return findEndpointManager(opts.app)?.get(id)?.label ?? ""; } catch { return ""; } };
 
   /** Der Aktionseintrag: Funktion → sie; `undefined` → Manager-Tab, wenn ein Manager da ist (jedes Zeichnen frisch gelesen); sonst keiner. */
   const otherEndpoint = (): (() => void) | null => {

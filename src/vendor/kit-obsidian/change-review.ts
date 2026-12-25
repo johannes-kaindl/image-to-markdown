@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/obsidian/change-review.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/obsidian/change-review.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // „Änderungen prüfen“ vor dem Schreiben (Welle 42, K-B, Design Runde A, F4 und F5). Ein Modell schlägt Text vor; bevor er etwas überschreibt, nimmt der Nutzer jede Änderung an, lehnt sie ab
 // oder kommentiert sie, und abgelehnte Änderungen und Kommentare gehen als Rückmeldung in die nächste Runde. Herkunft: svg-studio `src/obsidian/panel/review.ts` (bestes Exemplar für „kommentieren,
 // damit das Modell nachschärft“: Vorgabe angenommen, Kommentar je Eintrag, Rückmeldung nur für Abgelehntes und Kommentiertes) auf dem Kit-Baustein `review-list`; Rechnen in code-kit `change-review`
@@ -213,6 +213,9 @@ export interface ChangeReviewDialogOptions extends Omit<ChangeReviewOptions, "on
   check?: (text: string) => string | null;
   /** Hinweis über den Karten (etwa warum nicht in der Notiz geprüft wird). */
   notice?: string;
+  /** `true`: der Hauptknopf bleibt auch frei, wenn alles abgelehnt ist, und liefert `apply` mit dem jetzigen Text. Für einen Aufrufer, der sich „geprüft, mein Text bleibt“ merkt: ohne diesen Ausgang
+   *  bliebe nur `cancel`, und dieselbe Prüfung käme jedes Mal wieder. */
+  allowUnchanged?: boolean;
   /** `false`: ohne den Knopf „nachschärfen“. */
   revise?: boolean;
   /** Stopp oder Entladen: der Dialog schließt und liefert `cancel`; ein schon abgebrochenes Signal öffnet ihn gar nicht. */
@@ -264,7 +267,7 @@ class ChangeReviewModal extends Modal {
     const revise = o.revise === false ? null : new ButtonComponent(buttons).setButtonText(s.revise).onClick(() => { if (review.feedback().length > 0) this.finish("revise"); });
     const apply = new ButtonComponent(buttons).setCta().onClick(() => {
       const text = review.result();
-      if (text === o.before) return;
+      if (text === o.before && o.allowUnchanged !== true) return;
       const problem = o.check?.(text) ?? null;
       if (problem !== null) { status.setText(problem); return; }
       this.finish("apply");
@@ -272,7 +275,8 @@ class ChangeReviewModal extends Modal {
     const refresh = (): void => {
       const c = review.counts();
       const nothing = review.result() === o.before;
-      apply.setButtonText(nothing ? s.applyNothing : s.apply(c.accepted, c.total)).setDisabled(nothing);
+      const keeps = nothing && o.allowUnchanged === true;
+      apply.setButtonText(keeps ? s.applyUnchanged : nothing ? s.applyNothing : s.apply(c.accepted, c.total)).setDisabled(nothing && !keeps);
       revise?.setDisabled(review.feedback().length === 0);
     };
     refresh();

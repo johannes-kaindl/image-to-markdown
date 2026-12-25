@@ -1,4 +1,4 @@
-// vendored from code-kit@0.145.0, src/ts/pure/chat-archive.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.148.1, src/ts/pure/chat-archive.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** The archive of a chat window as plain data: a title from the first question, a file name, a record with a header
  *  and a payload, the clean-up after a restart, and the choice of what to delete when a keep limit is reached.
  *
@@ -56,8 +56,10 @@
  */
 
 import { abortAnswer, type ChatHistory, type JsonValue } from "./chat-history";
+import { foldCase } from "./fold-case";
 import { sanitizeFilename } from "./filename-template";
 import { localFileStamp } from "./local-stamp";
+import { nonEmptyUntrimmed } from "./read-value";
 import { THINKING_LEVELS, type ThinkingLevel } from "./sampling-profiles";
 
 // ── Title ────────────────────────────────────────────────────────────────────────────────
@@ -131,11 +133,10 @@ export function chatFileName(title: string, when: Date, ext = "json"): string {
 /** A lone surrogate has no UTF-8 form: the disk holds U+FFFD in its place. */
 const onDisk = (s: string): string => s.replace(/\p{Cs}/gu, "\ufffd");
 
-/** The key under which two chat file names are the same file: composition, case and lone surrogates do not count. Unlike `foldCase` it
- *  decomposes first and composes last, so Greek letters with two marks (`ΐ`, `ᾷ`) meet their capitals. Not `foldCase` itself: its keys are
- *  stored by `placeholder-table`. */
+/** The key under which two chat file names are the same file: {@link foldCase} (composition and case do not count) of the name as the disk
+ *  holds it, so lone surrogates do not count either. */
 export function chatNameKey(name: string): string {
-  return onDisk(name).normalize("NFD").toLowerCase().toUpperCase().toLowerCase().normalize("NFC");
+  return foldCase(onDisk(name));
 }
 
 /** `name` if it is not in `taken`, else `name` with ` 2`, ` 3`, … in front of the extension (the part from the last dot)
@@ -218,7 +219,6 @@ export function buildChatRecord(input: ChatRecordInput): ChatRecord {
 }
 
 const isThinkingLevel = (v: unknown): v is ThinkingLevel => typeof v === "string" && (THINKING_LEVELS as readonly string[]).includes(v);
-const isNonEmptyString = (v: unknown): v is string => typeof v === "string" && v !== "";
 
 /** The record in `json` (the result of `JSON.parse`), or `null` if it is not one this module can read: not an object, a
  *  schema version other than {@link CHAT_RECORD_VERSION} (a higher one included), a missing or mistyped field, a date that
@@ -227,20 +227,22 @@ export function parseChatRecord(json: unknown): ChatRecord | null {
   if (typeof json !== "object" || json === null || Array.isArray(json)) return null;
   const o = json as Record<string, unknown>;
   if (o.okitChat !== CHAT_RECORD_VERSION) return null;
-  if (!isNonEmptyString(o.plugin) || typeof o.title !== "string") return null;
+  const plugin = nonEmptyUntrimmed(o.plugin);
+  const payloadType = nonEmptyUntrimmed(o.payloadType);
+  if (plugin === undefined || typeof o.title !== "string") return null;
   if (!isIsoDateTime(o.created) || !isIsoDateTime(o.updated)) return null;
   if (o.model !== null && typeof o.model !== "string") return null;
   if (o.thinking !== null && !isThinkingLevel(o.thinking)) return null;
-  if (!isNonEmptyString(o.payloadType) || o.payload === undefined) return null;
+  if (payloadType === undefined || o.payload === undefined) return null;
   return {
     okitChat: CHAT_RECORD_VERSION,
-    plugin: o.plugin,
+    plugin,
     title: o.title,
     created: o.created,
     updated: o.updated,
     model: o.model,
     thinking: o.thinking,
-    payloadType: o.payloadType,
+    payloadType,
     payload: o.payload as JsonValue,
   };
 }

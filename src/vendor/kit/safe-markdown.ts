@@ -1,4 +1,4 @@
-// vendored from code-kit@0.145.0, src/ts/pure/safe-markdown.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.148.1, src/ts/pure/safe-markdown.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus settings-assistant/src/core/chat-markdown.ts, 2026-10-09
 /** Neutralises Markdown from an untrusted source (a model answer) BEFORE it is handed to a
  *  Markdown renderer. Pure, no dependencies.
@@ -23,7 +23,11 @@
  *     the indent, quote or list prefix and whatever the line ending. (`~~` strikethrough stays.)
  *  3. Images become text, `![[…]]` becomes literal `[[…]]` (escaped, no link), every `<` becomes
  *     `&lt;`.
- *  4. Blocks indented by four spaces stay: they carry no language tag and start no processor.
+ *  4. Indented code stays readable; behind every run of blanks that can open such a block stands an invisible U+2060
+ *     ({@link holdCodeText}), except in front of a capital, a digit or a mark of structure ({@link STRUCTURE}).
+ *  5. Two colons in a row are held apart by the same character ({@link COLON_PAIR}), in an address by writing the second one
+ *     as `%3A`: `[key:: value]` stays text.
+ *     The price of 4 and 5: whoever copies such a passage out of the rendered text copies the character too.
  *  Links stay (a click is a user action). Code formatting in chat answers is lost by this —
  *  accepted; a consumer that needs code rendering extracts and renders those blocks itself,
  *  before this function, from the raw text.
@@ -71,6 +75,82 @@ function disarmMath(s: string): string {
   return MATH_RISKY.test(s.split("\u0000").join("")) ? s.replace(/\$/g, "\uFF04") : s;
 }
 
+// ---- Code text and inline fields --------------------------------------------------------------------
+
+/** WORD JOINER: takes no space, is no blank for `trim()` and joins nothing that was apart. */
+const HOLD = "\u2060";
+/** Two colons that stand next to each other in the RENDERED text: written out, escaped, as an entity, or with something between
+ *  them that renders to nothing (a `%%` comment, U+0000). */
+const COLON_PAIR = /(:|&(?:#0*58|#x0*3a|colon);)(?=\\?:|&(?:#0*58|#x0*3a|colon);|%%|\0)/gi;
+/** Addresses. There the second colon becomes `%3A`, which leads to the same place; {@link HOLD} would become part of the address.
+ *  Behind `](` only what a `)` or a title follows is one: `[](std::string s)` is code. */
+const LINK_TARGET = /(\]\([ \t\0]*(?:(?:\r\n?|\n)[ \t\0]*)?)((?:\([^\s()]*\)|[^\s)])+)(\s*["'()]?)/g;
+const BARE_ADDRESS = /(?:[a-z][a-z0-9+.-]{0,30}:\/\/|www\.)(?:\([^\s()]*\)|[^\s)])+/gi;
+const ADDRESS_COLON_PAIR = /(:|&(?:#0*58|#x0*3a|colon);)(?:\\?:|&(?:#0*58|#x0*3a|colon);)/gi;
+const BLANKS = /[ \t\0]+/g;
+/** The gap in front of a link target. On a line behind `]:` only a full address counts as one: code is full of `x[1]:`. */
+const LINK_GAP = /(\]:(?:[ \t\0]*(?:\r\n?|\n))+)([ \t\0]+)(?=[a-z][a-z0-9+.-]{0,30}:[^\s:]|\/\/|www\.)|(\](?::|\((?:[ \t\0]*(?:\r\n?|\n))?))([ \t\0]+)/gi;
+/** What keeps its place behind a wide gap. A character in front of it would change the structure: line ends, headings and tags,
+ *  table rows, quotes, list markers, rules, display math, commands and escapes, boxes and definitions, block ids, the hold itself.
+ *  Or it would hide a name: `pii-detect` reads one only right behind the gap (`Von:      Erika`, a signature that is indented), so
+ *  a capital or a digit stays as it is, also in quotes, brackets or bold, and behind the particles `pii-detect` skips. */
+const STRUCTURE = /^(?:[#|>\-\\[^\u2060]|:-|\$\$|[+*](?=[ \t\r\n])|\*\*\*|___|[^\S\r\n]*[\r\n>]|[^\S\r\n]*["'„“”‚‘’»«(*_]*(?:(?:von|van|vom|de|del|della|di|dos|ten|ter)[ \u00A0]+){0,2}[\p{Lu}\p{N}])/u;
+/** How far {@link STRUCTURE} may look. Bounded, so that many gaps in a row stay linear. */
+const STRUCTURE_MAX = 64;
+
+/** The head of a line: blanks and the marks of quotes, lists, boxes, callouts and footnotes. Only here a gap can open a code block.
+ *  Behind the `%%` that ends a comment a line starts anew. Every blank counts: a caller may trim the text before it is drawn. */
+const LINE_HEAD = /(?:^|[\r\n]|%%)(?:[^\S\r\n]|[\0>]|(?:[-+*]|\d{1,9}[.)]|\[[^\r\n]\]|\[![^\]\r\n]{0,1000}\][-+]?)(?=[\s\0])|\[\^[^\]\r\n]{0,1000}\]:)+/g;
+
+/** The line `---` and the blanks below it. At the start of a text, or of a part that is drawn on its own, it opens the properties of a
+ *  note, and their text is a code element. */
+const PROPERTIES_HEAD = /(?:^|[\r\n])(?:(?:[^\S\r\n]|\0)*---[ \t\0]*(?:\r\n?|\n)[\s\0]*)+/g;
+
+/** Whether what stands at `at` is a line end or one of the marks in {@link STRUCTURE}. */
+const isStructure = (s: string, at: number): boolean =>
+  STRUCTURE.test(s.slice(at, at + STRUCTURE_MAX) + (at + STRUCTURE_MAX < s.length ? "" : "\n"));
+
+/** Whether the gap `run` is wide enough for an indented code block and what follows it at `next` is neither a line end nor a mark. */
+const opensCode = (s: string, run: string, next: number): boolean => (run.length >= 4 || run.includes("\t")) && !isStructure(s, next);
+
+/** {@link HOLD} in front of what stands at `at`. A `$` behind a blank closes no formula; it must not start to do so (`$A` and, on the
+ *  next line, a gap before `$B`). */
+const holdBefore = (s: string, at: number): string => HOLD + (s[at] === "$" ? " " : "");
+
+/** Puts {@link HOLD} behind every run of blanks in the {@link LINE_HEAD} that can open an indented code block. Whether it really
+ *  opens one depends on the lines before; so every gap of four blanks counts there, and one with a tab. What starts with one of
+ *  the marks in {@link STRUCTURE} is left alone. In front of a link target the gap shrinks to one blank instead, so the target
+ *  stays as it is written. The text of properties is held in the same way, unless it starts with a letter, as a key does. */
+function holdCodeText(s: string): string {
+  return s
+    .replace(LINK_GAP, (all: string, nextLine: string | undefined, wide: string | undefined, head: string, run: string, at: number, text: string) =>
+      opensCode(text, wide ?? run, at + all.length) ? `${nextLine ?? head} ` : all)
+    .replace(LINE_HEAD, (head: string, at: number, text: string) => head.replace(BLANKS, (run, i: number) => {
+      const next = at + i + run.length;
+      return opensCode(text, run, next) ? run + holdBefore(text, next) : run;
+    }))
+    .replace(PROPERTIES_HEAD, (head: string, at: number, text: string) => {
+      const next = at + head.length;
+      return isStructure(text, next) || /^[\p{L}*_]/u.test(text.slice(next, next + 2)) ? head : head + holdBefore(text, next);
+    });
+}
+
+/** Punctuation at the end of a bare address is not part of it. */
+const ADDRESS_TAIL = "?!.,:;*_~'\"";
+
+function holdColons(s: string): string {
+  return s
+    .replace(LINK_TARGET, (all, head: string, target: string, tail: string) =>
+      /["'()]$/.test(tail) ? head + target.replace(ADDRESS_COLON_PAIR, "$1%3A") + tail : all)
+    .replace(BARE_ADDRESS, (address) => {
+      let end = address.length;
+      while (end > 0 && ADDRESS_TAIL.includes(address.charAt(end - 1))) end--;
+      // Behind the end a blank does: `%3A` would make the address longer.
+      return address.replace(ADDRESS_COLON_PAIR, (_pair, first: string, at: number) => at < end ? `${first}%3A` : `${first} :`);
+    })
+    .replace(COLON_PAIR, `$1${HOLD}`);
+}
+
 /** Macht Modell-Markdown unschädlich für Renderer und Prozessoren (s. Kopfkommentar). */
 export function neutralizeModelMarkdown(text: string): string {
   // The `{0,N}` bounds keep every rule linear (an unbounded `[^\]]*` rescans to the end from each `![`, quadratic
@@ -78,7 +158,9 @@ export function neutralizeModelMarkdown(text: string): string {
   // That last rule takes the WHOLE run of `!`: replacing `![` alone turned `!![` into a new `![`, and `!!![a [b] c](url)`
   // came out as an image (until 0.121.0).
   // Math last: it reads the RESULT, because removing an image can put a command name together (`\sty![le](u)`).
-  return disarmMath(text
+  // The holds come after it: they add a character, shrink a gap to one blank or write a colon as `%3A`, so nothing they do can put
+  // a command name or an image together.
+  const quiet = disarmMath(text
     .replace(/!\[\[([^\]\n\r]{0,1000})\]\]/g, (_m, inner: string) => `\\[\\[${inner}\\]\\]`)
     .replace(/!\[([^\]]{0,1000})\]\(([^)\n\r]{0,2000})\)/g, (_m, alt: string, url: string) => `${alt} (${url})`)
     .replace(/!\[([^\]]{0,1000})\](?:\[[^\]]{0,1000}\])?/g, "[$1]")
@@ -86,6 +168,7 @@ export function neutralizeModelMarkdown(text: string): string {
     .replace(/</g, "&lt;")
     .replace(BACKTICK, "ˋ")
     .replace(TILDE_RUN, (run) => "˜".repeat(run.length)));
+  return holdColons(holdCodeText(quiet));
 }
 
 // ---- gezielte Variante: nur Fernquellen und Prozessor-Fences ----------------------------------------------
@@ -93,9 +176,10 @@ export function neutralizeModelMarkdown(text: string): string {
 const PROCESSOR_FENCE = /^([ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:`{3,}|~{3,})[ \t]*)(?:dataview(?:js)?|js-engine)(?![\w-])/gim;
 /** A reference definition. The label may span lines and the destination may follow on the next line; a lone `\r` is a
  *  line ending (CommonMark). Measured 2026-10-10 against markdown-it 14.3.2: a label over a line break and a destination
- *  after a lone `\r` kept a remote image alive until 0.20.0. Labels are capped at 999 characters (CommonMark's limit),
+ *  after a lone `\r` kept a remote image alive until 0.20.0. An unescaped `[` ends the label (until 0.146.0 a stray `[` above
+ *  a definition swallowed it). Labels are capped at 999 characters (CommonMark's limit),
  *  which keeps the scan from each line start bounded. */
-const REF_DEF = /^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)*\[((?:[^\]\\]|\\[\s\S]){1,999})\]:[ \t]*(?:(?:\r\n?|\n)[ \t]*)?(<[^>\r\n]*>|\S+)/gim;
+const REF_DEF = /^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)*\[((?:[^[\]\\]|\\[\s\S]){1,999})\]:[ \t]*(?:(?:\r\n?|\n)[ \t]*)?(<[^>\r\n]*>|\S+)/gim;
 const ATTR = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+)))?/g;
 const BRACKET_CAP = 4000;
 /** Attributes the browser loads on its own (not `href` of `<a>`: that needs a click).
@@ -163,13 +247,20 @@ export function isLocalRef(raw: string, markdown: boolean, relativeOnly = false,
   return scheme === null || (!relativeOnly && localSchemes.includes(scheme[1] ?? ""));
 }
 
-const normLabel = (s: string): string => s.trim().replace(/\s+/g, " ").toLowerCase();
+/** Folded like markdown-it does it (`ẞ` and `SS` are one label). */
+const normLabel = (s: string): string => s.trim().replace(/\s+/g, " ").toLowerCase().toUpperCase();
 
-function remoteReferenceLabels(md: string): Set<string> {
-  const out = new Set<string>();
-  for (const m of md.matchAll(REF_DEF)) {
+/** Same length, the `>` at the start of a line as a space: a quote's prefix is not part of what stands in it, and an
+ *  address or a definition may go on behind it (`![a](` and `> https://…` on the next line load). */
+const withoutQuotes = (md: string): string => md.replace(/^[ \t>]+/gm, (prefix) => prefix.replace(/>/g, " "));
+
+/** Label → remote destination of the reference definitions in `seen` ({@link withoutQuotes}). A label that is defined
+ *  twice counts as remote if one of the two is. */
+function remoteReferences(seen: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const m of seen.matchAll(REF_DEF)) {
     const dest = (m[2] ?? "").replace(/^<|>$/g, "");
-    if (!isLocalRef(dest, true)) out.add(normLabel(m[1] ?? ""));
+    if (!isLocalRef(dest, true)) out.set(normLabel(m[1] ?? ""), dest);
   }
   return out;
 }
@@ -221,9 +312,127 @@ function inlineDestination(s: string, from: number): { dest: string; rest: numbe
 
 const MAX_NESTING = 50;
 
+/** Index of the first entry of the sorted list that is at least `from`; `Infinity` if there is none. */
+function atOrAfter(sorted: readonly number[], from: number): number {
+  let low = 0;
+  for (let high = sorted.length; low < high;) {
+    const mid = (low + high) >> 1;
+    if ((sorted[mid] ?? 0) < from) low = mid + 1;
+    else high = mid;
+  }
+  return sorted[low] ?? Infinity;
+}
+
+/** "Does a remote destination or label follow `from` in the same paragraph?" Built on the first question: only a
+ *  doubtful image asks. */
+function remoteAhead(seen: string, refs: ReadonlyMap<string, string>): (from: number) => boolean {
+  let remotes: number[] | null = null;
+  const blanks: number[] = [];
+  const build = (): number[] => {
+    const out: number[] = [];
+    for (let p = seen.indexOf("]("); p >= 0; p = seen.indexOf("](", p + 2)) {
+      const d = inlineDestination(seen, p + 2);
+      if (d && (d.truncated || !isLocalRef(d.dest, true))) out.push(p);
+    }
+    if (refs.size > 0) for (const m of seen.matchAll(/\[((?:[^[\]\\]|\\[\s\S]){1,999})\]/g)) if (refs.has(normLabel(m[1] ?? ""))) out.push(m.index);
+    let line = 0;
+    // A copy starts at 0: `matchAll` begins at the `lastIndex` that `lineAt` leaves behind, which was the end of the text.
+    for (const m of seen.matchAll(new RegExp(LINE_END))) {
+      if (/^[ \t]*$/.test(seen.slice(line, m.index))) blanks.push(line);
+      line = m.index + m[0].length;
+    }
+    return out.sort((x, y) => x - y);
+  };
+  return (from) => atOrAfter(remotes ??= build(), from) < atOrAfter(blanks, from);
+}
+
+/** What in an alt text binds tighter than its closing bracket, so that the first `]` need not be the one a renderer
+ *  takes: code, HTML and autolinks, math, brackets, Obsidian comments and CriticMarkup, escapes (the `\|` of a table is none). */
+const DOUBTFUL_ALT = /[`<${[\]]|%%|\\(?!\|)/;
+const WIKI_EMBED = /!\[\[[^\]\n\r`<$]*\]\]/y;
+
+type ImageVerdict =
+  /** `local`: the destination of an inline image, if one was read. */
+  | { kind: "keep"; local?: { dest: string; from: number; to: number } }
+  /** May load, but where its address ends cannot be told: without its `!` it is a link. */
+  | { kind: "drop" }
+  /** `from`/`to`: what names the address, the destination as written or the label behind the alt text. */
+  | { kind: "remote"; form: "inline" | "reference"; close: number; dest: string; from: number; to: number; rest: number; certain: boolean };
+
+/** The one reading of `![` at `k`. Not a Markdown parser: whatever it cannot read with certainty is `drop` as soon as a
+ *  remote address follows in the paragraph (CORE-DATA-04, the principle of {@link neutralizeModelMarkdown}). */
+function judgeImage(seen: string, k: number, refs: ReadonlyMap<string, string>, ahead: (from: number) => boolean): ImageVerdict {
+  const close = matchBracket(seen, k + 1);
+  if (close === -2) return { kind: "drop" };
+  const alt = close < 0 ? "" : seen.slice(k + 2, close);
+  const certain = close >= 0 && !DOUBTFUL_ALT.test(alt);
+  const after = seen[close + 1];
+  let local: { dest: string; from: number; to: number } | undefined;
+  if (close >= 0 && after === "(") {
+    const d = inlineDestination(seen, close + 2);
+    if (d) {
+      let from = close + 2;
+      while (/\s/.test(seen[from] ?? "")) from++;
+      // A destination over the cap is not read to its end, so nothing may take its place.
+      if (d.truncated || !isLocalRef(d.dest, true)) return { kind: "remote", form: "inline", close, dest: d.dest, from, to: d.rest, rest: d.rest, certain: certain && !d.truncated };
+      local = { dest: d.dest, from, to: d.rest };
+    }
+  } else if (close >= 0 && after === "[") {
+    const end = seen.indexOf("]", close + 2);
+    const label = end < 0 ? "" : seen.slice(close + 2, end);
+    const dest = end < 0 ? undefined : refs.get(normLabel(label === "" ? alt : label));
+    if (dest !== undefined) return { kind: "remote", form: "reference", close, dest, from: close + 1, to: end + 1, rest: end + 1, certain };
+  } else if (close >= 0) {
+    const dest = refs.get(normLabel(alt));
+    if (dest !== undefined) return { kind: "remote", form: "reference", close, dest, from: close + 1, to: close + 1, rest: close + 1, certain };
+  }
+  // `![r](no link)` and `![r][unknown]` fall back to the label `r` in some renderers.
+  if (close >= 0 && refs.has(normLabel(alt))) return { kind: "drop" };
+  WIKI_EMBED.lastIndex = k;
+  if (!certain && !WIKI_EMBED.test(seen) && ahead(k)) return { kind: "drop" };
+  return local ? { kind: "keep", local } : { kind: "keep" };
+}
+
+/** A Markdown image as {@link listMarkdownImages} reads it. */
+export interface MarkdownImage {
+  /** Index of its `!`. */
+  at: number;
+  /** `no`: its address is local ({@link isLocalRef}), or nothing remote follows. `yes`: it loads from the network, `read` says
+   *  what. `maybe`: it may load, but where its address ends cannot be told; put any character between the `!` and the `[`,
+   *  then it is a link (taking the `!` away can join its neighbours to a new image: `![]![r]`). */
+  loads: "no" | "yes" | "maybe";
+  /** `dest` is the address as written (entities and escapes stay, `<…>` is off), `[from, to)` what gives way to another
+   *  one: `inline` the destination, `reference` the label behind the alt text (empty for `![label]`), to be replaced by a
+   *  destination in parentheses. `null` if no address was found. */
+  read: { form: "inline" | "reference"; dest: string; from: number; to: number } | null;
+}
+
+/** The images `![…]` of `markdown` in the order of the text, for a consumer that keeps the picture's place and gives it a
+ *  harmless address instead of removing it ({@link neutralizeRemoteResources} removes). An alt text with code, HTML, math,
+ *  brackets or escapes is not trusted, such an image is `maybe` if a remote address follows in its paragraph. Not complete:
+ *  some forms Obsidian loads are read as `no` or left out ({@link neutralizeRemoteResources}, "Not found").
+ *  Code is not recognised: an image inside a code span or a fence is listed too. An entry may lie inside the range of the
+ *  one before it. Wiki embeds (`![[…]]`) and HTML are left out. */
+export function listMarkdownImages(markdown: string): MarkdownImage[] {
+  const seen = withoutQuotes(markdown);
+  const refs = remoteReferences(seen);
+  const ahead = remoteAhead(seen, refs);
+  const out: MarkdownImage[] = [];
+  for (let k = seen.indexOf("!["); k >= 0; k = seen.indexOf("![", k + 2)) {
+    const v = judgeImage(seen, k, refs, ahead);
+    if (v.kind === "remote") out.push({ at: k, loads: v.certain ? "yes" : "maybe", read: { form: v.form, dest: v.dest, from: v.from, to: v.to } });
+    else if (v.kind === "drop") out.push({ at: k, loads: "maybe", read: null });
+    else if (v.local) out.push({ at: k, loads: "no", read: { form: "inline", ...v.local } });
+  }
+  return out;
+}
+
 /** One pass over Markdown images, linear in the input. An image inside the alt text of a replaced one is handled
  *  by recursion on the alt text (nesting beyond `MAX_NESTING` loses its `![`). */
-function neutralizeImages(s: string, remoteRefs: ReadonlySet<string>, depth = 0): string {
+function neutralizeImages(s: string, refs?: ReadonlyMap<string, string>, depth = 0): string {
+  const seen = withoutQuotes(s);
+  const remotes = refs ?? remoteReferences(seen);
+  const ahead = remoteAhead(seen, remotes);
   let out = "";
   let i = 0;
   // `)` search that remembers "there is none from here on": many unclosed `![a](https://…` stay linear.
@@ -234,30 +443,23 @@ function neutralizeImages(s: string, remoteRefs: ReadonlySet<string>, depth = 0)
     if (e < 0) noCloseFrom = from;
     return e;
   };
-  const altOf = (alt: string): string => (depth < MAX_NESTING ? neutralizeImages(alt, remoteRefs, depth + 1) : alt.replace(/!\[/g, "["));
+  const altOf = (alt: string): string => (depth < MAX_NESTING ? neutralizeImages(alt, remotes, depth + 1) : alt.replace(/!\[/g, "["));
   for (;;) {
     const k = s.indexOf("![", i);
     if (k < 0) return out + s.slice(i);
     out += s.slice(i, k);
-    const close = matchBracket(s, k + 1);
-    if (close === -1) { out += "!["; i = k + 2; continue; }
-    if (close === -2) { out += "["; i = k + 2; continue; }   // too long to judge: no longer an image
-    const alt = s.slice(k + 2, close);
-    const after = s[close + 1];
-    if (after === "(") {
-      const d = inlineDestination(s, close + 2);
-      if (d && (d.truncated || !isLocalRef(d.dest, true))) {
-        const end = findClose(d.rest);
-        if (end >= 0) { out += `${altOf(alt)} (${d.dest.trim().replace(/^<|>$/g, "")})`; i = end + 1; continue; }
-      }
-    } else if (after === "[") {
-      const end = s.indexOf("]", close + 2);
+    const v = judgeImage(seen, k, remotes, ahead);
+    if (v.kind === "remote") {
+      const alt = s.slice(k + 2, v.close);
+      const end = v.form === "inline" ? findClose(v.rest) : v.to - 1;
       if (end >= 0) {
-        const label = s.slice(close + 2, end);
-        if (remoteRefs.has(normLabel(label === "" ? alt : label))) { out += `[${altOf(alt)}]`; i = end + 1; continue; }
+        out += v.form === "inline" ? `${altOf(alt)} (${v.dest.trim().replace(/^<|>$/g, "")})` : `[${altOf(alt)}]`;
+        i = end + 1;
+        continue;
       }
-    } else if (remoteRefs.has(normLabel(alt))) { out += `[${altOf(alt)}]`; i = close + 1; continue; }
-    out += "![";
+    }
+    // Read as remote but never closed: no image in this reading, and another one may close it further on.
+    out += v.kind === "drop" || (v.kind === "remote" && !v.certain) ? "[" : "![";
     i = k + 2;
   }
 }
@@ -559,13 +761,20 @@ function disarmMermaidFences(md: string): string {
  *  escapes, backslash-as-slash, tabs/newlines/control characters and CSS escapes are resolved BEFORE the check.
  *  - Markdown images `![alt](dest)` with a remote destination become text (`alt (dest)`); reference images
  *    whose definition is remote become `[alt]`; nested and bracket-heavy alt texts are scanned, an alt text
- *    longer than 4000 characters is no longer treated as an image.
+ *    longer than 4000 characters is no longer treated as an image. An image that cannot be read with certainty (code, HTML,
+ *    math or brackets in the alt text) loses its `!` if a remote address follows in its paragraph.
  *  - Any HTML tag with a remote `src`, `srcset`, `poster`, `data`, `background`, or a remote `href` on
  *    `link`/`image`/`use`/`feImage`/`base`/`script`, or a `meta` refresh, has its `<` escaped to `&lt;`.
  *    For tags that embed or run a document (`iframe`, `frame`, `object`, `embed`, `script`, `link`, `base`) even
  *    `data:` and `app:` are not local (a `data:text/html` frame runs script), only a plain relative path is. Tags are
  *    read twice, once quote-aware and once treating quotes as plain characters, because parsers differ on an
  *    unclosed quote. Reference definitions inside quotes and lists count (CommonMark allows them there).
+ *  - Not found, so these still load (measured against Obsidian's own reader, 1.16.2): an image `![r]` whose definition is
+ *    written `- > [r]: …`, `- [ ] [r]: …` or `[^1]: [r]: …`, stands behind an empty definition (`[a]:`, next line
+ *    `- [r]: …`), has a no-break space after its colon or a `\]` in its label; `![r](https://x y)` with a definition of `r`
+ *    (Obsidian falls back to it); an alt text with a line of four spaces and `>`; ``![[a\]] `]` x](…)``; an image in
+ *    another one's alt text whose address is never closed (`![![r](//]![a][r]`). In HTML: `<img` and
+ *    `src=` on two lines of a quote, `mask`, `fill` or `filter="url(…)"` in SVG, `srcdoc`, a `<style>` without an end.
  *  - Remote `url()`, `src()`, `image-set()` and `@import` in `style` attributes and `<style>` blocks are cut out.
  *  - Math: with a MathJax trigger anywhere in the text, every `$` becomes "＄" (module header, residual risk 3). A tag with the
  *    class `math` has its `<` escaped, whatever it holds: Obsidian typesets such an element without any `$`.
@@ -612,5 +821,5 @@ const MAX_PASSES = 8;
  *  and nine layers of `![` outlasted the image loop. */
 function remoteResourcesPass(markdown: string): string {
   const s = disarmMermaidFences(markdown).replace(PROCESSOR_FENCE, "$1text");
-  return disarmMath(neutralizeStyleBlocks(neutralizeTags(neutralizeImages(s, remoteReferenceLabels(s)))));
+  return disarmMath(neutralizeStyleBlocks(neutralizeTags(neutralizeImages(s))));
 }

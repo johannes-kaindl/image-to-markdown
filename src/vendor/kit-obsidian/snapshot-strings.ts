@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/obsidian/snapshot-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/obsidian/snapshot-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Texte (EN/DE) für das Zurückholen von Ständen: der Dialog je Lauf (`run-restore-modal`) und „Stände dieser Datei“ (`snapshot-browser`). Muster wie `redline-strings`:
  *  `strings: { lang: "de", title: "…" }` ist ein Teil-Merge über dem Default der Sprache; `state` wird je Eintrag zusammengeführt.
  *  Die Texte des Dialogs je Lauf stammen aus settings-assistant (`restore.*`), „seit dem Anwenden“ heißt hier „seit dem Lauf“. */
@@ -26,6 +26,8 @@ export interface RunRestoreStrings {
   /** Versiegelter Lauf, der gerade nicht zu lesen ist (`RunUnavailableError`). */
   sealedUnavailable: string;
   restored: (files: number, left: number) => string;
+  /** Angehakt, aber zwischen Dialog und Schreiben geändert: höchstens drei Namen, `more` weitere. */
+  changedMeanwhile: (names: readonly string[], more: number) => string;
   failed: (message: string) => string;
 }
 
@@ -44,6 +46,8 @@ export interface SnapshotBrowserStrings {
   restoreRun: string;
   /** Herkunft eines Sicherungslaufs vor einem Zurückholen. */
   beforeRestore: string;
+  /** Beschriftung eines Stands, der einer gelöschten Datei desselben Namens gehört. */
+  earlierFile: string;
   files: (n: number) => string;
   legend: string;
   /** Wie `legend`, `missingToday` und `tooLarge`, wo nur angesehen wird (`readOnly`): ohne Hinweis auf das Zurückholen. */
@@ -111,6 +115,7 @@ export const RUN_RESTORE_STRINGS_EN: RunRestoreStrings = {
   sealedDiscard: "Discard run",
   sealedUnavailable: "This sealed run cannot be read right now: try again later, or unlock the plugin first. Nothing was discarded.",
   restored: (n, left) => (left === 0 ? `Restored ${n} file(s).` : `Restored ${n} file(s), ${left} left as they are.`),
+  changedMeanwhile: (names, more) => `Changed in the meantime, so nothing was overwritten there: ${names.map((n) => `“${n}”`).join(", ")}${more > 0 ? ` and ${more} more` : ""}. Restore again if you still want the earlier version.`,
   failed: (message) => `Restoring failed: ${message}`,
 };
 
@@ -138,6 +143,7 @@ export const RUN_RESTORE_STRINGS_DE: RunRestoreStrings = {
   sealedDiscard: "Lauf verwerfen",
   sealedUnavailable: "Dieser versiegelte Lauf ist gerade nicht lesbar: später erneut versuchen oder erst das Plugin entsperren. Es wurde nichts verworfen.",
   restored: (n, left) => (left === 0 ? `${n} Datei(en) zurückgeholt.` : `${n} Datei(en) zurückgeholt, ${left} bleiben, wie sie sind.`),
+  changedMeanwhile: (names, more) => `Inzwischen geändert, dort wurde nichts überschrieben: ${names.map((n) => `„${n}“`).join(", ")}${more > 0 ? ` und ${more} weitere` : ""}. Hol noch einmal zurück, wenn du den früheren Stand trotzdem willst.`,
   failed: (message) => `Zurückholen fehlgeschlagen: ${message}`,
 };
 
@@ -155,6 +161,7 @@ export const SNAPSHOT_BROWSER_STRINGS_EN: SnapshotBrowserStrings = {
   restoreStand: "Restore this version",
   restoreRun: "Restore the whole run…",
   beforeRestore: "before a restore",
+  earlierFile: "probably an earlier file of this name",
   files: (n) => (n === 1 ? "1 file" : `${n} files`),
   legend: "Changes since this version: underlined was added, struck through was removed. Restoring undoes them.",
   legendReadOnly: "Changes since this version: underlined was added, struck through was removed.",
@@ -201,6 +208,7 @@ export const SNAPSHOT_BROWSER_STRINGS_DE: SnapshotBrowserStrings = {
   restoreStand: "Diesen Stand zurückholen",
   restoreRun: "Ganzen Lauf zurückholen …",
   beforeRestore: "vor einem Zurückholen",
+  earlierFile: "vermutlich frühere Datei dieses Namens",
   files: (n) => (n === 1 ? "1 Datei" : `${n} Dateien`),
   legend: "Änderungen seit diesem Stand: Unterstrichenes kam hinzu, Durchgestrichenes fiel weg. Zurückholen macht sie rückgängig.",
   legendReadOnly: "Änderungen seit diesem Stand: Unterstrichenes kam hinzu, Durchgestrichenes fiel weg.",

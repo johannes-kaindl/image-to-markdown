@@ -1,8 +1,9 @@
-// vendored from obsidian-kit@0.167.0, src/obsidian/system-prompt-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/obsidian/system-prompt-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Setting } from "obsidian";
 import type { SettingDefinitionRender, TextAreaComponent } from "obsidian";
 import { effectivePrompt, normalizePromptOverride, promptPlaceholder } from "../kit/prompt-override";
 import { copyToClipboard } from "./clipboard";
+import { heldValue } from "./setting-status";
 import { buildStatus, paintStatus } from "./status-indicator";
 
 /** UI-STANDARD §8 „Systemprompt-Einstellung“ (seit 0.110.0): eine ausgelieferte Vorgabe (Systemprompt, Regelblock) ersetzbar machen, ohne sie einzufrieren.
@@ -189,10 +190,19 @@ export function buildSystemPromptSetting(containerEl: HTMLElement, opts: SystemP
   return { setting, textarea };
 }
 
-/** Dieselbe Zeile als deklarative Definition (Render-Hatch) für Tabs mit `getSettingDefinitions()`; Name und Beschreibung stehen auch an der Definition (Suche). */
-export function systemPromptSettingDefinition(opts: SystemPromptSettingOptions): SettingDefinitionRender {
-  const s = resolveSystemPromptSettingStrings(opts.strings);
-  return { name: s.name, desc: systemPromptSettingDesc(s, opts.placeholders), render: (setting) => { applySystemPromptSetting(setting, opts); } };
+/** Dieselbe Zeile als deklarative Definition (Render-Hatch) für Tabs mit `getSettingDefinitions()`; Name und Beschreibung stehen auch an der Definition (Suche).
+ *  Obsidian zeichnet eine Unterseite beim erneuten Öffnen aus derselben Definition. Als Funktion werden die Optionen deshalb bei jedem Zeichnen gelesen; feste Optionen folgen dem, was die Zeile selbst
+ *  gespeichert hat (`heldValue`), sonst stünde dort der Text von vor der Änderung, und der nächste Tastendruck speicherte ihn. Kann sich der Wert auch anderswo ändern (Sync), nimmt der Träger die Funktion. */
+export function systemPromptSettingDefinition(opts: SystemPromptSettingOptions | (() => SystemPromptSettingOptions)): SettingDefinitionRender {
+  const read = typeof opts === "function" ? opts : following(opts);
+  const first = read();
+  const s = resolveSystemPromptSettingStrings(first.strings);
+  return { name: s.name, desc: systemPromptSettingDesc(s, first.placeholders), render: (setting) => { applySystemPromptSetting(setting, read()); } };
+}
+
+function following(opts: SystemPromptSettingOptions): () => SystemPromptSettingOptions {
+  const held = heldValue<string>(opts.value);
+  return () => ({ ...opts, value: held.read(), onChange: (next) => { held.wrote(next); return opts.onChange(next); } });
 }
 
 /** Styles der Zeile; Konsumenten kopieren die Konstante wortgleich in ihre `styles.css` (Kit-Vertrag). Nur Theme-Variablen. Mit `warnings` gehört STATUS_INDICATOR_CSS dazu. */
