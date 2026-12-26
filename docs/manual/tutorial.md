@@ -25,7 +25,7 @@ Image to Markdown does not include an AI model. It talks to an OpenAI-compatible
 2. Search for and download a **vision-capable** model. The vision capability is the part that matters — a normal text model cannot see your image. Good starting points are **Qwen2-VL** or **Llama-3.2-Vision**.
 3. Load that model, then start the local server.
 
-Now note the address LM Studio is serving on. **LM Studio listens on port `1234`** — so its address is `http://localhost:1234`. Keep this in mind: that is also the plugin's default (an MLX server uses `:8080` instead). Mixing these two ports up is the single most common reason a first run produces nothing, so we will get it right in Step 3.
+Now note the address LM Studio is serving on. **LM Studio listens on port `1234`** — so its address is `http://127.0.0.1:1234`, which LM Studio may also show as `http://localhost:1234`. Keep this in mind: that is also the plugin's default (an MLX server uses `:8080` instead). Mixing these two ports up is the single most common reason a first run produces nothing, so we will get it right in Step 3.
 
 ![LM Studio's Developer tab: the local server running (“Status: Running”) with the vision-capable model google/gemma-4-e4b loaded and ready, reachable on port 1234](../images/tutorial-lmstudio.png)
 
@@ -43,12 +43,12 @@ This is the one piece of configuration we must get right, and it is quick.
 2. Under **"Endpoints"** ("Endpunkte"), check the address of your server in the first field. Since we are using LM Studio, it should read:
 
    ```
-   http://localhost:1234
+   http://127.0.0.1:1234
    ```
 
    This is the default, so with LM Studio on its standard port there is nothing to change. (An MLX server listens on `:8080` — enter that address instead.)
 
-A small but important detail: **enter the base URL only — do not add a trailing `/v1`.** The plugin appends `/v1` itself when it calls the server. Writing `http://localhost:1234/v1` here would lead to a doubled `/v1/v1/...` path, and LM Studio answers a wrong path with an empty success rather than a visible error — which looks like the transcription silently did nothing. So: base URL, no `/v1`. The plugin handles the rest.
+A small but important detail: **enter the base URL only — do not add a trailing `/v1`.** The plugin appends `/v1` itself when it calls the server. Writing `http://127.0.0.1:1234/v1` here would lead to a doubled `/v1/v1/...` path, and LM Studio answers a wrong path with an empty success rather than a visible error — which looks like the transcription silently did nothing. So: base URL, no `/v1`. The plugin handles the rest.
 
 You can leave **"Vision prompt"** at its default for now. The endpoint row has a model field: with the server running it offers your loaded model in a dropdown; if the server is offline it becomes a free-text field instead. Either way, the model that actually does the work is read back from the server's response, so you do not need to fuss over it today.
 

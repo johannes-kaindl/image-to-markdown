@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/obsidian/prompt-history.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/obsidian/prompt-history.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Auftrags-Verlauf der Auftrags-Fenster (Welle 50): jeder gelungene Lauf wird als `.json` im Vault abgelegt (Auftrag, Ziel, Modell, Ergebnis), ein Knopf „Verlauf“ neben „Neu“ öffnet den Dialog „Vergangene
  *  Aufträge“: Auftrag wieder ins Feld, Ergebnis als Ausgangslage einer neuen Runde, als Notiz speichern, löschen, optional „In Bibliothek übernehmen“.
  *

@@ -1,4 +1,4 @@
-// vendored from code-kit@0.148.2, src/ts/web/link-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.149.2, src/ts/web/link-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Link guard for rendered model answers: the second line of defence after `MarkdownRenderer.render`. It cuts link targets that
  *  would run or open something (`javascript:`, `data:`, `vbscript:`, `file:`, `app:`, and `obsidian:` unless the caller allows it),
  *  removes the active elements, and removes `src` / `srcset` — except for local images, when the caller allows them.
@@ -142,7 +142,7 @@
  *  Imports `./leave-tree` (vendor it with this file) and `../pure/safe-markdown`, like `remote-resources`. A consumer that flattens `pure/` and `web/` into one
  *  directory rewrites the import in its kit-sync config: `rewrite: [["../pure/", "./"]]`. */
 
-import { DEFAULT_MAX_ATTRIBUTES, isLocalRef } from "./safe-markdown";
+import { DEFAULT_MAX_ATTRIBUTES, isLocalRef, localPrefixTest } from "./safe-markdown";
 import { PAGE_REFERENCES, attrOf, attrsOf, defuseAndDrop, domCall, domGet, dropAttr, emptiedForObjects, DEFAULT_MAX_LIVE_OBJECTS, hasAttr, kidsOf, nodeTypeOf, parentOf, stillLeaving, tagOf, tooManyAttributes, type DeferRemoval } from "./leave-tree";
 
 /** Elements that run, embed, draw or redirect something: removed with their subtree. The ten of the eleven settings-assistant used that stay on the list (`img iframe embed
@@ -188,6 +188,9 @@ export interface LinkGuardOptions {
   allowObsidianLinks?: boolean | undefined;
   /** Keep `<img>` elements whose `src` is local (relative, `app:`, `capacitor:`). Default off: a chat has no reason to load files. */
   allowLocalImages?: boolean | undefined;
+  /** With `allowLocalImages`: folders of the app itself whose address has a network scheme, as in `RemoteResourcesOptions.localPrefixes`
+   *  (`web/remote-resources`). Android needs it for vault images. Links are not affected. Default none. */
+  localPrefixes?: readonly string[] | undefined;
   /** An element with more attributes than this is removed with its subtree without being read (reading them is quadratic in Chromium).
    *  Default {@link DEFAULT_MAX_ATTRIBUTES} (1 000); `Infinity` switches the check off and gives the quadratic time back. */
   maxAttributes?: number | undefined;
@@ -252,7 +255,8 @@ export function neutralizeUnsafeLinksInTree(root: ParentNode, opts: LinkGuardOpt
   const maxAttributes = opts.maxAttributes ?? DEFAULT_MAX_ATTRIBUTES;
   const overRef = `more than ${String(maxAttributes)} attributes`;
   const report = (tag: string, attr: string, ref: string): void => { removed.push({ tag, attr, ref: cap(ref) }); };
-  const localImage = (value: string): boolean => isLocalRef(value, false, false, LOCAL_IMAGE_SCHEMES);
+  const inPrefix = localPrefixTest(opts.localPrefixes ?? []);
+  const localImage = (value: string): boolean => isLocalRef(value, false, false, LOCAL_IMAGE_SCHEMES) || inPrefix(value);
 
   /** Takes `el` out of the tree — later when it holds a frame in the live document — with the attributes that load or navigate taken off it
    *  and its subtree BEFORE it leaves (see limit 3); a root without a parent is emptied instead (`leave-tree` `defuseAndDrop`). */

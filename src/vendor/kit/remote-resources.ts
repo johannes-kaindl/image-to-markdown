@@ -1,4 +1,4 @@
-// vendored from code-kit@0.148.2, src/ts/web/remote-resources.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.149.2, src/ts/web/remote-resources.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Removes every resource from a DOM subtree that the browser would load without a click and that is not
  *  on the positive list. The tree-shaped sibling of `neutralizeRemoteResources` in `pure/safe-markdown`
  *  (the regex pass over Markdown text), and the reason it exists: that pass is a partial protection by
@@ -125,8 +125,9 @@
  *  Chrome, WebKit and Firefox), so a pass over the first tree says nothing about the second. Adopt the nodes. (4) The classification is lexical, not a URL parse: a value is local if it
  *  is relative or has a listed scheme after entities, backslashes, control characters and case are
  *  resolved, and remote otherwise — an unparsable value with a foreign scheme is therefore removed.
- *  (5) `capacitor:` is measured on iOS only (letterhead, on the device); Android is not measured, so a
- *  scheme the Android renderer uses for local files may be removed until it is added to `localSchemes`.
+ *  (5) `capacitor:` is measured on iOS only (letterhead, on the device). On Android Obsidian hands out vault files as
+ *  `http://localhost/_capacitor_file_/…` (read in 1.16.2, not measured on a device): they are removed unless the caller names the
+ *  vault folder in `localPrefixes`. Never put `http` into `localSchemes` for this, it would open the whole network.
  *  (6) Written against the HTML parsers of Chromium and happy-dom; whether Chromium loads SMIL `href` or
  *  `cursor` without a click is a question for the real renderer, the removal does not wait for the answer.
  *  (7) A new URL-loading attribute this list does not know is not covered; the list is about what a
@@ -137,7 +138,7 @@
  *  directory (e.g. slide-deck `src/vendor/kit`) rewrites the import at the web target in its kit-sync
  *  config: `rewrite: [["../pure/", "./"]]`. */
 
-import { CLICK_HREF_TAGS, DEFAULT_MAX_ATTRIBUTES, DOCUMENT_TAGS, LOADING_ATTRS, SRCSET_ATTRS, cssLoadsRemote, isLocalRef } from "./safe-markdown";
+import { CLICK_HREF_TAGS, DEFAULT_MAX_ATTRIBUTES, DOCUMENT_TAGS, LOADING_ATTRS, SRCSET_ATTRS, cssLoadsRemote, isLocalRef, localPrefixTest } from "./safe-markdown";
 import { CSS_VALUED_ATTRS, attrOf, attrsOf, defuseAndDrop, domGet, dropAttr, emptiedForObjects, DEFAULT_MAX_LIVE_OBJECTS, kidsOf, loadsOrFires, nodeTypeOf, stillLeaving, tagOf, tooManyAttributes, type DeferRemoval } from "./leave-tree";
 
 /** Schemes that count as local for sources in a DOM: the app's own (`app:`), inline (`data:`) and the
@@ -148,6 +149,11 @@ export interface RemoteResourcesOptions {
   /** Replaces {@link DEFAULT_DOM_LOCAL_SCHEMES}. Names are compared case-insensitively, a trailing `:`
    *  is accepted. `data` / `app` / `capacitor` are never local in a document tag. */
   localSchemes?: readonly string[];
+  /** Folders of the app itself whose address has a network scheme, as absolute addresses (`http://localhost/_capacitor_file_/…/Vault`). What
+   *  lies in one of them counts as local, in addition to `localSchemes`; a folder means the whole folder, and a prefix without a path opens nothing
+   *  (`localPrefixTest` in `pure/safe-markdown`). Name the vault folder, not a folder above it: foreign text could name any file in it.
+   *  Holds for attributes only: document tags and CSS go as before. Default none. */
+  localPrefixes?: readonly string[] | undefined;
   /** An element with more attributes than this is removed with its subtree without being read (reading them is quadratic in Chromium).
    *  Default {@link DEFAULT_MAX_ATTRIBUTES} (1 000); `Infinity` switches the check off and gives the quadratic time back. */
   maxAttributes?: number | undefined;
@@ -183,7 +189,8 @@ export function neutralizeRemoteResourcesInTree(root: ParentNode, opts: RemoteRe
   const schemes = (opts.localSchemes ?? DEFAULT_DOM_LOCAL_SCHEMES).map((s) => s.replace(/:$/, "").toLowerCase());
   const removed: RemovedResource[] = [];
   const maxAttributes = opts.maxAttributes ?? DEFAULT_MAX_ATTRIBUTES;
-  const local = (value: string): boolean => isLocalRef(value, false, false, schemes);
+  const inPrefix = localPrefixTest(opts.localPrefixes ?? []);
+  const local = (value: string): boolean => isLocalRef(value, false, false, schemes) || inPrefix(value);
 
   /** The remote reference an attribute carries, or null. */
   const remoteRef = (tag: string, a: Attr): string | null => {

@@ -1,4 +1,4 @@
-// vendored from code-kit@0.148.2, src/ts/pure/endpoint_diagnostics.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.149.2, src/ts/pure/endpoint_diagnostics.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { SECRET_REDACT_RULES, redactText, redactUrlCredentials } from "./redact";
 
 export type EndpointStatusKind =

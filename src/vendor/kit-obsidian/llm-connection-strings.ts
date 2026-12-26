@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/obsidian/llm-connection-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/obsidian/llm-connection-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Default-Texte (EN/DE) für `LlmConnection.renderSettings` — nach dem Muster von
  *  `HELP_SETTING_TEXTS_EN/DE`. Ohne sie formulierte jeder Konsument rund 60 Texte selbst, obwohl
  *  „Reset“ oder „Open manager settings“ je Plugin nichts anderes heißen soll.
@@ -291,7 +291,7 @@ const EN: Texts = {
   noEndpoint: "No endpoint reachable. Check the endpoint list in the settings — the test button says which one answers.",
   transportMissing: "The endpoint needs a connection type this plugin does not support ({0}).",
   managedDescManagerOnly: "This plugin uses the endpoints configured in the LLM Endpoint Manager plugin.",
-  managedDescStrict: "This plugin uses the endpoints configured in the LLM Endpoint Manager plugin. With an endpoint chosen here, nothing is sent anywhere else; your local list is used only with “automatic” while the manager is off.",
+  managedDescStrict: "This plugin uses the endpoints configured in the LLM Endpoint Manager plugin. With an endpoint chosen here, your requests go nowhere else; from the other endpoints only the list of models is read. Your local list is used only with “automatic” while the manager is off.",
   managerErrors: {
     "no-endpoint": "The LLM Endpoint Manager has no usable endpoint. Add or switch on one there, and check its API key and that its server is running.",
     "not-found": "The endpoint chosen in this plugin no longer exists in the LLM Endpoint Manager. Pick another one in this plugin's settings.",
@@ -389,7 +389,7 @@ const DE: Texts = {
   noEndpoint: "Kein Endpunkt erreichbar. Prüf die Endpunkt-Liste in den Einstellungen — der Testknopf sagt, welcher antwortet.",
   transportMissing: "Der Endpunkt braucht eine Verbindungsart, die dieses Plugin nicht unterstützt ({0}).",
   managedDescManagerOnly: "Dieses Plugin nutzt die Endpunkte aus dem Plugin LLM Endpoint Manager.",
-  managedDescStrict: "Dieses Plugin nutzt die Endpunkte aus dem Plugin LLM Endpoint Manager. Ist hier ein Endpunkt gewählt, wird nirgendwo anders hin gesendet; die lokale Liste gilt nur bei „automatisch“ ohne Manager.",
+  managedDescStrict: "Dieses Plugin nutzt die Endpunkte aus dem Plugin LLM Endpoint Manager. Ist hier ein Endpunkt gewählt, gehen deine Anfragen nirgendwo anders hin; von den übrigen Endpunkten wird nur die Modell-Liste gelesen. Die lokale Liste gilt nur bei „automatisch“ ohne Manager.",
   managerErrors: {
     "no-endpoint": "Der LLM Endpoint Manager hat keinen nutzbaren Endpunkt. Leg dort einen an oder schalte einen ein, und prüf seinen API-Schlüssel und ob sein Server läuft.",
     "not-found": "Der in diesem Plugin gewählte Endpunkt existiert im LLM Endpoint Manager nicht mehr. Wähl in den Einstellungen dieses Plugins einen anderen.",

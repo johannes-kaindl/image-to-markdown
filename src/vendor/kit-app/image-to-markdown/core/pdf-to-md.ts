@@ -1,9 +1,9 @@
-// vendored from obsidian-kit@0.171.1, src/apps/image-to-markdown/core/pdf-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/apps/image-to-markdown/core/pdf-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { ImgToMdIO, replaceEmbed, transcriptNotePath, basenameNoExt, rewriteTranscript, overwriteTranscript, updateSource, type WriteResult } from "./img-to-md";
 import { quoteScalar } from "../../../kit/frontmatter";
 import { t } from "../../../kit/i18n";
 import { DEFAULT_FM_MAP, type FrontmatterMap } from "./frontmatter-map";
-import { quietMarkdown } from "../../../kit/quiet-code";
+import { foreignMarkdown } from "../../../kit/foreign-markdown";
 import { quietMarks, quietValue } from "../../../kit/quiet-marks";
 
 export interface PdfPageTranscript { page: number; text: string }
@@ -40,7 +40,7 @@ function pageFailedMarker(page: number): string { return `**${t("pdf.pageFailed"
 /** Nur die Seiten-Blöcke (ohne Frontmatter/Embed), getrennt gemäß separator. Mit `range` wird über
  *  den **gewählten** Seitenbereich iteriert und jede fehlende Seite als sichtbarer Platzhalter
  *  eingefügt (kein stiller Gap); ohne `range` nur die Seiten mit Inhalt (Alt-Verhalten). Was auf den Seiten steht, bleibt Text: über alle zusammen gelesen,
- *  weil ein Codeblock über den Seitenwechsel reichen kann (`quietMarkdown`). */
+ *  weil ein Codeblock über den Seitenwechsel reichen kann (`foreignMarkdown`). */
 export function buildPdfBody(pages: PdfPageTranscript[], separator: PdfPageSeparator, range?: { from: number; to: number }): string {
   if (range) {
     const byPage = new Map<number, string>();
@@ -50,9 +50,9 @@ export function buildPdfBody(pages: PdfPageTranscript[], separator: PdfPageSepar
       const content = byPage.get(pg) ?? pageFailedMarker(pg);
       blocks.push(`${pagePrefix(separator, pg)}${content}`);
     }
-    return quietMarkdown(blocks.join(pageGap(separator)));
+    return foreignMarkdown(blocks.join(pageGap(separator)));
   }
-  return quietMarkdown(pages
+  return foreignMarkdown(pages
     .filter(p => p.text.trim())
     .map(p => `${pagePrefix(separator, p.page)}${p.text.trim()}`)
     .join(pageGap(separator)));

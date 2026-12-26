@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/pure/edit-confirmed.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/pure/edit-confirmed.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // `editAtomic` und `swapNote` für Aufrufer, die danach einen Erfolg melden. `persisted` heißt dort „auf der Platte steht genau der geschriebene Text“: Wer weitertippt, während Obsidian sichert, macht es falsch,
 // obwohl die Änderung längst in der Notiz steht, und der Aufrufer wartet die volle Frist. Hier zählt die Änderung selbst (`changeStands`): `persisted` ist wahr, sobald sie auf der Platte steht, auch neben
 // weiter Getipptem. Bleibt es falsch, hat Obsidian nicht gesichert (Platte voll, keine Rechte) oder die geänderten Zeilen sind inzwischen andere; dann ist es kein Erfolg.
@@ -71,8 +71,9 @@ async function onDisk(ports: WritePorts, path: string, before: string, next: str
   }
 }
 
-/** Nichts zu schreiben, weil der offene Editor den Text schon trägt: Steht er auch auf der Platte? Sonst jetzt sichern und prüfen wie nach einem Schreiben. */
-async function alreadyOnDisk(ports: WritePorts, path: string, text: string, opts: EditOptions): Promise<boolean> {
+/** Nichts zu schreiben, weil die Notiz `text` schon trägt: Steht er auch auf der Platte? Trägt ihn nur der offene Editor, wird jetzt gesichert und geprüft wie nach einem Schreiben. Für einen Aufrufer, der
+ *  selbst vergleicht und dann „unverändert“ meldet; `text` hat er eben gelesen (`readNoteText`). */
+export async function isOnDisk(ports: WritePorts, path: string, text: string, opts: EditOptions = {}): Promise<boolean> {
   if (ports.save === undefined) return true;
   try {
     const editor = ports.editorFor(path);
@@ -98,7 +99,7 @@ export async function editConfirmed<T>(ports: WritePorts, path: string, decide: 
     next = d.next ?? text;
     return d;
   }, once(ports, opts));
-  if (r.kind === "done" && !r.changed) return { ...r, persisted: await alreadyOnDisk(ports, path, before, opts) };
+  if (r.kind === "done" && !r.changed) return { ...r, persisted: await isOnDisk(ports, path, before, opts) };
   return r.kind === "error" || r.persisted ? r : { ...r, persisted: await onDisk(ports, path, before, next, opts) };
 }
 
@@ -107,6 +108,6 @@ export type SwapConfirmed = Exclude<SwapResult, { kind: "same" }> | { kind: "sam
 /** `swapNote`, dessen `persisted` sagt, ob die Änderung in der Notiz auf der Platte steht (siehe Kopf). */
 export async function swapConfirmed(ports: WritePorts, path: string, expected: string, next: string, opts: EditOptions = {}): Promise<SwapConfirmed> {
   const r = await swapNote(ports, path, expected, next, once(ports, opts));
-  if (r.kind === "same") return { kind: "same", persisted: await alreadyOnDisk(ports, path, next, opts) };
+  if (r.kind === "same") return { kind: "same", persisted: await isOnDisk(ports, path, next, opts) };
   return r.kind !== "swapped" || r.persisted ? r : { ...r, persisted: await onDisk(ports, path, expected, next, opts) };
 }

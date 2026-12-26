@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/apps/image-to-markdown/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/apps/image-to-markdown/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // The plugin's actions at the Obsidian CLI (`image-to-markdown:<name>`), under the contract of the kit (`cli-actions`).
 // Each action translates parameters into the call the surface or the plugin API makes and the result into an answer; the work
 // itself is in `main.ts`, `ocr_provider.ts`, `describe_provider.ts` and `fm_migration.ts`. All actions only read. The answers are
@@ -9,7 +9,7 @@ import type { CliAction, CliCall } from "../../../kit-obsidian/cli-actions";
 import { CliActionError, CLI_DEADLINE_MS, cliCount, cliChoiceParam, cliStateText, cliWithDeadline, type CliOutcome } from "../../../kit/cli-contract";
 import type { DescribeLength, DescribeProviderApi, DescribeProviderError } from "../../../kit/describe-provider";
 import type { OcrProviderApi, OcrProviderError } from "../../../kit/ocr-provider";
-import { redactText } from "../../../kit/redact";
+import { redactText, WIDE_REDACT_RULES } from "../../../kit/redact";
 import { splitList } from "../../../kit/split-list";
 import type { TimeoutTimers } from "../../../kit/timeout";
 import { diffMappings, type MigrationPlan } from "../core/fm-migration";
@@ -90,7 +90,7 @@ function providerError(deps: ImageCliDeps, path: string, error: OcrProviderError
     if (chosen !== undefined) return new CliActionError("refused", chosen, CHOSEN_HINT);
     return new CliActionError("refused", "no vision endpoint is reachable", "Check the endpoint in the settings, or run image-to-markdown:check-connection.");
   }
-  return new CliActionError("failed", `reading ${path} failed: ${cliStateText(redactText(error.message).text) || error.error}`);
+  return new CliActionError("failed", `reading ${path} failed: ${cliStateText(redactText(error.message, WIDE_REDACT_RULES).text) || error.error}`);
 }
 
 async function extractText(deps: ImageCliDeps, call: CliCall): Promise<CliOutcome> {

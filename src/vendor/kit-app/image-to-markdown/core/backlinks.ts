@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/apps/image-to-markdown/core/backlinks.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/apps/image-to-markdown/core/backlinks.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { FrontmatterMap } from "./frontmatter-map";
 import { linkSourcesTo } from "../../../kit/link-sources";
 import { unquietValue } from "../../../kit/quiet-marks";
@@ -44,7 +44,8 @@ function findByKind(lookup: BacklinkLookup, sourcePath: string, map: Frontmatter
     for (const fl of lookup.frontmatterLinks(notePath)) {
       const baseKey = fl.key.split(".")[0] ?? "";
       if (!sourceKeys.includes(baseKey)) continue;
-      if (lookup.resolveLink(unquietValue(fl.link), notePath) === sourcePath) return notePath;
+      // Mit den Klammern gelesen, wie der Wert geschrieben wurde: ob ein Zeichen dazugehört, hängt am ganzen Wert.
+      if (lookup.resolveLink(unquietValue(`[[${fl.link}]]`).slice(2, -2), notePath) === sourcePath) return notePath;
     }
   }
   return null;

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/obsidian/panel-accept.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/obsidian/panel-accept.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: 3d-codeblocks `src/obsidian/panel-accept.ts:20-287` (Übernehmen im Prompt-Panel, Spec Modell per Prompt § 6.3/§ 5), dazu
 // `json-editor/src/obsidian/repair-flow.ts:70-76` (Anhangpfad nie überschreiben, Text und binär) — Kit-Kandidat aus der Extraktionsprüfung SVG Studio
 // (2026-11-02, Gegenleser K6). Das Format steckt in `AcceptSpec` (Zaun-Sprache, Berechnung, Prüfung, Haken vor dem Schreiben), die Texte in
@@ -79,6 +79,7 @@ import { ensureDir } from "../kit/ensure-dir";
 import { firstFreeNameAsync } from "../kit/filename-policy";
 import { visibleVaultPath } from "../kit/visible-path";
 import { createNote } from "./create-note";
+import { newNoteText, type NoteOrigin } from "./foreign-note";
 import { noteSettled } from "./note-settled";
 import { fenceRefusal, insertAtCursor, UnclosedFenceError, type InsertWhere } from "./insert-at-cursor";
 import { pathReserved, reservePath } from "./path-reservation";
@@ -169,7 +170,7 @@ export interface AcceptSpec {
   /** Der Block, wie er in die Notiz kommt (Zaun samt Sprache). `text` ist schon durch `quiet-marks` gegangen, darum kümmert sich kein Spec. Seit Welle 38 optional, wie `fenceLang` (für Block-Ziele Pflicht). */
   wrap?(text: string): string;
   /** Seit 0.111.0, für `where: "note"`: die neue Notiz. `folder` vault-relativ (`""` = Wurzel, `.` und `..` werden abgelehnt), `name` ohne `.md`; ein belegter Name bekommt ` 2`, ` 3` … (`createNote`). Kein Verweis, kein Schnappschuss. */
-  newNote?: (text: string) => { folder: string; name: string; content: string };
+  newNote?: (text: string) => { folder: string; name: string; content: string; origin?: NoteOrigin };
   /** Seit 0.111.0: Kennung des Plugins für `filename-sanitizer` beim Benennen der neuen Notiz (`where: "note"`). Standard `"obsidian-kit"`. */
   caller?: string;
   /** Seit 0.111.0: nach dem Anlegen der neuen Notiz (`where: "note"`) mit ihrem endgültigen Pfad (samt ` 2`), etwa zum Öffnen in einem neuen Tab. Ein Wurf hier ändert nichts am Ergebnis (die Notiz besteht). */
@@ -256,7 +257,7 @@ export async function createAttachmentFile(
     }
     if (await onDisk(path)) return { ok: false, code: "exists", path, message: `${path} already exists` };
     if (folder !== null) await ensureDir(app.vault.adapter, folder);
-    const file = typeof o.content === "string" ? await app.vault.create(path, o.content) : await app.vault.createBinary(path, o.content);
+    const file = typeof o.content === "string" ? await app.vault.create(path, newNoteText(path, o.content)) : await app.vault.createBinary(path, o.content);
     // Obsidian liefert `null`, wenn die geschriebene Datei nicht im Index steht. Sie liegt dann auf der Platte: `exists`, damit niemand daneben eine zweite anlegt.
     if (!file) return { ok: false, code: "exists", path, message: `${path} was written but is not indexed` };
     return { ok: true, file, path };
@@ -583,6 +584,16 @@ function selectionScope(note: string, from: EditorPos, to: EditorPos): Extract<P
   return a === null || b === null ? undefined : { kind: "selection", note: plain, from: a, to: b };
 }
 
+const aroundOf = (scope: ReturnType<typeof selectionScope>): { before: string; after: string } | undefined =>
+  scope === undefined ? undefined : { before: scope.note.slice(0, scope.from), after: scope.note.slice(scope.to) };
+
+/** Was in der Notiz `note` vor und hinter der Markierung `t` steht, wie `compute` es für das Ziel `selection` als zweites bekommt. Für eine Vorschau, die vor dem Übernehmen schon das Geschriebene zeigt.
+ *  `undefined`: die Markierung steht dort nicht mehr. */
+export function aroundSelection(note: string, t: Pick<SelectionTarget, "from" | "to" | "text" | "noteLines">): { before: string; after: string } | undefined {
+  const found = locateSpan(note, t.from, t.to, t.text, t.noteLines);
+  return "problem" in found ? undefined : aroundOf(selectionScope(note, found.from, found.to));
+}
+
 /** Ziel `selection` (seit 0.111.0, B1): die markierte Spanne ersetzen. Reihenfolge wie beim Block: Lesemodus, Datei, Fingerabdruck (an der Stelle, sonst genau einmal woanders:
  *  `relocated`, nur wenn ganze Zeilen darüber dazukamen oder wegfielen und `t.noteLines` gesetzt ist: code-kit `locateSpan`), `compute(markierter Text)`, `checkWrite`, Schnappschuss mit dem ganzen Notiztext, dann `editAtomic` (offener Quell-Editor mit Strg+Z, sonst `vault.process`) mit einer
  *  zweiten Prüfung der Spanne im selben Zug: hat sie sich dazwischen geändert, `noteChanged`, nichts geschrieben. `compute` bekommt die Markierung, als zweites den Rest der Notiz zum Lesen, und liefert den Text für
@@ -605,7 +616,7 @@ async function acceptIntoSelection(env: AcceptEnv, spec: AcceptSpec, t: Selectio
   const found = locateSpan(seen, t.from, t.to, t.text, t.noteLines);
   if ("problem" in found) return { ok: false, message: found.problem === "moved" ? (strings.selectionMoved ?? ACCEPT_STRINGS_EN.selectionMoved) : (strings.selectionChanged ?? ACCEPT_STRINGS_EN.selectionChanged) };
   const scope = selectionScope(seen, found.from, found.to);
-  const around = scope === undefined ? undefined : { before: scope.note.slice(0, scope.from), after: scope.note.slice(scope.to) };
+  const around = aroundOf(scope);
   const result = spec.compute(t.text, around);
   if (!result.ok) return { ok: false, message: strings.notApplied(result.problem) };
   const moved: Target | undefined = found.relocated ? { ...t, from: found.from, to: found.to } : undefined;
@@ -762,7 +773,7 @@ async function createAsNote(env: AcceptEnv, spec: AcceptSpec, text: string): Pro
   const make = spec.newNote;
   if (!make) return { ok: false, message: (strings.missingSpec ?? ACCEPT_STRINGS_EN.missingSpec)("note") };
   const n = make(text);
-  const created = await createNote(app, { folder: n.folder, name: n.name, content: n.content, caller: spec.caller ?? "obsidian-kit" });
+  const created = await createNote(app, { folder: n.folder, name: n.name, content: n.content, caller: spec.caller ?? "obsidian-kit", ...(n.origin === undefined ? {} : { origin: n.origin }) });
   if (!created.ok) return { ok: false, message: strings.couldNotCreate(created.path, created.message) };
   const { path } = created;
   try { await spec.onCreated?.(path); } catch { /* die Notiz besteht; ein Fehler beim Öffnen macht das Anlegen nicht ungeschehen */ }

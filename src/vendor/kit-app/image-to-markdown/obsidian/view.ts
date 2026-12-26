@@ -1,7 +1,8 @@
-// vendored from obsidian-kit@0.171.1, src/apps/image-to-markdown/obsidian/view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/apps/image-to-markdown/obsidian/view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Die Seitenleiste im Auftrags-Fenster des Kits (`buildPromptPanel`). Der Rahmen trägt Ziel, Modellzeile, Auftragsfeld, „Abbrechen“ und „Alle abbrechen“, Gedankenblock, Kopieren, Runden, Übernehmen,
 // Verwerfen, „Stände“ und Schließen; hier steht nur das Eigene: Verbindungsstatus, Preset, Modus, Bild-Auswahl, gescheiterte Karten, Vorschau je Karte und Kategorie/Tags. Ablauf und Sitzung: `./desk`.
 import { Component, ItemView, setIcon, type WorkspaceLeaf } from "obsidian";
+import { letModEnterThrough } from "../../../kit-obsidian/mod-enter";
 import { buildPromptPanel, type PromptPanel, type PromptPanelSlots } from "../../../kit-obsidian/prompt-panel";
 import { renderMarkdownGuarded } from "../../../kit-obsidian/dom-guard";
 import { buildStatus, paintStatus, type StatusParts } from "../../../kit-obsidian/status-indicator";
@@ -48,6 +49,7 @@ export class ImgToMdView extends ItemView {
   getIcon(): string { return "scan-text"; }
 
   async onOpen(): Promise<void> {
+    letModEnterThrough(this);
     this.release();
     const root = this.contentEl;
     root.empty();

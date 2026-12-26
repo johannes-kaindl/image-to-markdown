@@ -54,6 +54,8 @@
  */
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { boxAround, capture } from "../../../tools/obsidian-cdp/shot.js";
 import { argv, cwd } from "node:process";
@@ -69,6 +71,7 @@ import {
   installFakeManager,
   istAbgebrochen,
   messeAlleEinstellungsSeiten,
+  mitAufraeumen,
   oeffnePluginEinstellungen,
   openExisting,
   pollUntil,
@@ -291,7 +294,7 @@ async function messeDiagramm(cdp: Cdp, antwort: string, gueltig: boolean): Promi
 const PUNKTE = [
   "A1", "A2", "B1", "B2", "C1", "C2", "B3", "D1", "E1", "E2", "E3", "F1", "F2", "F3", "CL1", "CL2", "CL3",
   "N1", "N2", "N3", "N4", "N5", "N6", "ML1", "ML2", "ML3", "ML4", "ML5", "ML6", "ML7", "ML8", "ML9", "ML10", "LK1", "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8", "V9", "R1", "P1", "P1b", "P2", "P2b", "G1", "G2", "G3",
-  "DG1", "DG2", "HI1", "MF1", "PD1", "SM1", "SM2",
+  "DG1", "DG2", "HI1", "MF1", "PD1", "NB1", "SM1", "SM2",
 ] as const;
 type PunktName = (typeof PUNKTE)[number];
 
@@ -450,6 +453,80 @@ async function fokusInZahlenfeld(cdp: Cdp, selector: string, text: string): Prom
     return { urteil: "nichts-gemessen", detail: `die Vorbedingung fehlt: nach dem Tippen liegt der Fokus ${stand.treffer ? "im Feld" : "nicht im Feld"}, value=${JSON.stringify(stand.wert)} (erwartet ${JSON.stringify(text)})` };
   }
   return null;
+}
+
+/** NB1. Der Bildserver läuft auf diesem Rechner und zählt, was Obsidian abruft; ins Netz geht nichts. Die Kontrolle ist eine Notiz, die denselben Text roh enthält: Sie muss in beiden
+ *  Ansichten laden, sonst sagt eine Null an der Transkript-Notiz nichts aus. */
+async function messeNetzbild(cdp: Cdp): Promise<Ergebnis> {
+  const abrufe: string[] = [];
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const server = createServer((req, res) => {
+    abrufe.push(req.url ?? "");
+    res.writeHead(200, { "content-type": "image/png", "cache-control": "no-store", "access-control-allow-origin": "*" });
+    res.end(png);
+  });
+  await new Promise<void>((ok, fehler) => { server.once("error", fehler); server.listen(0, "127.0.0.1", ok); });
+  const basis = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const text = (wer: string): string => `Anfang ![Turm](${basis}/${wer}-md.png) Mitte [Seite](https://example.org/seite)\n\n<img src="${basis}/${wer}-html.png">\n\nEnde`;
+  const QUELLE = "Netzbild Quelle.md", BILD = "netzbild-quelle.png", KONTROLLE = "Netzbild Kontrolle.md";
+  const angelegt = [QUELLE, BILD, KONTROLLE];
+  /** Öffnet die Notiz in einer Ansicht und nennt die Abrufe seitdem. Der Server merkt sich nichts und verbietet das Zwischenspeichern. */
+  const abrufeIn = async (pfad: string, ansicht: "preview" | "live"): Promise<string[]> => {
+    const ab = abrufe.length;
+    const steht = await cdp.evaluate<boolean>(`
+      const leaf = app.workspace.getLeaf("tab");
+      await leaf.openFile(app.vault.getAbstractFileByPath(${JSON.stringify(pfad)}), { state: ${ansicht === "preview" ? '{ mode: "preview" }' : '{ mode: "source", source: false }'} });
+      await new Promise((r) => setTimeout(r, 2500));
+      const da = leaf.view.containerEl.textContent.includes("Ende");
+      leaf.detach();
+      return da;
+    `);
+    if (!steht) throw new Error(`${pfad} zeigt in der Ansicht ${ansicht} ihren Text nicht`);
+    return abrufe.slice(ab);
+  };
+  return await mitAufraeumen(async () => {
+    await cdp.evaluate(`
+      const vorlage = app.vault.getFiles().find((f) => f.name === "field-notes.png");
+      if (!vorlage) throw new Error("field-notes.png fehlt im Vault");
+      await app.vault.createBinary(${JSON.stringify(BILD)}, await app.vault.readBinary(vorlage));
+      await app.vault.create(${JSON.stringify(QUELLE)}, "![[${BILD}]]\\n");
+      await app.vault.create(${JSON.stringify(KONTROLLE)}, ${JSON.stringify(text("roh"))});
+      return true;
+    `);
+    const kontrolle = { lese: await abrufeIn(KONTROLLE, "preview"), live: await abrufeIn(KONTROLLE, "live") };
+    if (kontrolle.lese.length < 2 || kontrolle.live.length < 2) throw new Error(`die Kontrolle mit dem rohen Text lädt nicht (Leseansicht ${kontrolle.lese.length}, Live-Vorschau ${kontrolle.live.length} Abrufe, soll je mindestens 2)`);
+    await zeigeNotiz(cdp, QUELLE);
+    await pollUntil<boolean>(cdp, `const d = app.workspace.getLeavesOfType(${JSON.stringify(VIEW_TYPE)})[0].view.desk; return d.list.items.some((i) => i.supported) ? true : null;`, 10_000, 200);
+    const pfad = await cdp.evaluate<string>(`
+      ${DESK}
+      const deps = view.deps, orig = deps.transcribeStream, model = deps.getModel(), text = ${JSON.stringify(text("notiz"))};
+      const davor = new Set(app.vault.getMarkdownFiles().map((f) => f.path));
+      deps.transcribeStream = async (_pfad, _item, onContent) => { onContent(text); return { content: text, reasoning: "", model }; };
+      try { leeren(); waehleEins(); await lauf(); await desk.writeAll(); } finally { deps.transcribeStream = orig; }
+      const neu = app.vault.getMarkdownFiles().map((f) => f.path).filter((p) => !davor.has(p));
+      if (neu.length !== 1) throw new Error("neue Notizen: " + JSON.stringify(neu));
+      return neu[0];
+    `);
+    angelegt.push(pfad);
+    await zeigeNotiz(cdp, NOTIZ.leer);
+    const notiz = { lese: await abrufeIn(pfad, "preview"), live: await abrufeIn(pfad, "live") };
+    const roh = await cdp.evaluate<string>(`return await app.vault.adapter.read(${JSON.stringify(pfad)});`);
+    const adressen = [`${basis}/notiz-md.png`, `${basis}/notiz-html.png`].filter((a) => roh.includes(a)).length;
+    const link = roh.includes("[Seite](https://example.org/seite)");
+    // Auch das Schreiben und die Seitenleiste zählen: über den ganzen Lauf darf kein Bild der Notiz abgerufen worden sein.
+    const gesamt = abrufe.filter((u) => u.includes("notiz-")).length;
+    return { ok: gesamt === 0 && adressen === 2 && link,
+      detail: `Abrufe an der Notiz: Leseansicht ${notiz.lese.length}, Live-Vorschau ${notiz.live.length}, insgesamt ${gesamt} · Kontrolle mit rohem Text: ${kontrolle.lese.length} und ${kontrolle.live.length} · Adressen als Text ${adressen} von 2, Link ${link ? "bleibt" : "FEHLT"}` };
+  }, async () => {
+    await cdp.evaluate(`
+      ${DESK}
+      leeren();
+      for (const p of ${JSON.stringify(angelegt)}) { const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.delete(f); }
+      return true;
+    `).catch(() => undefined);
+    server.closeAllConnections();
+    await new Promise<void>((ok) => { server.close(() => { ok(); }); });
+  }, "Netzbild-Probe abräumen");
 }
 
 const PRUEFPUNKTE: Pruefpunkt[] = [
@@ -2052,9 +2129,10 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
   },
   {
     key: "MF1",
-    titel: "Einstellungen mit Manager: die Modellzeile führt ein Modell mit vision:no nicht (Gegenprobe: ohne das Merkmal steht es da)",
+    titel: "Einstellungen mit Manager: ein Modell mit vision:no steht nur bei „PDF text model“ zur Wahl, sonst nirgends (Gegenprobe: ohne das Merkmal überall)",
     async run(cdp) {
-      const lesen = async (vision: "no" | "yes"): Promise<string[]> => {
+      /** Je Zeile mit Modellwahl: ihr Name und ob das Modell ohne Bildfähigkeit darin steht. PDF-Text geht ohne Bild hinaus, dort genügt ein Textmodell. */
+      const lesen = async (vision: "no" | "yes"): Promise<{ zeile: string; sieht: boolean; blind: boolean }[]> => {
         await installFakeManager(cdp, {
           endpunkte: [{ id: "mf", label: "Fake-MF", url: MGR_URL, models: ["mf-sieht", "mf-blind"], defaultModel: "mf-sieht", capabilities: ["chat", "vision"],
             modellInfo: { "mf-blind": { vision } as never } }],
@@ -2065,17 +2143,21 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
           try {
             await oeffneUnterseite(e.sicht, SEITE_VERBINDUNG);
             await new Promise((r) => setTimeout(r, 1200));
-            return await e.sicht.evaluate<string[]>(`
+            return await e.sicht.evaluate<{ zeile: string; sieht: boolean; blind: boolean }[]>(`
               const w = document.querySelector(".modal.mod-settings") ?? document.body;
-              return [...w.querySelectorAll("select option")].map((o) => o.textContent).filter((t) => /mf-/.test(t));
+              return [...w.querySelectorAll("select:not(.is-measuring)")].map((sel) => {
+                const t = [...sel.options].map((o) => o.textContent).join("|");
+                return { zeile: sel.closest(".setting-item")?.querySelector(".setting-item-name")?.textContent ?? "", sieht: t.includes("mf-sieht"), blind: t.includes("mf-blind") };
+              }).filter((z) => z.sieht || z.blind);
             `);
           } finally { await e.schliessen(); }
         } finally { await entferneManager(cdp); }
       };
       const nein = await lesen("no");
       const ja = await lesen("yes");
-      const hat = (l: string[], m: string): boolean => l.some((t) => t.includes(m));
-      return { ok: hat(nein, "mf-sieht") && !hat(nein, "mf-blind") && hat(ja, "mf-blind"), detail: `vision:no → ${JSON.stringify(nein)} · vision:yes → ${JSON.stringify(ja)}` };
+      const TEXT = "PDF text model";
+      const bild = nein.filter((z) => z.zeile !== TEXT), nurText = nein.filter((z) => z.zeile === TEXT);
+      return { ok: bild.length > 0 && bild.every((z) => z.sieht && !z.blind) && nurText.length === 1 && nurText[0]!.blind && ja.length === nein.length && ja.every((z) => z.blind), detail: `vision:no → ${JSON.stringify(nein)} · vision:yes → ${JSON.stringify(ja)}` };
     },
   },
   {
@@ -2092,6 +2174,11 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
       const zeiten = await messeLadezeit(cdp);
       return { ok: vorher === "undefined" && !!da && nachher === "object", detail: `nach Neuladen: ${vorher} · PDF-Seitenfeld: ${!!da} · danach: ${nachher}${zeiten}` };
     },
+  },
+  {
+    key: "NB1",
+    titel: "Geschriebene Notiz: Netzbilder aus dem gelesenen Text stehen als Text mit Adresse da und laden beim Öffnen nicht, ein Link bleibt ein Link",
+    run: messeNetzbild,
   },
   {
     key: "SM1",

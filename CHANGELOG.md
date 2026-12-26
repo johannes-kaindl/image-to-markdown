@@ -34,10 +34,15 @@ All notable changes to this project are documented here. The format is based on 
 - Transcripts, descriptions and the properties of the note (category, tags, model, names of image and source note) stay plain text for other plugins too. In rare places the note carries an invisible character (U+2060). Everything else is written as before.
 - If the plugin changes an open note in several places at once, the cursor stays where you are typing, also in a table cell. Until now what you typed next could end up in the wrong place or get lost.
 - In the list of earlier versions, the text of a row sits in the middle of the row.
+- Cmd+Enter on the Mac sends the request from the instruction field. Until now nothing happened there; Enter and the button worked.
+- The existing note is found again for an image whose name holds backticks.
+- Two colons in an answer, as in `std::vector`, stay as they are where they mean nothing to other plugins, so a search finds them.
 
 ### Security
 
 - Text from a model is made safe more strictly before it is shown or saved.
+- What is read from an image or a PDF goes into the note as text: a picture or a diagram from the web stands there as text with its address. Links and your own pictures stay as they are. Notes written by earlier versions are not changed.
+- Known limit: when an image or a PDF contains program code with web addresses, parts of that code can stand changed in the note, and an address can be missing. An exception for code follows.
 
 ## [0.43.0] — 2026-12-24
 

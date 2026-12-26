@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/apps/image-to-markdown/core/img-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/apps/image-to-markdown/core/img-to-md.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { locateFrontmatter, quoteScalar, serializeFrontmatter, splitFrontmatter } from "../../../kit/frontmatter";
 import { baseName, splitFileName } from "../../../kit/rel-path";
 import { vaultDirname } from "../../../kit/vault-path";
@@ -10,7 +10,7 @@ import { diffLines } from "../../../kit/diff";
 import { DEFAULT_FM_MAP, type FrontmatterMap } from "./frontmatter-map";
 import { errorMessage } from "../../../kit/error-message";
 import { escapeRegExp } from "../../../kit/regexp-escape";
-import { quietMarkdown } from "../../../kit/quiet-code";
+import { foreignMarkdown } from "../../../kit/foreign-markdown";
 import { quietMarks, quietValue } from "../../../kit/quiet-marks";
 
 export const IMAGE_EXTS = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "heif", "svg"];
@@ -266,7 +266,7 @@ export async function overwriteTranscript(
       if (chosen === null) { io.notify(t("notice.overwriteSkipped")); return nothing; }
       if (typeof chosen !== "string") return { ...nothing, revise: chosen.revise };
       // Aus alten und neuen Zeilen gemischt kann ein Codeblock anders beginnen als im Vorschlag. Was schon in der Notiz stand, bleibt, wie es war.
-      body = chosen === o.proposed ? chosen : quietMarkdown(chosen, { keep: before });
+      body = chosen === o.proposed ? chosen : foreignMarkdown(chosen, { before });
     }
     await io.replaceNote(path, o.build(old, body), old);
     return { path, body, ...(body === o.proposed ? {} : { partial: true as const }) };
@@ -305,8 +305,8 @@ export async function writeTranscripts(
   const sourceName = self ? undefined : basenameNoExt(sourcePath);
   const results: WriteResult[] = [];
   for (const e of entries) {
-    // Was im Bild steht, bleibt Text (`pure/quiet-code`).
-    const transcript = quietMarkdown(e.content.trim());
+    // Was im Bild steht, bleibt Text, und nichts darin lädt von selbst (`pure/foreign-markdown`).
+    const transcript = foreignMarkdown(e.content.trim());
     if (!transcript) { results.push({ path: null, body: null }); continue; }
     if (e.overwritePath) {
       results.push(await overwriteTranscript(io, e.overwritePath, {
@@ -344,7 +344,7 @@ export async function writeDescriptions(
   const sourceName = self ? undefined : basenameNoExt(sourcePath);
   const results: { path: string | null }[] = [];
   for (const e of entries) {
-    const prose = quietMarkdown(e.prose.trim());
+    const prose = foreignMarkdown(e.prose.trim());
     if (!prose) { results.push({ path: null }); continue; }
     const imagePath = self ? sourcePath : (io.resolveImage(e.link, sourcePath)?.path ?? e.link);
     const newPath = await createOrReport(io, descriptionNotePath(sourcePath, imagePath, destDir), buildDescriptionNote({ imageLink: e.link, sourceName, date: io.date(), model: e.model, category: e.category, tags: e.tags, prose }, map));

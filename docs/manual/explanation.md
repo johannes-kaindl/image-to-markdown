@@ -69,7 +69,7 @@ Crucially, that reasoning is treated as **ephemeral**. It is shown to you, and t
 
 ## On choosing models and endpoints
 
-Because the plugin is endpoint-agnostic, the model is a knob you turn, not a fixed part of the product. A vision-capable model is the only hard requirement; beyond that, larger models tend to read messy handwriting and complex tables more faithfully, while smaller ones are faster and lighter on memory. The endpoint default (`http://localhost:1234`) targets LM Studio; an MLX server commonly listens on `:8080` instead, which is the single most frequent misconfiguration. The how-to and reference pages cover the exact settings and the well-known endpoint footguns; the point for *understanding* is simply that transcription quality is a property of the model and prompt you chose, both of which are fully in your hands.
+Because the plugin is endpoint-agnostic, the model is a knob you turn, not a fixed part of the product. A vision-capable model is the only hard requirement; beyond that, larger models tend to read messy handwriting and complex tables more faithfully, while smaller ones are faster and lighter on memory. The endpoint default (`http://127.0.0.1:1234`) targets LM Studio; an MLX server commonly listens on `:8080` instead, which is the single most frequent misconfiguration. The how-to and reference pages cover the exact settings and the well-known endpoint footguns; the point for *understanding* is simply that transcription quality is a property of the model and prompt you chose, both of which are fully in your hands.
 
 ## Why the interface speaks your language
 

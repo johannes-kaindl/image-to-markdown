@@ -1,4 +1,4 @@
-// vendored from code-kit@0.148.2, src/ts/pure/safe-markdown.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.149.2, src/ts/pure/safe-markdown.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus settings-assistant/src/core/chat-markdown.ts, 2026-10-09
 /** Neutralises Markdown from an untrusted source (a model answer) BEFORE it is handed to a
  *  Markdown renderer. Pure, no dependencies.
@@ -25,8 +25,9 @@
  *     `&lt;`.
  *  4. Indented code stays readable; behind every run of blanks that can open such a block stands an invisible U+2060
  *     ({@link holdCodeText}), except in front of a capital, a digit or a mark of structure ({@link STRUCTURE}).
- *  5. Two colons in a row are held apart by the same character ({@link COLON_PAIR}), in an address by writing the second one
- *     as `%3A`: `[key:: value]` stays text.
+ *  5. Two colons in a row are held apart by the same character ({@link holdColons}), in an address by writing the second one
+ *     as `%3A`: `[key:: value]` stays text. Only between brackets and in front of a blank: `std::vector` and `fe80::1` in a
+ *     sentence stay as they are, so a search finds them. An IPv6 host is written out ({@link spellOutHosts}).
  *  6. The result goes through {@link quietMarks} (`quiet-text`), which uses the same character.
  *     The price of 4 to 6: whoever copies such a passage out of the rendered text copies the character too.
  *  Links stay (a click is a user action). Code formatting in chat answers is lost by this —
@@ -79,14 +80,38 @@ function disarmMath(s: string): string {
 
 /** WORD JOINER: takes no space, is no blank for `trim()` and joins nothing that was apart. */
 const HOLD = "\u2060";
+/** A character as an entity, by its numbers and names. A number needs no `;` (Obsidian reads it without one), a name does. */
+const entity = (decimal: string, hex: string, names: string): string =>
+  `&(?:#0*(?:${decimal})(?:;|(?!\\d))|#x0*(?:${hex})(?:;|(?![\\da-f]))|(?:${names});)`;
+const COLON = entity("58", "3a", "colon");
 /** Two colons that stand next to each other in the RENDERED text: written out, escaped, as an entity, or with something between
  *  them that renders to nothing (a `%%` comment, U+0000). */
-const COLON_PAIR = /(:|&(?:#0*58|#x0*3a|colon);)(?=\\?:|&(?:#0*58|#x0*3a|colon);|%%|\0)/gi;
+const COLON_PAIR = new RegExp(`(:|${COLON})(?=\\\\?:|${COLON}|%%|\\0)`, "gi");
 /** Addresses. There the second colon becomes `%3A`, which leads to the same place; {@link HOLD} would become part of the address.
  *  Behind `](` only what a `)` or a title follows is one: `[](std::string s)` is code. */
 const LINK_TARGET = /(\]\([ \t\0]*(?:(?:\r\n?|\n)[ \t\0]*)?)((?:\([^\s()]*\)|[^\s)])+)(\s*["'()]?)/g;
 const BARE_ADDRESS = /(?:[a-z][a-z0-9+.-]{0,30}:\/\/|www\.)(?:\([^\s()]*\)|[^\s)])+/gi;
-const ADDRESS_COLON_PAIR = /(:|&(?:#0*58|#x0*3a|colon);)(?:\\?:|&(?:#0*58|#x0*3a|colon);)/gi;
+const ADDRESS_COLON_PAIR = new RegExp(`(:|${COLON})(?:\\\\?:|${COLON})`, "gi");
+/** An IPv6 address as the host of an address. */
+const IP_HOST = /([a-z][a-z0-9+.-]{0,30}:\/\/\[)([0-9a-f:.]{2,45})(?=\])/gi;
+/** Brackets as they stand in the rendered text: written out or as an entity. */
+const OPENING = new RegExp(`[[(]|${entity("40|91", "28|5b", "lpar|lbrack|lsqb")}`, "i");
+const CLOSING = new RegExp(`[\\])]|${entity("41|93", "29|5d", "rpar|rbrack|rsqb")}`, "gi");
+/** What can turn into code, an image or a formula when a text is rendered twice (an escape or an entity for one of their characters), or
+ *  may run across blank lines (a comment, display math). U+0000 too: an HTML parser drops it. */
+const RESOLVES = /\\[[\]!`~$]|&#|&(?:tab|newline|excl|dollar|bsol|[lr]sqb|[lr]brack|grave|diacriticalgrave);|%%|\$\$|\0/i;
+/** Where a `)` may be missing from the rendered text: links, footnotes, formulas, comments. */
+const HIDES_BRACKETS = /\][([]|\[[[^]|\^\[|\$|%%/;
+const UP_TO_BRACKET = /[^]*?\)(?=\s)|[^]+$/g;
+/** Only U+000A ends a line here: Obsidian draws no new paragraph behind a lone U+000D. */
+const LINES = /[^\n]*\n|[^\n]+/g;
+/** A line with nothing but a tab is not one of them: Obsidian does not always end a paragraph there. */
+const BLANK_LINE = /^[ \r\n>]*$/;
+const LIST_ITEM = /(?:^|\r)[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t\r\n]/;
+/** A line without an indent. Behind a blank line it belongs to no list item above. */
+const BLOCK_START = /^(?:> ?)*(?![\s>])/;
+/** A word that ends in two colons. */
+const COLONS_AT_END = new RegExp(`(?::|${COLON})(?:\\\\?:|${COLON})$`, "i");
 const BLANKS = /[ \t\0]+/g;
 /** The gap in front of a link target. On a line behind `]:` only a full address counts as one: code is full of `x[1]:`. */
 const LINK_GAP = /(\]:(?:[ \t\0]*(?:\r\n?|\n))+)([ \t\0]+)(?=[a-z][a-z0-9+.-]{0,30}:[^\s:]|\/\/|www\.)|(\](?::|\((?:[ \t\0]*(?:\r\n?|\n))?))([ \t\0]+)/gi;
@@ -138,7 +163,8 @@ function holdCodeText(s: string): string {
 /** Punctuation at the end of a bare address is not part of it. */
 const ADDRESS_TAIL = "?!.,:;*_~'\"";
 
-function holdColons(s: string): string {
+/** Holds every pair of colons in `s` apart. */
+function holdEveryPair(s: string): string {
   return s
     .replace(LINK_TARGET, (all, head: string, target: string, tail: string) =>
       /["'()]$/.test(tail) ? head + target.replace(ADDRESS_COLON_PAIR, "$1%3A") + tail : all)
@@ -149,6 +175,63 @@ function holdColons(s: string): string {
       return address.replace(ADDRESS_COLON_PAIR, (_pair, first: string, at: number) => at < end ? `${first}%3A` : `${first} :`);
     })
     .replace(COLON_PAIR, `$1${HOLD}`);
+}
+
+/** Outside of brackets only what ends a word is held (`key:: value`), and a word with a bracket of its own: a bare address is in the
+ *  rendered text twice, as the target and as the text, so its bracket stands in front of its colons as well. */
+const holdAtWordEnd = (s: string): string =>
+  s.replace(/\S+/g, (word) => COLONS_AT_END.test(word) || OPENING.test(word) ? holdEveryPair(word) : word);
+
+/** A field is drawn from an opening bracket to a closing one, so everything between the first and the last bracket is held, in whole
+ *  words, because an address may begin in front of the bracket. */
+function holdBetweenBrackets(s: string): string {
+  let from = s.search(OPENING);
+  let to = -1;
+  for (const m of s.matchAll(CLOSING)) to = m.index + m[0].length;
+  if (from === -1 || to < from) return holdAtWordEnd(s);
+  while (from > 0 && !/\s/.test(s.charAt(from - 1))) from--;
+  while (to < s.length && !/\s/.test(s.charAt(to))) to++;
+  return holdAtWordEnd(s.slice(0, from)) + holdEveryPair(s.slice(from, to)) + holdAtWordEnd(s.slice(to));
+}
+
+/** Writes out the zeros that `::` stands for in a host: `[::1]` as `[0:0:0:0:0:0:0:1]`, which is the same address. `%3A` would lead
+ *  nowhere there. What is no IPv6 address is left to {@link holdBlock}. */
+function spellOutHosts(s: string): string {
+  const groups = (part: string): number => (part === "" ? 0 : part.split(":").length + (part.includes(".") ? 1 : 0));
+  return s.replace(IP_HOST, (all, before: string, host: string) => {
+    const [head = "", tail, more] = host.split("::");
+    const zeros = tail === undefined || more !== undefined ? 0 : 8 - groups(head) - groups(tail);
+    return zeros < 1 ? all : before + [head, ...Array<string>(zeros).fill("0"), tail].filter(Boolean).join(":");
+  });
+}
+
+/** The text of a definition or a footnote is drawn somewhere else, so a block with one is held as a whole. No field reaches across a
+ *  bracket that is drawn, so behind a `)` it starts anew. */
+function holdBlock(block: string): string {
+  if (block.includes("]:")) return holdEveryPair(block);
+  if (HIDES_BRACKETS.test(block)) return holdBetweenBrackets(block);
+  return (block.match(UP_TO_BRACKET) ?? []).map(holdBetweenBrackets).join("");
+}
+
+/** Two colons apart wherever a field could be read, block by block. A text that {@link RESOLVES} counts as one block. */
+function holdColons(text: string): string {
+  const s = spellOutHosts(text);
+  if (RESOLVES.test(s)) return holdBlock(s);
+  const blocks = [""];
+  let blank = false;
+  let list = false;
+  for (const line of s.match(LINES) ?? []) {
+    const empty = BLANK_LINE.test(line);
+    if (blank && !empty && BLOCK_START.test(line)) {
+      blocks.push("");
+      list = false;
+    }
+    list ||= LIST_ITEM.test(line);
+    // A quote right below a list item belongs to the item, so in a list only a line without `>` ends anything.
+    blank = empty && (blank || !list || !line.includes(">"));
+    blocks[blocks.length - 1] += line;
+  }
+  return blocks.map(holdBlock).join("");
 }
 
 /** Macht Modell-Markdown unschädlich für Renderer und Prozessoren (s. Kopfkommentar). */
@@ -174,14 +257,10 @@ export function neutralizeModelMarkdown(text: string): string {
 
 // ---- gezielte Variante: nur Fernquellen und Prozessor-Fences ----------------------------------------------
 
-const PROCESSOR_FENCE = /^([ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:`{3,}|~{3,})[ \t]*)(?:dataview(?:js)?|js-engine)(?![\w-])/gim;
-/** A reference definition. The label may span lines and the destination may follow on the next line; a lone `\r` is a
- *  line ending (CommonMark). Measured 2026-10-10 against markdown-it 14.3.2: a label over a line break and a destination
- *  after a lone `\r` kept a remote image alive until 0.20.0. An unescaped `[` ends the label (until 0.146.0 a stray `[` above
- *  a definition swallowed it). Labels are capped at 999 characters (CommonMark's limit),
- *  which keeps the scan from each line start bounded. */
-const REF_DEF = /^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)*\[((?:[^[\]\\]|\\[\s\S]){1,999})\]:[ \t]*(?:(?:\r\n?|\n)[ \t]*)?(<[^>\r\n]*>|\S+)/gim;
-const ATTR = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+)))?/g;
+/** A run of fence characters and the word behind it, wherever it stands. What may come in front of a fence (list markers, quotes, boxes, footnotes,
+ *  a comment) differs from renderer to renderer, so it is not read. */
+const FENCE_WORD = /(`{3,}|~{3,})([ \t]*)([^\s`~]\S*)?/g;
+const DRAWN_LANGUAGE = /^(?:(dataview(?:js)?|js-engine)|mermaid)(?![\w-])/i;
 const BRACKET_CAP = 4000;
 /** Attributes the browser loads on its own (not `href` of `<a>`: that needs a click).
  *  Exported (0.18.0) so the DOM pass in `web/remote-resources` classifies with the same lists. */
@@ -248,6 +327,29 @@ export function isLocalRef(raw: string, markdown: boolean, relativeOnly = false,
   return scheme === null || (!relativeOnly && localSchemes.includes(scheme[1] ?? ""));
 }
 
+const parsedUrl = (raw: string): URL | null => { try { return new URL(raw); } catch { return null; } };
+
+/** Test for "this address lies in one of these folders", for an app whose own files have a network scheme (`localPrefixes` in
+ *  `web/remote-resources` and `web/link-guard`). A prefix is an absolute address with a path and always means the whole folder: `…/Vault` holds
+ *  `…/Vault/a.png`, not `…/Vault2/a.png`. One that cannot be read, has no path or carries a login is skipped, so it opens nothing.
+ *  Scheme, host and port are compared, not `origin`: that is the text `"null"` for `app:`, `capacitor:` and every other scheme of its own.
+ *  Not local either: an address with a login, with a backslash, and one with a masked slash (`%2f`, `%5c`) behind the prefix, which could lead
+ *  out of the folder where the app reads it. `..` is resolved before the comparison. A `file:` folder has an empty host, so `file://machine/…`
+ *  (a network share on Windows) stays foreign; a drive letter has to be written in the same case. */
+export function localPrefixTest(prefixes: readonly string[]): (value: string) => boolean {
+  const folders = prefixes.flatMap((raw) => {
+    const url = parsedUrl(raw);
+    const path = url === null ? "" : url.pathname.replace(/\/+$/, "");
+    return url === null || path === "" || !path.startsWith("/") || url.username !== "" || url.password !== "" ? [] : [{ protocol: url.protocol, host: url.host, path: `${path}/` }];
+  });
+  return (value) => {
+    if (folders.length === 0 || !/^[a-z][a-z0-9+.-]*:\/\/[^\\]*$/i.test(value)) return false;
+    const url = parsedUrl(value);
+    if (url === null || url.username !== "" || url.password !== "") return false;
+    return folders.some((f) => f.protocol === url.protocol && f.host === url.host && url.pathname.startsWith(f.path) && !/%(?:2f|5c)/i.test(url.pathname.slice(f.path.length)));
+  };
+}
+
 /** Folded like markdown-it does it (`ẞ` and `SS` are one label). */
 const normLabel = (s: string): string => s.trim().replace(/\s+/g, " ").toLowerCase().toUpperCase();
 
@@ -255,15 +357,33 @@ const normLabel = (s: string): string => s.trim().replace(/\s+/g, " ").toLowerCa
  *  address or a definition may go on behind it (`![a](` and `> https://…` on the next line load). */
 const withoutQuotes = (md: string): string => md.replace(/^[ \t>]+/gm, (prefix) => prefix.replace(/>/g, " "));
 
-/** Label → remote destination of the reference definitions in `seen` ({@link withoutQuotes}). A label that is defined
- *  twice counts as remote if one of the two is. */
+/** Every name that may stand before a `]:` with a remote address. Block structure is not read (list markers, quotes, footnotes and task boxes
+ *  in front of a definition differ from renderer to renderer): only the name itself, in the 999 characters before the `]:`, is.
+ *  The address is read up to a `]`: what comes behind one says nothing about the scheme, and so no character is read twice. Obsidian passes over an
+ *  empty `<>` in front of it. */
+const DEF_END = /\]:[\s>]*(?:(?:[-*+]|\d+[.)])[ \t][\s>]*)*(?:<>)*(<[^>\]\r\n]*|[^\s\]]+)/g;
 function remoteReferences(seen: string): Map<string, string> {
   const out = new Map<string, string>();
-  for (const m of seen.matchAll(REF_DEF)) {
-    const dest = (m[2] ?? "").replace(/^<|>$/g, "");
-    if (!isLocalRef(dest, true)) out.set(normLabel(m[1] ?? ""), dest);
+  DEF_END.lastIndex = 0;
+  for (let m = DEF_END.exec(seen); m; m = DEF_END.exec(seen)) {
+    DEF_END.lastIndex = m.index + 2;
+    const dest = (m[1] ?? "").replace(/^<|>$/g, "");
+    if (isLocalRef(dest, true)) continue;
+    const before = seen.slice(Math.max(0, m.index - 1000), m.index);
+    // A label holds no unescaped `[`, so it starts at the nearest one of those; the nearest of all counts too, should a renderer read the backslash differently.
+    const nearest = before.lastIndexOf("[");
+    let start = nearest;
+    while (start > 0 && isEscaped(before, start)) start = before.lastIndexOf("[", start - 1);
+    for (const at of new Set([nearest, start])) if (at >= 0) out.set(normLabel(before.slice(at + 1)), dest);
   }
   return out;
+}
+
+/** Whether an odd number of backslashes stands in front of `at`. */
+function isEscaped(s: string, at: number): boolean {
+  let p = at;
+  while (p > 0 && s[p - 1] === "\\") p--;
+  return (at - p) % 2 === 1;
 }
 
 /** Index of the `]` that closes the `[` at `open` (nesting and backslash escapes respected); -1 = never
@@ -281,6 +401,8 @@ function matchBracket(s: string, open: number): number {
 }
 
 const DEST_CAP = 2048;
+/** An embedded picture written plainly: no entity, no escape, no character that could end it early. */
+const DATA_IMAGE = /(<?)data:image\/[a-z0-9.+-]+(?:;[a-z0-9=.-]+)*,[A-Za-z0-9+/=%_.~-]*(>?)/iy;
 
 /** Parses the destination of an inline link starting right after `(`; null if it is not one. `rest` is where
  *  the optional title and the closing `)` start. A destination longer than `DEST_CAP` is `truncated`, and the
@@ -289,6 +411,13 @@ const DEST_CAP = 2048;
 function inlineDestination(s: string, from: number): { dest: string; rest: number; truncated: boolean } | null {
   let p = from;
   while (p < s.length && /\s/.test(s[p] ?? "")) p++;
+  // An embedded picture is longer than the cap. Written plainly (no entity, no escape) up to its end, it is local whatever its length;
+  // none of its characters can start another destination, so every character is read once.
+  DATA_IMAGE.lastIndex = p;
+  const data = /^<?data:/i.test(s.slice(p, p + 6)) ? DATA_IMAGE.exec(s) : null;
+  if (data && (data[1] === "<") === (data[2] === ">") && /^[\s)]/.test(s.slice(p + data[0].length, p + data[0].length + 1))) {
+    return { dest: data[0].replace(/^<|>$/g, ""), rest: p + data[0].length, truncated: false };
+  }
   if (s[p] === "<") {
     const limit = Math.min(s.length, p + DEST_CAP);
     for (let q = p + 1; q < limit; q++) {
@@ -326,7 +455,7 @@ function atOrAfter(sorted: readonly number[], from: number): number {
 
 /** "Does a remote destination or label follow `from` in the same paragraph?" Built on the first question: only a
  *  doubtful image asks. */
-function remoteAhead(seen: string, refs: ReadonlyMap<string, string>): (from: number) => boolean {
+function remoteAhead(md: string, seen: string, refs: ReadonlyMap<string, string>): (from: number) => boolean {
   let remotes: number[] | null = null;
   const blanks: number[] = [];
   const build = (): number[] => {
@@ -339,7 +468,8 @@ function remoteAhead(seen: string, refs: ReadonlyMap<string, string>): (from: nu
     let line = 0;
     // A copy starts at 0: `matchAll` begins at the `lastIndex` that `lineAt` leaves behind, which was the end of the text.
     for (const m of seen.matchAll(new RegExp(LINE_END))) {
-      if (/^[ \t]*$/.test(seen.slice(line, m.index))) blanks.push(line);
+      // Behind four columns a `>` is text and the paragraph goes on, although the line is blank in `seen`.
+      if (/^[ \t]*$/.test(seen.slice(line, m.index)) && !/\t *>| {4}>/.test(md.slice(line, m.index))) blanks.push(line);
       line = m.index + m[0].length;
     }
     return out.sort((x, y) => x - y);
@@ -350,7 +480,7 @@ function remoteAhead(seen: string, refs: ReadonlyMap<string, string>): (from: nu
 /** What in an alt text binds tighter than its closing bracket, so that the first `]` need not be the one a renderer
  *  takes: code, HTML and autolinks, math, brackets, Obsidian comments and CriticMarkup, escapes (the `\|` of a table is none). */
 const DOUBTFUL_ALT = /[`<${[\]]|%%|\\(?!\|)/;
-const WIKI_EMBED = /!\[\[[^\]\n\r`<$]*\]\]/y;
+const WIKI_EMBED = /!\[\[(?:[^\]\n\r`<$\\]|\\\||<[^\]\n\r`<>"'$\\]*>)*\]\]/y;
 
 type ImageVerdict =
   /** `local`: the destination of an inline image, if one was read. */
@@ -367,6 +497,7 @@ function judgeImage(seen: string, k: number, refs: ReadonlyMap<string, string>, 
   if (close === -2) return { kind: "drop" };
   const alt = close < 0 ? "" : seen.slice(k + 2, close);
   const certain = close >= 0 && !DOUBTFUL_ALT.test(alt);
+  const named = close >= 0 && refs.has(normLabel(alt));
   const after = seen[close + 1];
   let local: { dest: string; from: number; to: number } | undefined;
   if (close >= 0 && after === "(") {
@@ -375,11 +506,13 @@ function judgeImage(seen: string, k: number, refs: ReadonlyMap<string, string>, 
       let from = close + 2;
       while (/\s/.test(seen[from] ?? "")) from++;
       // A destination over the cap is not read to its end, so nothing may take its place.
-      if (d.truncated || !isLocalRef(d.dest, true)) return { kind: "remote", form: "inline", close, dest: d.dest, from, to: d.rest, rest: d.rest, certain: certain && !d.truncated };
+      if (d.truncated || !isLocalRef(d.dest, true)) return { kind: "remote", form: "inline", close, dest: d.dest, from, to: d.rest, rest: d.rest, certain: certain && !d.truncated && !named };
       local = { dest: d.dest, from, to: d.rest };
     }
   } else if (close >= 0 && after === "[") {
-    const end = seen.indexOf("]", close + 2);
+    let end = close + 2;
+    while (end < seen.length && seen[end] !== "]") end += seen[end] === "\\" ? 2 : 1;
+    if (end >= seen.length) end = -1;
     const label = end < 0 ? "" : seen.slice(close + 2, end);
     const dest = end < 0 ? undefined : refs.get(normLabel(label === "" ? alt : label));
     if (dest !== undefined) return { kind: "remote", form: "reference", close, dest, from: close + 1, to: end + 1, rest: end + 1, certain };
@@ -417,7 +550,7 @@ export interface MarkdownImage {
 export function listMarkdownImages(markdown: string): MarkdownImage[] {
   const seen = withoutQuotes(markdown);
   const refs = remoteReferences(seen);
-  const ahead = remoteAhead(seen, refs);
+  const ahead = remoteAhead(markdown, seen, refs);
   const out: MarkdownImage[] = [];
   for (let k = seen.indexOf("!["); k >= 0; k = seen.indexOf("![", k + 2)) {
     const v = judgeImage(seen, k, refs, ahead);
@@ -433,7 +566,7 @@ export function listMarkdownImages(markdown: string): MarkdownImage[] {
 function neutralizeImages(s: string, refs?: ReadonlyMap<string, string>, depth = 0): string {
   const seen = withoutQuotes(s);
   const remotes = refs ?? remoteReferences(seen);
-  const ahead = remoteAhead(seen, remotes);
+  const ahead = remoteAhead(s, seen, remotes);
   let out = "";
   let i = 0;
   // `)` search that remembers "there is none from here on": many unclosed `![a](https://…` stay linear.
@@ -459,8 +592,8 @@ function neutralizeImages(s: string, refs?: ReadonlyMap<string, string>, depth =
         continue;
       }
     }
-    // Read as remote but never closed: no image in this reading, and another one may close it further on.
-    out += v.kind === "drop" || (v.kind === "remote" && !v.certain) ? "[" : "![";
+    // Read as remote but never closed: no image in this reading, and another one may close it further on, or at a bracket inside the address.
+    out += v.kind === "drop" || (v.kind === "remote" && (!v.certain || s.slice(v.from, v.rest).includes(")"))) ? "[" : "![";
     i = k + 2;
   }
 }
@@ -546,125 +679,198 @@ export function cssLoadsRemote(css: string, indirect = true): boolean {
   return indirect ? CSS_RISKY.test(resolved) || css.includes("\\") : CSS_RISKY_PLAIN.test(resolved);
 }
 
-/** CSS: remote `url()`, `src()`, `image-set()` and `@import` are removed. Entities are the caller's job
- *  (attribute values), CSS escapes (`u\72l(`) are resolved here. Returns the input unchanged if nothing was found.
- *  Linear in the input (no regex with a trailing optional part after an open-ended class). */
-function neutralizeCss(css: string, localSchemes: readonly string[] = MARKDOWN_LOCAL_SCHEMES): { css: string; changed: boolean } {
-  const unescaped = unescapeCss(css);
-  let changed = false;
-  let out = unescaped.replace(/@import\b[^;{}]*;?/gi, (m) => {
+/** What takes an address in CSS, and the rules that can hand one over. `attr()` alone loads nothing, and a function it could feed is judged itself. */
+const CSS_LOADS = /\b(?:url|src|image-set|image|cross-fade)\(|@(?:import|function|mixin|apply)/i;
+/** The three forms with an address that CSS can read in one way only: no escape, no line break in a string, nothing next to the string. */
+const CSS_REF = /\burl\([\t\n\f\r ]*(?:(?:"([^"\\\n\r\f]*)"|'([^'\\\n\r\f]*)'|([^\s"'()\\]+))[\t\n\f\r ]*)?\)/gi;
+const CSS_SET = /\bimage-set\(((?:"[^"\\\n\r\f]*"|'[^'\\\n\r\f]*'|[\w\t\n\f\r .,%-])*)\)/gi;
+const CSS_IMPORT = /@import(?=[\t\n\f\r "'])[\w\t\n\f\r ,-]*(?:(?:"([^"\\\n\r\f]*)"|'([^'\\\n\r\f]*)')[\w\t\n\f\r ,-]*)?(?:;|$)/gi;
+const CSS_STRING = /"([^"]*)"|'([^']*)'/g;
+
+/** True when `css` surely loads nothing from outside: it names nothing that takes an address, or every one of them stands in a plain form and is local. */
+function cssIsLocal(css: string, localSchemes: readonly string[]): boolean {
+  if (!CSS_LOADS.test(unescapeCss(css))) return true;
+  if (css.includes("\\")) return false;
+  const local = (value = ""): boolean => !CSS_LOADS.test(value) && isLocalRef(value, false, false, localSchemes);
+  const rest = css
+    .replace(CSS_REF, (call: string, dq?: string, sq?: string, bare?: string) => (local(dq ?? sq ?? bare) ? "" : call))
+    .replace(CSS_SET, (call: string, inner: string) => ([...inner.matchAll(CSS_STRING)].every((q) => local(q[1] ?? q[2])) ? "" : call))
+    .replace(CSS_IMPORT, (rule: string, dq?: string, sq?: string) => (local(dq ?? sq) ? "" : rule));
+  return !CSS_LOADS.test(rest);
+}
+
+/** CSS without its remote `url()`, `src()`, `image-set()` and `@import`; `null` when it is still not sure to be local then ({@link cssIsLocal}: a
+ *  call that is never closed, a comment inside, an address behind a variable). Entities are the caller's job (attribute values), CSS escapes
+ *  (`u\72l(`) are resolved here. Returns the input unchanged when it is local. */
+function neutralizeCss(css: string, localSchemes: readonly string[] = MARKDOWN_LOCAL_SCHEMES): string | null {
+  if (cssIsLocal(css, localSchemes)) return css;
+  let out = unescapeCss(css).replace(/@import\b[^;{}]*;?/gi, (m) => {
     const t = /"([^"]*)"|'([^']*)'|url\(([^)]*)\)/i.exec(m);
     const target = t ? unquote(t[1] ?? t[2] ?? t[3] ?? "") : "";
-    if (isLocalRef(target, false, false, localSchemes)) return m;
-    changed = true;
-    return "";
+    return isLocalRef(target, false, false, localSchemes) ? m : "";
   });
   out = mapCalls(out, /(?:-webkit-)?image-set\(/gi, (inner, sameInside) => {
     const remote = sameInside || [...inner.matchAll(/["']([^"']*)["']/g)].some((q) => !isLocalRef(q[1] ?? "", false, false, localSchemes));
-    if (!remote) return null;
-    changed = true;
-    return "none";
+    return remote ? "none" : null;
   }, true);
-  out = mapCalls(out, /\b(?:url|src)\(/gi, (inner, sameInside) => {
-    if (!sameInside && isLocalRef(unquote(inner), false, false, localSchemes)) return null;
-    changed = true;
-    return "url()";
-  });
-  return changed ? { css: out, changed } : { css, changed };
+  out = mapCalls(out, /\b(?:url|src)\(/gi, (inner, sameInside) => (!sameInside && isLocalRef(unquote(inner), false, false, localSchemes) ? null : "url()"));
+  return cssIsLocal(out, localSchemes) ? out : null;
 }
 
-function tagLoadsRemote(name: string, attrs: string): boolean {
+// ---- tags ---------------------------------------------------------------------------------------------------------
+
+/** One attribute the way an HTML parser reads it; `from` and `to` are its place in the text. */
+interface HtmlAttribute { name: string; value: string; from: number; to: number }
+/** The attribute at `lastIndex` by the HTML standard: only five characters are white space, a quote counts only right behind `=`, and a quote that
+ *  is never closed reaches to the end. */
+const HTML_ATTR = /([\t\n\f\r /]*)(=?[^\t\n\f\r />=]*)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)(?:"|$)|'([^']*)(?:'|$)|([^\t\n\f\r >"'][^\t\n\f\r >]*))?)?/y;
+
+/** The attributes of the tag whose name ends at `from`, and its end: behind its `>`, or the end of the text. */
+function readTag(s: string, from: number): { attrs: HtmlAttribute[]; end: number; closed: boolean } {
+  const attrs: HtmlAttribute[] = [];
+  HTML_ATTR.lastIndex = from;
+  for (let m = HTML_ATTR.exec(s); m !== null && m[0] !== ""; m = HTML_ATTR.exec(s)) {
+    const name = m[2] ?? "";
+    if (name !== "") attrs.push({ name: name.toLowerCase(), value: decodeEntities(m[3] ?? m[4] ?? m[5] ?? "", "html"), from: m.index + (m[1] ?? "").length, to: m.index + m[0].length });
+    from = m.index + m[0].length;
+  }
+  return s[from] === ">" ? { attrs, end: from + 1, closed: true } : { attrs, end: s.length, closed: false };
+}
+
+/** SVG elements that set an attribute of another one, and where they take the value from. */
+const SMIL_TAGS: ReadonlySet<string> = new Set(["set", "animate"]);
+const SMIL_VALUES: ReadonlySet<string> = new Set(["to", "from", "by", "values"]);
+
+function tagLoadsRemote(name: string, attrs: readonly HtmlAttribute[]): boolean {
   const strict = DOCUMENT_TAGS.has(name);
   let refresh = false;
   let remote = false;
-  for (const a of attrs.matchAll(ATTR)) {
-    const attr = (a[1] ?? "").toLowerCase();
-    const value = decodeEntities(a[2] ?? a[3] ?? a[4] ?? "");
+  for (const { name: attr, value } of attrs) {
     if (LOADING_ATTRS.has(attr) && !isLocalRef(value, false, strict)) remote = true;
     else if (SRCSET_ATTRS.has(attr) && value.split(",").some((part) => !isLocalRef(part.trim().split(/\s+/)[0] ?? "", false))) remote = true;
     else if ((attr === "href" || attr === "xlink:href") && !CLICK_HREF_TAGS.has(name) && !isLocalRef(value, false, strict)) remote = true;
     else if (attr === "http-equiv" && /refresh/i.test(value)) refresh = true;
+    // A document of its own inside an attribute.
+    else if (attr === "srcdoc" && value.trim() !== "") remote = true;
+    else if (SMIL_TAGS.has(name) && SMIL_VALUES.has(attr) && value.split(";").some((part) => !isLocalRef(part, false))) remote = true;
     // Obsidian typesets the content of EVERY element with the class `math` (post processor, 1.15.1), no `$` needed. The
     // content is not judged: the HTML parser can join a command name that the source splits (`\sty</b>le`).
-    else if (attr === "class" && MATH_CLASS.test(value)) remote = true;
+    else if (attr === "class" && (MATH_CLASS.test(value) || DRAWN_CLASS.test(value))) remote = true;
+    // `fill`, `mask`, `filter`, … of an SVG element take a `url()` like CSS does.
+    else if (attr !== "style" && CSS_RISKY_PLAIN.test(unescapeCss(value)) && !cssIsLocal(value, MARKDOWN_LOCAL_SCHEMES)) remote = true;
   }
   return remote || (name === "meta" && refresh);
 }
 
 /** `math` as one whole class name in a decoded `class` value. */
 const MATH_CLASS = /(?:^|[\t\n\f\r ])math(?![^\t\n\f\r ])/;
+/** The class of a code block that Obsidian or a plugin draws, as a fence of that language gets it. */
+const DRAWN_CLASS = /(?:^|[\t\n\f\r ])(?:block-)?language-(?:mermaid|dataview(?:js)?|js-engine)(?![^\t\n\f\r ])/i;
 
-/** End (exclusive) of the tag whose attributes start at `from`: after the next `>`, quote-aware or not; a quote-aware
- *  scan with an unclosed quote or no `>` runs to the end of the text (a browser would not render it, but the second,
- *  naive pass reads what is behind it). -1 = no `>` at all (naive scan). */
-function tagEnd(s: string, from: number, quoteAware: boolean): number {
-  if (!quoteAware) {
-    const g = s.indexOf(">", from);
-    return g < 0 ? -1 : g + 1;
-  }
-  let q = "";
-  for (let p = from; p < s.length; p++) {
-    const c = s[p];
-    if (q !== "") { if (c === q) q = ""; }
-    else if (c === '"' || c === "'") q = c ?? "";
-    else if (c === ">") return p + 1;
-  }
-  return s.length;
-}
+/** How often on average a character may be read as part of a tag ({@link neutralizeTags}). */
+const TAG_READS = 8;
+/** A quoted text, or a quote without its second half. */
+const PAIR_OR_QUOTE = /"[^"]*"|'[^']*'|["']/g;
+/** The markers of a quote at the start of a line. */
+const QUOTE_MARKS = /^[ \t]*>[ \t>]*/gm;
 
-/** Linear walk over the tags of `s`; `fn(name, attrs, tag)` returns the replacement text of each. */
-function mapTags(s: string, quoteAware: boolean, fn: (name: string, attrs: string, tag: string) => string): string {
-  const re = /<([a-zA-Z][a-zA-Z0-9:_-]*)/g;
+/** Tags: a tag that loads a remote source on its own has its `<` escaped (the tag stays readable as text); a remote `url()` in a `style` attribute is
+ *  cut out and the tag stays, unless the style is not sure to be local then.
+ *
+ *  Every `<` in front of a name is judged for itself, also inside of what looks like another tag: for a Markdown reader that one can be text and the
+ *  next one real. Each is read up to the next `>` (a quote without its second half is a blank), as HTML, and as HTML without the marks of a quote around it, because readers differ. So text is
+ *  read more than once, within a budget linear in the input; when it is used up, no `<` in front of a name stays. */
+function neutralizeTags(s: string): string {
+  const re = /<([a-zA-Z][a-zA-Z0-9:_-]*)([^\t\n\f\r />]*)/g;
+  const unquoted = s.replace(QUOTE_MARKS, (marks) => " ".repeat(marks.length));
+  let budget = TAG_READS * s.length;
+  let gt = 0;
   let out = "";
   let i = 0;
+  const replace = (from: number, to: number, by: string): void => {
+    out += s.slice(i, from) + by;
+    i = to;
+    re.lastIndex = to;
+  };
   for (let m = re.exec(s); m; m = re.exec(s)) {
-    const attrsFrom = m.index + m[0].length;
-    const end = tagEnd(s, attrsFrom, quoteAware);
-    if (end < 0) break;
-    const tag = s.slice(m.index, end);
-    const attrs = s.slice(attrsFrom, tag.endsWith(">") ? end - 1 : end);
-    out += s.slice(i, m.index) + fn(m[1] ?? "", attrs, tag);
-    i = end;
-    re.lastIndex = end;
+    const at = m.index;
+    const name = (m[1] ?? "").toLowerCase();
+    const from = at + 1 + name.length;
+    if (gt !== -1 && gt < from) gt = s.indexOf(">", from);
+    const plain = readTag(gt === -1 ? "" : s.slice(from, gt).replace(PAIR_OR_QUOTE, (q) => (q.length > 1 ? q : " ")), 0);
+    const html = readTag(s, from);
+    const inner = unquoted === s ? html : readTag(unquoted, from);
+    // For HTML everything up to a blank, `/` or `>` belongs to the name, so what follows a name like that is read from there as well.
+    const tail = (m[2] ?? "").length;
+    const behind = tail === 0 ? [] : (unquoted === s ? [s] : [s, unquoted]).map((text) => readTag(text, from + tail));
+    budget -= (gt === -1 ? 0 : gt - from) + html.end - at + (inner === html ? 0 : inner.end - at) + tail + behind.reduce((sum, r) => sum + r.end - at, 0);
+    if (budget < 0) return out + s.slice(i, at) + s.slice(at).replace(/<(?=[a-zA-Z])/g, "&lt;");
+    if (tagLoadsRemote(name, plain.attrs)) {
+      replace(at, gt + 1, s.slice(at, gt + 1).replace(/</g, "&lt;"));
+    } else if (tagLoadsRemote(name, html.attrs)) {
+      const end = html.closed ? html.end : at + 1;
+      replace(at, end, s.slice(at, end).replace(/</g, "&lt;"));
+    } else if (tagLoadsRemote(name, inner.attrs) || behind.some((r) => tagLoadsRemote(name, r.attrs) || r.attrs.some((a) => a.name === "style" && neutralizeCss(a.value) !== a.value)) || (name === "style" && (!html.closed || html.end !== gt + 1))) {
+      replace(at, at + 1, "&lt;");
+    } else {
+      const styles = html.attrs.filter((a) => a.name === "style").map((a) => ({ ...a, css: neutralizeCss(a.value) }));
+      if (styles.some((a) => a.css === null) || (inner !== html && inner.attrs.some((a) => a.name === "style" && neutralizeCss(a.value) !== a.value) && inner.end !== html.end)) {
+        replace(at, at + 1, "&lt;");
+        continue;
+      }
+      for (const a of styles) {
+        if (a.css === null || a.css === a.value) continue;
+        const q = s.slice(a.from, a.to).endsWith("'") ? "'" : '"';
+        replace(a.from, a.to, `style=${q}${a.css.split(q).join(q === '"' ? "&quot;" : "&#39;")}${q}`);
+      }
+      re.lastIndex = Math.max(from, i);
+    }
   }
   return out + s.slice(i);
 }
 
-/** Tags: a tag that loads a remote source on its own has its `<` escaped (the tag stays readable as text);
- *  a remote `url()` in a `style` attribute is cut out and the tag stays. Read twice: quote-aware, and with quotes
- *  as plain characters (parsers differ on an unclosed quote). */
-function neutralizeTags(s: string): string {
-  const escapeIfRemote = (name: string, attrs: string, tag: string): string =>
-    (tagLoadsRemote(name.toLowerCase(), attrs) ? tag.replace(/</g, "&lt;") : tag);
-  const naive = mapTags(s, false, escapeIfRemote);
-  return mapTags(naive, true, (name, attrs, tag) => {
-    const escaped = escapeIfRemote(name, attrs, tag);
-    if (escaped !== tag || !/\bstyle\b/i.test(attrs)) return escaped;
-    const fixed = attrs.replace(ATTR, (full, attr: string, dq: string | undefined, sq: string | undefined, uq: string | undefined) => {
-      if (attr.toLowerCase() !== "style") return full;
-      const css = neutralizeCss(decodeEntities(dq ?? sq ?? uq ?? ""));
-      if (!css.changed) return full;
-      const q = sq !== undefined ? "'" : '"';
-      return `${attr}=${q}${css.css.split(q).join(q === '"' ? "&quot;" : "&#39;")}${q}`;
-    });
-    return `<${name}${fixed}${tag.slice(1 + name.length + attrs.length)}`;
-  });
+const MARKDOWN_ESCAPE = /\\([!-/:-@[-`{-~])/g;
+
+/** What can make a `</style>` text for a reader when the css runs through Markdown: code, a formula, a comment, a link, an escape, or a new line, which can begin any of them. */
+const HIDES_STYLE_END = /[`$[\]\\\n\r]|~{3}|%%/;
+
+/** True when every reader ends the css of the style that begins at `at` with the `</style` at `end`: the tag is whole, and the style is an HTML block of its own (at the
+ *  margin, behind an empty line) or stays within one line. A tag in the css can end the block earlier, and a line of dashes can end the slide. */
+function styleEndIsSure(s: string, at: number, end: number, css: string): boolean {
+  if (s.charAt(end + "</style".length) !== ">" || /<[a-z!/?]|^-{3,}\s*$/im.test(css)) return false;
+  return at === 0 || /(?:^|\n)\r?\n$/.test(s.slice(Math.max(0, at - 3), at)) || !HIDES_STYLE_END.test(css);
 }
 
-/** `<style>` blocks, linear: the css between `<style…>` and the next `</style>`. */
+/** `<style>` blocks: remote sources in the css between `<style…>` and the next `</style>` are cut out. A block that is not sure to be local then is
+ *  text, and so is one that is never closed, or not surely ({@link styleEndIsSure}): its css reaches to the end of the text. In SVG a style holds markup, so its
+ *  entities count, and a tag or comment in it can join two halves. */
 function neutralizeStyleBlocks(s: string): string {
-  const open = /<style\b[^>]*>/gi;
-  const close = /<\/style\s*>/gi;
+  const open = /<style(?=[\s/>])[^>]*>/gi;
+  const close = /<\/style(?=[\s/>])/gi;
   let out = "";
   let i = 0;
   for (let m = open.exec(s); m; m = open.exec(s)) {
     const from = m.index + m[0].length;
     close.lastIndex = from;
-    const c = close.exec(s);
-    if (!c) break;
-    const fixed = neutralizeCss(s.slice(from, c.index));
-    if (fixed.changed) { out += s.slice(i, from) + fixed.css; i = c.index; }
-    open.lastIndex = c.index + c[0].length;
+    const next = close.exec(s)?.index ?? -1;
+    const end = next !== -1 && styleEndIsSure(s, m.index, next, s.slice(from, next)) ? next : -1;
+    const css = end === -1 ? s.slice(from) : s.slice(from, end);
+    const cut = neutralizeCss(css);
+    const joined = cut !== null && /<[a-z!/?]/i.test(cut) && CSS_LOADS.test(unescapeCss(decodeEntities(cut, "html").replace(/<[^>]*>|-->/g, "")));
+    // In the middle of a line the css is Markdown first: entities and escapes are resolved there.
+    const local = cut !== null && !joined && [cut, cut.replace(MARKDOWN_ESCAPE, "$1")].every((text) => cssIsLocal(decodeEntities(text, "html"), MARKDOWN_LOCAL_SCHEMES));
+    if (end === -1) {
+      if (local && cut === css) break;
+      return out + s.slice(i, m.index) + s.slice(m.index).replace(/<(?=style[\s/>])/gi, "&lt;");
+    }
+    if (!local) {
+      out += `${s.slice(i, m.index)}&lt;`;
+      i = m.index + 1;
+    } else if (cut !== css) {
+      out += s.slice(i, from) + (cut ?? "");
+      i = end;
+    }
+    open.lastIndex = end;
   }
   return out + s.slice(i);
 }
@@ -675,32 +881,197 @@ function neutralizeStyleBlocks(s: string): string {
 // `classDef … background:url(…)` and `themeCSS` become CSS, an HTML label becomes markup. Its syntax grows with every
 // release, so the predicate does not enumerate forms: a source is a find as soon as it carries anything that can name a
 // resource. The price is a diagram shown as text, never a request. Template: slide-deck `mermaidLoads` (0.15.0).
+//
+// Mermaid also rewrites its source before it reads it (11.16.1: `preprocessDiagram`, `encodeEntities`, DOMPurify, YAML in `@{ … }`). So the
+// question is asked of every reading that can come out of that, and a construct whose result cannot be told is a find by itself.
 
-/** CSS functions and imports (also with whitespace before the parenthesis), comments, any backslash (CSS escapes, `\\host`),
- *  `//`, a scheme that fetches, and an HTML attribute that loads — whatever its value says (entities can build any value). */
-const MERMAID_RISKY = /(?:url|src|image-set|image|cross-fade)\s*\(|@import|\/\*|\\|\/\/|\b(?:https?|ftp|wss?|file|blob):|\b(?:src|srcset|imagesrcset|srcdoc|href|poster|data|background|lowsrc|dynsrc)\s*=/i;
-const MERMAID_IMG = /\bimg\s*:\s*(?:"([^"]*)"|'([^']*)'|([^\s,}]+))/gi;
+/** An import and any backslash (CSS escapes, `\\host`): always a find. */
+const MERMAID_RISKY = /@import|\\/i;
+/** The border of a flowchart shape (`[\text\]`, `[/text\]`): the only backslash that is read as what it is. */
+const MERMAID_SHAPE = /(\[)\\(?![/\\])|\\(\])/g;
+/** What Mermaid makes CSS of: directives, front matter and the lines that style a node. A CSS comment counts only here, an address in either mode. */
+const MERMAID_DIRECTIVES = /%%\{[^%]*(?:%(?!%)[^%]*)*%%/g;
+const MERMAID_STYLE_LINE = /\b(?:classDef|linkStyle|style)\b/i;
+const MERMAID_COMMENT = /\/\*/;
+/** CSS functions that take an address (also with whitespace before the parenthesis) and HTML attributes that load. */
+const MERMAID_TAKES_ADDRESS = /(?:url|src|image-set|image|cross-fade)\s*\(|\b(?:src|srcset|imagesrcset|srcdoc|href|poster|data|background|lowsrc|dynsrc)\s*=/i;
+/** `//` and a scheme that fetches, in the reading of the URL parser (tabs and line breaks do not count). */
+const MERMAID_ADDRESS = ((): RegExp => {
+  const gap = "(?:[\\t\\n] *)*";
+  const word = (letters: string): string => [...letters].join(gap);
+  return new RegExp(`/${gap}/|\\b(?:${word("http")}(?:${gap}s)?|${word("ftp")}|${word("ws")}(?:${gap}s)?|${word("file")}|${word("blob")})${gap}:`, "i");
+})();
+/** The characters Mermaid puts in place of `&#`, `&` and `;` while it works. An ordinary diagram never holds them itself. */
+const MERMAID_PLACEHOLDER = /\ufb02\u00b0|\u00b6\u00df/;
+/** An entity of HTML or one of Mermaid's own (`#58;`, `#colon;`). */
+const MERMAID_ENTITY = /&#?\w+;?|#\w+;/g;
+/** Tags that load nothing, with attributes that load nothing: the only ones whose text is not looked at any further. */
+const MERMAID_PLAIN_TAG = ((): RegExp => {
+  const names = "br|hr|b|i|u|s|em|strong|small|big|sub|sup|code|pre|kbd|mark|del|ins|q|span|div|p|font|center|ul|ol|li|table|tbody|tr|td|th|h[1-6]";
+  const value = `"[^"<>&(/]*"|'[^'<>&(/]*'|[\\w#%.-]+`;
+  return new RegExp(`<(?:/(?:${names})\\s*|(?:${names})(?:\\s+(?:style|class|color|size|face|align|valign|width|height|id|title)\\s*=\\s*(?:${value}))*\\s*/?)>`, "iy");
+})();
+/** What an HTML parser or DOMPurify takes out of a text: an end tag without its start, a tag it does not know. */
+const MERMAID_DROPPED_TAG = /<\/?[a-z][^<>]*>/gi;
+/** The key of a picture, and the only way of writing it that is read: on one line, the value plain or in quotes, and behind it the end or the next key
+ *  (YAML reads any other line as part of the value). */
+const MERMAID_IMG_KEY = /\bimg(?=["']?\s*:)/gi;
+const MERMAID_IMG_PLAIN = /img["']?[ ]*:[ ]*(?:"([^"\t\n]*)"|'([^'\t\n]*)'|([\w./%-]+))(?=\s*(?:[,}]|$)|[ ]*\n\s*["']?\w+["']?[ ]*:\s)/iy;
+/** What a renderer takes out of the address of a picture by itself (`sanitizeUrl`, for characters the classes of what cannot be printed). An address that
+ *  holds any of it does not count as local. With `u` a pair of surrogates is one character, so an emoji in a file name is none of it. */
+const MERMAID_IMG_RESOLVED = /&#|&(?:newline|tab);|%5c|[\p{C}\p{Zl}\p{Zp}\u2000-\u200a]/iu;
+/** Where Mermaid takes a value that becomes the address of a picture, and a Markdown image. */
+const MERMAID_PICTURE_KEY = /\b(?:img|icon|image|sprite|properties)\b|!\[/i;
+/** An address that holds its content itself. */
+const MERMAID_DATA = /\bdata\s*:/i;
+/** Fields whose value Mermaid resolves by itself (`sanitizeUrl`: entities, percent signs, characters without a width), and what it resolves there.
+ *  A diagram with such a field is read only when it holds none of that. */
+const MERMAID_RESOLVED_KEY = /\b(?:icon|sprite|properties)\b/i;
+const MERMAID_RESOLVED = /&#|&(?:newline|tab);|#\w+;|%[0-9a-f]{2}|[\u00ad\u2000-\u200f\u2028\u2029\u2060-\u2064\ufeff]/i;
+/** The only directives Mermaid documents. */
+const MERMAID_DIRECTIVE = /\{\s*(?:init|initialize|wrap)\b/y;
 
-/** True when a Mermaid source may load something from outside — fail closed (see above). An `img:` value counts as local
- *  only by the module's positive list ({@link isLocalRef}: relative, `data:`, `app:`, after entities, backslashes, tabs and
- *  control characters are resolved). Exported so a consumer that renders Mermaid itself (slide-deck's second pass) asks
- *  the same question as {@link neutralizeRemoteResources}. Linear in the input. */
-export function mermaidLoadsRemote(source: string): boolean {
-  if (MERMAID_RISKY.test(source)) return true;
-  for (const m of source.matchAll(MERMAID_IMG)) if (!isLocalRef(m[1] ?? m[2] ?? m[3] ?? "", false)) return true;
+/** The source with one kind of line break and the borders of its shapes without a backslash; `breaks` is what counts as a line break. */
+const mermaidText = (source: string, breaks: RegExp): string => source.replace(breaks, "\n").replace(MERMAID_SHAPE, "$1$2");
+
+/** The source without its directives and comment lines, the way Mermaid reads it. `null` when a directive does not stand alone on its lines, is not
+ *  closed, is unknown or holds a comment: then the caller treats the diagram as loading. */
+function withoutDirectives(source: string): string | null {
+  let out = "";
+  let from = 0;
+  for (let at = source.indexOf("%%{"); at !== -1; at = source.indexOf("%%{", from)) {
+    const close = source.indexOf("%%", at + 3);
+    MERMAID_DIRECTIVE.lastIndex = at + 2;
+    if (close === -1 || source[close - 1] !== "}" || !MERMAID_DIRECTIVE.test(source)) return null;
+    const lineStart = source.lastIndexOf("\n", at) + 1;
+    const next = source.indexOf("\n", close);
+    const lineEnd = next === -1 ? source.length : next;
+    if (lineStart < from || source.slice(lineStart, at).trim() !== "" || source.slice(close + 2, lineEnd).trim() !== "") return null;
+    out += source.slice(from, at);
+    from = lineEnd;
+  }
+  return (out + source.slice(from)).split("\n").filter((line) => !line.trimStart().startsWith("%%")).join("\n");
+}
+
+/** True for a tag with an attribute that is not {@link MERMAID_PLAIN_TAG}, and for a comment or declaration. A name in angle brackets
+ *  (`List<int>`, `<<interface>>`) is none. */
+function hasLoadingTag(text: string): boolean {
+  let equals = 0;
+  let closing = 0;
+  for (const m of text.matchAll(/<(?=[a-z!/?])/gi)) {
+    MERMAID_PLAIN_TAG.lastIndex = m.index;
+    if (MERMAID_PLAIN_TAG.test(text)) continue;
+    if (!/[a-z]/i.test(text.charAt(m.index + 1))) return true;
+    if (equals !== -1 && equals < m.index) equals = text.indexOf("=", m.index);
+    if (closing !== -1 && closing < m.index) closing = text.indexOf(">", m.index);
+    if (equals !== -1 && (closing === -1 || equals < closing)) return true;
+  }
   return false;
 }
 
-// Why the two fence readings of this file (`PROCESSOR_FENCE`, and `MERMAID_OPEN` with `closesFence` below) are not `fences.ts` `listFences`
+/** The source with its entities resolved, `null` when that yields new ones: nobody writes a diagram that way. */
+function mermaidDecoded(text: string): string | null {
+  const once = (from: string): string => from.replace(MERMAID_ENTITY, (ref) => {
+    const html = ref.startsWith("&") ? ref : `&${/^#\d/.test(ref) ? ref : ref.slice(1)}`;
+    const char = decodeEntities(html, "html");
+    return char === html ? ref : char;
+  });
+  const out = once(text);
+  return out !== text && once(out) !== out ? null : out;
+}
+
+const hasControl = (text: string): boolean => {
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if ((code < 32 && code !== 9 && code !== 10) || (code > 126 && code < 160)) return true;
+  }
+  return false;
+};
+
+/** The directives, the front matter and the style lines of a source ({@link MERMAID_STYLE_LINE}); `cut` is the source without its directives. */
+function mermaidSettings(text: string, cut: string): string {
+  const lines = cut.split("\n");
+  const first = lines.findIndex((line) => line.trim() !== "");
+  const last = (lines[first] ?? "").trim() === "---" ? lines.map((line) => line.trim()).lastIndexOf("---") : -1;
+  return [...text.match(MERMAID_DIRECTIVES) ?? [], ...lines.filter((line, i) => i <= last || MERMAID_STYLE_LINE.test(line))].join("\n");
+}
+
+/** Every text Mermaid can make of `texts`: as written, with entities resolved, without the tags a sanitizer drops. `null` when that cannot be told. */
+function mermaidReadings(...texts: string[]): string[] | null {
+  const readings = new Set<string>();
+  for (const read of new Set(texts)) {
+    const decoded = mermaidDecoded(read);
+    if (decoded === null) return null;
+    readings.add(read).add(decoded).add(decoded.replace(MERMAID_DROPPED_TAG, ""));
+  }
+  return [...readings];
+}
+
+const oneHolds = (readings: readonly string[], what: RegExp): boolean => readings.some((reading) => what.test(reading));
+
+/** The pictures of a source in which `\n` is still two characters: a renderer may take both out of an address. */
+function pictureLoadsUnbroken(source: string): boolean {
+  if (!source.includes("\\n")) return false;
+  const text = mermaidText(source, /\r\n?/g);
+  const cut = withoutDirectives(text);
+  const readings = cut === null ? null : mermaidReadings(text, cut);
+  return readings === null || readings.some(pictureLoads);
+}
+
+/** What counts wherever it stands and in either mode. */
+function carriesResource(text: string): boolean {
+  return MERMAID_RISKY.test(text) || hasLoadingTag(text) || pictureLoads(text);
+}
+
+/** True for a field `img` whose value is not surely local. */
+function pictureLoads(text: string): boolean {
+  for (const m of text.matchAll(MERMAID_IMG_KEY)) {
+    MERMAID_IMG_PLAIN.lastIndex = m.index;
+    const value = MERMAID_IMG_PLAIN.exec(text);
+    if (value === null || MERMAID_IMG_RESOLVED.test(value[0]) || !isLocalRef(value[1] ?? value[2] ?? value[3] ?? "", false)) return true;
+  }
+  return false;
+}
+
+export interface MermaidLoadsOptions {
+  /** An address that Mermaid only shows or links (in a label, behind `click`) does not count, as long as the source holds nothing that takes one, and
+   *  the name of something that takes one (`getUrl()`, `image()`) does not count without an address. For a consumer that draws the diagrams of a
+   *  note and wants to keep the harmless ones. Default `false`: an address counts, and so does such a name. */
+  links?: boolean;
+}
+
+/** True when a Mermaid source may load something from outside. It is the other way round than a list of dangerous forms: `false` only for a source
+ *  in which no reading Mermaid can make of it holds an address or anything else that loads; in doubt it is `true`. An `img:` value counts as local
+ *  only by the module's positive list ({@link isLocalRef}: relative, `data:`, `app:`, after entities, backslashes, tabs and
+ *  control characters are resolved). Exported so a consumer that renders Mermaid itself (slide-deck's second pass) asks
+ *  the same question as {@link neutralizeRemoteResources}. Linear in the input. */
+export function mermaidLoadsRemote(source: string, opts: MermaidLoadsOptions = {}): boolean {
+  // `\n` is how a label breaks its line, in YAML and JSON it is a real line break: it is read as one.
+  const text = mermaidText(source, /\r\n?|\\n/g);
+  const cut = withoutDirectives(text);
+  if (cut === null || hasControl(text) || MERMAID_PLACEHOLDER.test(text) || (MERMAID_RESOLVED_KEY.test(cut) && MERMAID_RESOLVED.test(cut))) return true;
+  const all = mermaidReadings(text, cut);
+  const settings = mermaidReadings(mermaidSettings(text, cut));
+  if (all === null || settings === null || all.some(carriesResource) || oneHolds(settings, MERMAID_COMMENT) || pictureLoadsUnbroken(source)) return true;
+  // The readings are judged together: the address may show in one of them and what takes it in another. Behind a slash `\n` can be a second slash.
+  const address = oneHolds(all, MERMAID_ADDRESS) || /[/\\]\\n/.test(source);
+  const takes = oneHolds(all, MERMAID_TAKES_ADDRESS);
+  if (opts.links !== true) return address || takes;
+  return (address && (takes || oneHolds(all, MERMAID_PICTURE_KEY) || oneHolds(settings, MERMAID_ADDRESS))) || (takes && oneHolds(all, MERMAID_DATA));
+}
+
+// Why the two fence readings of this file (`FENCE_WORD`, and `MERMAID_OPEN` with `closesFence` below) are not `fences.ts` `listFences`
 // (decided 2026-11-15 with the scanner, kept on purpose): this is a security guard that must see every fence a renderer sees, and
 // `listFences` reads FLAT text (at most 3 columns of indent, no `>` or list marker before the fence, no lone CR as a line break). Measured in
 // tests/fences-scanner.test.ts ("the fence readings kept in safe-markdown.ts and heading-title.ts"): a Mermaid fence in a quote, in a list item,
-// indented by 5 spaces or ended by a lone CR is disarmed here and invisible to `listFences`. `PROCESSOR_FENCE` is no scan at all: it matches
+// indented by 5 spaces or ended by a lone CR is disarmed here and invisible to `listFences`. `FENCE_WORD` is no scan at all: it matches
 // an opening line anywhere, also inside another fence. A switch would also make this module import fences.ts, and every consumer that vendors
 // safe-markdown.ts alone (consumers.json) would have to vendor a second file.
 /** Opening line of a Mermaid fence: any run of indentation, `>` and list markers, then the fence and the info `mermaid`
  *  (case-insensitive, nothing word-like after it). Each prefix character matches exactly one alternative: linear per line. */
 const MERMAID_OPEN = /^((?:[ \t>]|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t]))*)(`{3,}|~{3,})([ \t]*)(mermaid)(?![\w-])/i;
+/** What {@link MERMAID_OPEN} accepts in front of the fence. */
+const PLAIN_PREFIX = /^(?:[ \t>]|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t]))*$/;
 const FENCE_LINE = /^([ \t>]*)(`{3,}|~{3,})[ \t]*$/;
 /** CommonMark line endings: `\n`, `\r\n` and a lone `\r` (markdown-it and Obsidian treat a lone `\r` as a break too;
  *  measured 2026-10-10 against markdown-it 14.3.2: splitting at `\n` only missed every fence after the first line). */
@@ -728,12 +1099,40 @@ function closesFence(line: string, quotes: number, ch: string, len: number): boo
   return !tail.includes("\t") && tail.length <= (quotes > 0 ? 4 : 3);
 }
 
+/** Fences of a language that another plugin draws (Dataview, JS Engine) get the language `text`, wherever they stand and however the name is written.
+ *  Where a Mermaid fence behind anything but {@link PLAIN_PREFIX} ends cannot be told, so it becomes `text` as soon as anything in the whole text
+ *  could load something; the plain ones are read by {@link disarmMermaidFences}. */
+function disarmFenceWords(md: string): string {
+  let risky: boolean | undefined;
+  let line = 0;
+  let next = lineAt(md, 0)[1];
+  let read = -1;
+  return md.replace(FENCE_WORD, (all, fence: string, gap: string, word: string | undefined, at: number) => {
+    while (next <= at) {
+      line = next;
+      next = lineAt(md, line)[1];
+    }
+    // Only the first fence of a line can be a plain one, so every line is read once.
+    const first = read !== line;
+    read = line;
+    if (word === undefined) return all;
+    const name = decodeEntities(word.replace(/\\([!-/:-@[-`{-~])/g, "$1"), "html");
+    const m = DRAWN_LANGUAGE.exec(name);
+    if (m === null) return all;
+    if (m[1] === undefined && ((first && name === word && PLAIN_PREFIX.test(md.slice(line, at))) || !(risky ??= mermaidLoadsRemote(md)))) return all;
+    return `${fence}${gap}text${name === word ? word.slice(m[0].length) : ""}`;
+  });
+}
+
 /** Mermaid fences whose source may load something get the info `text`: the source stays readable, the diagram goes.
- *  One pass over the lines; an unclosed fence runs to the end of the text (CommonMark), so the scan stops there. */
+ *  One pass over the lines; an unclosed fence runs to the end of the text (CommonMark), so the scan stops there. Where a second opening line
+ *  stands inside a fence, renderers differ on where the first one ends: both become `text` as soon as anything in the whole text may load. */
 function disarmMermaidFences(md: string): string {
+  let risky: boolean | undefined;
   let out = "";
   let i = 0;
   let pos = 0;
+  const disarm = (infoAt: number): void => { out += md.slice(i, infoAt) + "text"; i = infoAt + 7; };
   while (pos < md.length) {
     const [eol, next] = lineAt(md, pos);
     const m = MERMAID_OPEN.exec(md.slice(pos, eol));
@@ -741,14 +1140,20 @@ function disarmMermaidFences(md: string): string {
     const fence = m[2] ?? "";
     const quotes = countQuotes(m[1] ?? "");
     const infoAt = pos + (m[1] ?? "").length + fence.length + (m[3] ?? "").length;
+    const inside: number[] = [];
     let close = md.length;
     let after = md.length;
     for (let p = next; p < md.length;) {
       const [e, n] = lineAt(md, p);
-      if (closesFence(md.slice(p, e), quotes, fence[0] ?? "", fence.length)) { close = p; after = n; break; }
+      const line = md.slice(p, e);
+      if (closesFence(line, quotes, fence[0] ?? "", fence.length)) { close = p; after = n; break; }
+      const open = MERMAID_OPEN.exec(line);
+      if (open) inside.push(p + open[0].length - 7);
       p = n;
     }
-    if (mermaidLoadsRemote(md.slice(infoAt + 7, close))) { out += md.slice(i, infoAt) + "text"; i = infoAt + 7; }
+    const loads = mermaidLoadsRemote(md.slice(infoAt + 7, close));
+    if (inside.length > 0 && (loads || (risky ??= mermaidLoadsRemote(md)))) for (const at of [infoAt, ...inside]) disarm(at);
+    else if (loads) disarm(infoAt);
     pos = after;
   }
   return out + md.slice(i);
@@ -764,25 +1169,22 @@ function disarmMermaidFences(md: string): string {
  *    whose definition is remote become `[alt]`; nested and bracket-heavy alt texts are scanned, an alt text
  *    longer than 4000 characters is no longer treated as an image. An image that cannot be read with certainty (code, HTML,
  *    math or brackets in the alt text) loses its `!` if a remote address follows in its paragraph.
- *  - Any HTML tag with a remote `src`, `srcset`, `poster`, `data`, `background`, or a remote `href` on
- *    `link`/`image`/`use`/`feImage`/`base`/`script`, or a `meta` refresh, has its `<` escaped to `&lt;`.
- *    For tags that embed or run a document (`iframe`, `frame`, `object`, `embed`, `script`, `link`, `base`) even
- *    `data:` and `app:` are not local (a `data:text/html` frame runs script), only a plain relative path is. Tags are
- *    read twice, once quote-aware and once treating quotes as plain characters, because parsers differ on an
- *    unclosed quote. Reference definitions inside quotes and lists count (CommonMark allows them there).
- *  - Not found, so these still load (measured against Obsidian's own reader, 1.16.2): an image `![r]` whose definition is
- *    written `- > [r]: …`, `- [ ] [r]: …` or `[^1]: [r]: …`, stands behind an empty definition (`[a]:`, next line
- *    `- [r]: …`), has a no-break space after its colon or a `\]` in its label; `![r](https://x y)` with a definition of `r`
- *    (Obsidian falls back to it); an alt text with a line of four spaces and `>`; ``![[a\]] `]` x](…)``; an image in
- *    another one's alt text whose address is never closed (`![![r](//]![a][r]`). In HTML: `<img` and
- *    `src=` on two lines of a quote, `mask`, `fill` or `filter="url(…)"` in SVG, `srcdoc`, a `<style>` without an end.
- *  - Remote `url()`, `src()`, `image-set()` and `@import` in `style` attributes and `<style>` blocks are cut out.
+ *  - Any HTML tag with a remote `src`, `srcset`, `poster`, `data`, `background`, a remote `href` on `link`/`image`/`use`/`feImage`/`base`/`script`,
+ *    a remote `url()` in any attribute (`fill`, `mask`, … of SVG), a `srcdoc`, an animation that sets a remote address, or a `meta` refresh has its `<`
+ *    escaped to `&lt;`. For tags that embed or run a document (`iframe`, `frame`, `object`, `embed`, `script`, `link`, `base`) even
+ *    `data:` and `app:` are not local (a `data:text/html` frame runs script), only a plain relative path is. Every tag is judged for itself, wherever
+ *    it begins, and its attributes are read as an HTML parser reads them ({@link neutralizeTags}). Reference definitions inside quotes and lists
+ *    count (CommonMark allows them there).
+ *  - Remote `url()`, `src()`, `image-set()` and `@import` in `style` attributes and `<style>` blocks are cut out. CSS stays only when it is sure to be
+ *    local then: it names nothing that takes an address, or every one stands closed, in a plain form and with a local target. In doubt the tag is text.
+ *  - Measured against Obsidian's own reader (1.16.2), markdown-it, commonmark and marked, and with real requests in Chromium behind Obsidian's sanitizer.
  *  - Math: with a MathJax trigger anywhere in the text, every `$` becomes "＄" (module header, residual risk 3). A tag with the
- *    class `math` has its `<` escaped, whatever it holds: Obsidian typesets such an element without any `$`.
- *  - Fences with the language `dataview`, `dataviewjs` or `js-engine` (indented, quoted, in lists, backtick
- *    or tilde) get the language `text`.
- *  - Mermaid fences whose source may load something ({@link mermaidLoadsRemote}: an `img:` that is not local, CSS
- *    functions, `@import`, a comment, a backslash, `//`, a fetching scheme, an HTML attribute that loads) get the language
+ *    class `math` has its `<` escaped, whatever it holds: Obsidian typesets such an element without any `$`. So has a tag with the class of a
+ *    drawn code block (`language-mermaid` and the languages below).
+ *  - Fences with the language `dataview`, `dataviewjs` or `js-engine` get the language `text`, wherever in a line they
+ *    stand, backtick or tilde, the name written plainly or with entities and escapes.
+ *  - Mermaid fences whose source may load something ({@link mermaidLoadsRemote}: everything but a source that surely
+ *    gets by without an address; in doubt it counts as loading) get the language
  *    `text`: the source stays readable, the diagram is not drawn. Mermaid loads outside any tree (`new Image()` for
  *    `A@{ img: … }`), so no pass over the rendered DOM can catch it — this is the only layer that sees it.
  *  Left alone: every other fence, HTML comments and directives, `![[…]]` embeds, `data:`/`app:` and relative
@@ -796,13 +1198,8 @@ function disarmMermaidFences(md: string): string {
  *  lines the predicate never read. All other rules also apply inside code fences, which only changes example text; a
  *  Mermaid example inside a longer fence is judged too. (3) Inline `$=` Dataview expressions and other plugin syntaxes
  *  are not handled. (4) A renderer quirk this list does not know (a new URL-loading attribute) is not
- *  covered; the list is deliberately about what a browser loads on its own. (5) **CSS is read as text here, and
- *  a CSS parser reads tokens.** The review of the DOM pass (2026-10-10, real requests in Chromium) found 43 places where
- *  the two readings differ for `style` attributes and `<style>` blocks: an unclosed `url(` at the end, `)` inside a quoted
- *  url, a comment after the string, a backslash before a line break, an escaped quote, a custom property that holds
- *  the string, an `@import` string with `;` or `}` or a `data:` target. The DOM pass does not repair
- *  them, it removes any CSS that names a resource (`cssLoadsRemote`); this regex pass does not. For anything that is
- *  rendered, use `neutralizeRemoteResourcesInTree` from `web/remote-resources` on a parsed, inert tree. */
+ *  covered; the list is deliberately about what a browser loads on its own. (5) It reads text, and each renderer builds its own tree from it. For
+ *  anything that is rendered here, use `neutralizeRemoteResourcesInTree` from `web/remote-resources` on the parsed, inert tree as well. */
 export function neutralizeRemoteResources(markdown: string): string {
   let s = markdown;
   for (let pass = 0; pass < MAX_PASSES; pass++) {
@@ -821,6 +1218,6 @@ const MAX_PASSES = 8;
  *  `dataviewjs` fence, cutting an `@import` or resolving CSS escapes assembled `</style><img src=…>` or a Markdown image,
  *  and nine layers of `![` outlasted the image loop. */
 function remoteResourcesPass(markdown: string): string {
-  const s = disarmMermaidFences(markdown).replace(PROCESSOR_FENCE, "$1text");
+  const s = disarmMermaidFences(disarmFenceWords(markdown));
   return disarmMath(neutralizeStyleBlocks(neutralizeTags(neutralizeImages(s))));
 }

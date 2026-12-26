@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.171.1"
+      "ref": "0.171.2"
     },
     "code-kit": {
-      "ref": "0.148.2"
+      "ref": "0.149.2"
     }
   },
   "targets": [
@@ -50,7 +50,10 @@
         "round-model",
         "strict-text",
         "quiet-code",
-        "quiet-marks"
+        "quiet-marks",
+        "foreign-markdown",
+        "quiet-note",
+        "quiet-places"
       ],
       "rewrite": [
         [
@@ -152,7 +155,8 @@
         "placeholder",
         "read-value",
         "visible-line",
-        "quiet-text"
+        "quiet-text",
+        "kept-lines"
       ]
     },
     {
@@ -282,7 +286,9 @@
         "settings-file-notices",
         "short-name",
         "transport-error-texts",
-        "trash-path"
+        "trash-path",
+        "foreign-note",
+        "mod-enter"
       ],
       "rewrite": [
         [

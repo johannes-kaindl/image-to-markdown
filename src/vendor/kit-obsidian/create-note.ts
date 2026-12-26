@@ -1,10 +1,11 @@
-// vendored from obsidian-kit@0.171.1, src/obsidian/create-note.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/obsidian/create-note.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizePath, TFile, type App } from "obsidian";
 import { ensureDir } from "../kit/ensure-dir";
 import { errorMessage } from "../kit/error-message";
 import { applyPolicy, DEFAULT_FILENAME_POLICY, firstFreeNameAsync } from "../kit/filename-policy";
 import { FILENAME_SANITIZER_PLUGIN_ID, isFilenameSanitizerApi } from "../kit/filename-sanitizer-source";
 import { readPluginApi } from "./plugin-api";
+import { newNoteText, type NoteOrigin } from "./foreign-note";
 import { pathReserved, reservePath } from "./path-reservation";
 import { safeFileName } from "./safe-file-name";
 
@@ -46,6 +47,8 @@ export interface CreateNoteOptions {
   caller: string;
   /** Belegter Name: `"number"` (Vorgabe) nimmt den ersten freien `Name 2.md` …, `"reject"` legt nichts an und meldet `code: "exists"`. */
   ifExists?: "number" | "reject";
+  /** Woher `content` stammt (`foreign-note`): `"own"` lässt ihn, wie er ist, `"foreign"` macht `<%` und Abfragen zu Text, die Vorgabe nur `<%`. Wer sich den geschriebenen Text merkt, bildet ihn vorher mit `newNoteText`. */
+  origin?: NoteOrigin;
 }
 
 export type PreviewNotePathResult =
@@ -130,7 +133,7 @@ export async function createNote(app: App, o: CreateNoteOptions): Promise<Create
       }
       if (o.ifExists === "reject" || i + 1 >= RESERVE_TRIES) return { ok: false, code: "exists", path, message: `${path} already exists` };
     }
-    const file = await app.vault.create(path, o.content);
+    const file = await app.vault.create(path, newNoteText(path, o.content, o.origin));
     return { ok: true, file, path };
   } catch (error) {
     // Wettlauf: ein zweiter Schreiber hat denselben Pfad zwischen Prüfung und Anlegen angelegt. Dann ist der Pfad jetzt belegt, und das ist `exists`, nicht `error`.

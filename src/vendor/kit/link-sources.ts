@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/pure/link-sources.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/pure/link-sources.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: fünf Fassungen derselben Schleife über `metadataCache.resolvedLinks` (Welle 47, Posten „Verweisende Notizen“): paperless-storage `obsidian/cli.ts` `linkingNotes`,
 // filename-sanitizer `obsidian/engine.ts` `linkSources`, epub-exporter `obsidian/cli.ts` `linkingNotes`, `obsidian/non-utf8-linkers.ts`, image-to-markdown `core/backlinks.ts`.
 // Unterschiede, je mit Grund: welche Ziele zählen (eine Datei, eine Menge, ein Ordner) gibt der Aufrufer als Prädikat; welche Quellen nicht zählen (die bewegte Datei, die

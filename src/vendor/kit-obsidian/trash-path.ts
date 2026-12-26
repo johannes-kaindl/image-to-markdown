@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/obsidian/trash-path.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/obsidian/trash-path.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Eine Datei in den Papierkorb, nach der Einstellung „Gelöschte Dateien“ von Obsidian (`fileManager.trashFile`; dort kann auch endgültiges Löschen stehen). Kennt der Index die Datei nicht
  *  (gerade erst geschrieben, unter `configDir`, auf einer Platte ohne Groß/klein anders geschrieben), geht sie in den Papierkorb des Systems, sonst in `.trash/`: auch dann nie endgültig.
  *  Eine Datei, die es nicht gibt, ist kein Fehler. */

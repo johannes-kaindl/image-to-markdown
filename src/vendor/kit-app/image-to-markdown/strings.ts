@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/apps/image-to-markdown/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/apps/image-to-markdown/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Image to Markdown — UI-Texte (EN kanonisch, DE Übersetzung; Kit-Konvention `…_STRINGS_EN/DE`). Aus image-to-markdown@0.38.0 `src/i18n.ts` gehoben (Welle 42).
 // EN und DE müssen dieselben Schlüssel tragen (Test `tests/apps/image-to-markdown/i18n.test.ts`). Die Sprache setzt `mountImageToMarkdown` mit `initPluginLanguage`, die Module lesen `t()` aus code-kit `i18n`.
 
@@ -458,3 +458,9 @@ export const IMAGE_TO_MARKDOWN_STRINGS_DE: Record<string, string> = {
 
 /** Beide Sprachen für `initPluginLanguage({ strings })` und den Paritätstest. */
 export const IMAGE_TO_MARKDOWN_STRINGS = { en: IMAGE_TO_MARKDOWN_STRINGS_EN, de: IMAGE_TO_MARKDOWN_STRINGS_DE };
+
+/** Was ein Neubeginn mit Standardwerten kostet (Kit `external-settings`, `startOver`). */
+export const START_OVER = {
+  en: "Before you read an image, choose again how images are read, and your endpoint. Otherwise images go to the first available endpoint, even if they were read only on this device so far.",
+  de: "Stell vorher wieder ein, wie Bilder gelesen werden, und wähl deinen Endpunkt. Sonst gehen Bilder an den ersten verfügbaren Endpunkt, auch wenn sie bisher nur auf diesem Gerät gelesen wurden.",
+};

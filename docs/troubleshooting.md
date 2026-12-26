@@ -22,7 +22,7 @@ Each entry starts with what you see — the wording is the plugin's own English 
 | Answers, but is not an OpenAI-compatible endpoint. | Something answers, but it does not return a model list. Check the address — LM Studio listens on `:1234`, an MLX server on `:8080`. |
 | Access denied — API key missing or invalid. | The server wants an API key. Enter it on that row. |
 
-**Fix:** start the server and load a vision model, then press **Test connection** under **Settings → Image to Markdown**. Enter the base address only, for example `http://localhost:1234`, without a trailing `/v1`. A row that says "Address needs http:// or https://" or "Local LLM servers almost always need a port (e.g. :1234)" is telling you what is missing.
+**Fix:** start the server and load a vision model, then press **Test connection** under **Settings → Image to Markdown**. Enter the base address only, for example `http://127.0.0.1:1234`, without a trailing `/v1`. A row that says "Address needs http:// or https://" or "Local LLM servers almost always need a port (e.g. :1234)" is telling you what is missing.
 
 ## The chosen endpoint cannot be used
 
@@ -129,6 +129,20 @@ Other messages you can meet here: “The endpoint is not reachable” (nothing l
 **Cause:** you renamed frontmatter keys under **Frontmatter mapping** and chose **Apply without migrating**. Existing transcripts are no longer found, so the row does not show "✓ transcript exists".
 
 **Fix:** change the mapping again and choose **Migrate & apply** to rewrite the existing notes.
+
+## Image to Markdown does not start
+
+> Image to Markdown has not started, because its settings file cannot be read (…).
+
+**Cause:** the plugin's `data.json` is damaged, only half synced or held by another program. Until it can be read, the sidebar, the settings and all other commands are missing. The file stays as it is. If you closed the notice, **Image to Markdown: Check settings file** in the command palette shows it again.
+
+**Fix:** if a sync is still running or another program is using the file, let it finish. Otherwise restore the file from a backup or from the version history of Obsidian Sync. Image to Markdown then starts by itself.
+
+If there is no good version, press **Start over with default settings** in the notice. Before you read an image, choose again how images are read, and your endpoint. Otherwise images go to the first available endpoint, even if they were read only on this device so far. Your synced devices get the new settings too. The damaged file stays in the plugin folder as `data-unreadable-….json`. It can contain passwords or tokens, so delete it when you no longer need it.
+
+> Image to Markdown: The damaged settings file could not be renamed, so nothing was changed (…).
+
+**Fix:** check whether the file is write-protected or in use by another program, then run **Image to Markdown: Check settings file** and try again.
 
 ## Getting help
 

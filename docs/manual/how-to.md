@@ -34,8 +34,8 @@ Task-focused recipes for getting things done with **Image to Markdown**. Each se
 
 Use this when a note holds several images but you only want to transcribe one — the image under your cursor — without opening the sidebar.
 
-1. Open the note in the editor and place the cursor on the line that embeds the image you want.
-2. Right-click to open the editor context menu.
+1. Open the note in the editor and find the line that embeds the image you want.
+2. Right-click the file name in that line to open the editor context menu. The entry can be missing if you click the empty space beside it.
 3. Choose **"Image → Markdown"** (icon: `scan-text`).
 
 The plugin transcribes only that one image, writes a transcript note, and replaces the image embed in the source note with an embed of the new note. The original text is never overwritten, and running it again on an already-transcribed image creates no duplicate.
@@ -134,7 +134,7 @@ The default endpoint targets LM Studio's local server on port `1234`. An MLX ser
 
 1. Start the LM Studio local server with a vision model loaded.
 2. Open the Image to Markdown settings, page **"Connection"** ("Verbindung").
-3. Under **"Endpoints"** ("Endpunkte"), set the first address to `http://localhost:1234`.
+3. Under **"Endpoints"** ("Endpunkte"), set the first address to `http://127.0.0.1:1234`.
 
 Notes:
 

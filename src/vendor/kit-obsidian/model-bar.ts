@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/obsidian/model-bar.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/obsidian/model-bar.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Modellzeile (UI-STANDARD § 8, neu in 0.67.0): eine Zeile, in der man sieht, welches Modell eine Aufgabe benutzt, und es wechselt — Dropdown mit den Modellen
  * des aktiven Endpunkts (seit 0.87.0 aller Endpunkte, gruppiert), „Endpunkte verwalten …“, Neu-laden-Knopf und optional die Denk-Steuerung. Läuft eigenständig in jeder Seitenleiste und im
@@ -150,6 +150,8 @@ export interface ModelBarOptions {
   strings?: ModelBarStringsOverride;
   /** Öffnet die Endpunkt-Auswahl. Fehlt sie: `openEndpointManagerSettings(app)`, solange ein Manager erreichbar ist, sonst kein Eintrag. `null`: nie ein Eintrag. */
   onOtherEndpoint?: (() => void) | null;
+  /** Für Apps, die ohne Modellnamen nichts senden: Ohne Endpoint Manager fehlt „Automatisch“, denn es leerte das Modell der Zeile. Ist keins gewählt, steht „Modell wählen“ da. Mit Manager ändert sich nichts. */
+  needsModel?: boolean;
   /** Die Denk-Steuerung in derselben Zeile (kein zweiter Knopf): dieselben Optionen wie `buildThinkingControl`, ohne `containerEl`. Seit 0.73.0 immer als Dropdown mit den Stufen des Modells
    *  (`levelPicker` gilt hier nicht, die Zeile setzt `inModelBar`); `model` setzt die Zeile selbst (gesendetes Modell), ein Wert des Wirts gewinnt. */
   thinking?: Omit<ThinkingControlOptions, "containerEl">;
@@ -268,13 +270,14 @@ export function buildModelBar(opts: ModelBarOptions): ModelBar {
   };
 
   const entries = (current: string): Array<{ value: string; label: string }> => {
-    const auto = opts.llm.source().defaultModel ? st.automaticWith(opts.llm.source().defaultModel as string) : st.automatic;
+    const needs = opts.needsModel === true;
+    const auto = needs ? st.chooseModel : opts.llm.source().defaultModel ? st.automaticWith(opts.llm.source().defaultModel as string) : st.automatic;
     const text = (value: string, label: string, saved: boolean): string => (value === "" ? auto : saved ? `${label} ${st.savedSuffix}` : label);
     if (list === null) return [{ value: current, label: text(current, current, false) }];
-    const c = resolveModelChoice({ reachable: list.reachable, models: list.models, current, allowEmpty: true });
+    const c = resolveModelChoice({ reachable: list.reachable, models: list.models, current, allowEmpty: !needs });
     if (c.mode === "freetext") {
       // Der Endpunkt antwortet, gibt aber keine Liste heraus: Automatisch und das gespeicherte Modell.
-      return [{ value: "", label: auto }, ...(c.value !== "" ? [{ value: c.value, label: c.value }] : [])];
+      return [...(needs && c.value !== "" ? [] : [{ value: "", label: auto }]), ...(c.value !== "" ? [{ value: c.value, label: c.value }] : [])];
     }
     return c.options.map((o) => ({ value: o.value, label: text(o.value, o.label, o.suffix === "saved") }));
   };

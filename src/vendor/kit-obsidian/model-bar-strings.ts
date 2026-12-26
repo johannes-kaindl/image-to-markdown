@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/obsidian/model-bar-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/obsidian/model-bar-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Default-Texte (EN/DE) für `buildModelBar` — nach dem Muster von `chat-window-strings.ts`: das Kit formuliert nichts fest, aber jedes Plugin soll
  *  „Modell“, „Modelle neu laden“ oder „Endpunkte verwalten …“ nicht selbst erfinden.
  *
@@ -21,6 +21,8 @@ export interface ModelBarStrings {
   automatic: string;
   /** Derselbe Eintrag, wenn der Endpunkt sein Standard-Modell nennt (`source().defaultModel`). */
   automaticWith: (defaultModel: string) => string;
+  /** Statt „Automatisch“, wo ein Modell gewählt sein muss (`needsModel`) und noch keins gewählt ist. */
+  chooseModel: string;
   /** Zusatz an einem gewählten Modell, das der Endpunkt nicht (mehr) listet. */
   savedSuffix: string;
   /** Aktionseintrag am Ende der Liste (seit 0.87.0 „Endpunkte verwalten …“): öffnet die Einstellungen des Managers, wählt nichts. */
@@ -66,6 +68,7 @@ export const MODEL_BAR_STRINGS_EN: ModelBarStrings = {
   refresh: "Reload models",
   automatic: "Automatic",
   automaticWith: (m) => `Automatic (${m})`,
+  chooseModel: "Choose a model",
   savedSuffix: "(saved)",
   otherEndpoint: "Manage endpoints …",
   automaticAt: (e, m) => `Automatic (${e} · ${m})`,
@@ -94,6 +97,7 @@ export const MODEL_BAR_STRINGS_DE: ModelBarStrings = {
   refresh: "Modelle neu laden",
   automatic: "Automatisch",
   automaticWith: (m) => `Automatisch (${m})`,
+  chooseModel: "Modell wählen",
   savedSuffix: "(gespeichert)",
   otherEndpoint: "Endpunkte verwalten …",
   automaticAt: (e, m) => `Automatisch (${e} · ${m})`,

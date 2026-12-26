@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/obsidian/mermaid-check.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/obsidian/mermaid-check.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Adapter von `pure/mermaid-verdict` über Obsidians `loadMermaid()`.
  *
  *  `null` heißt: hier lässt sich nicht prüfen (Mermaid lädt nicht oder kennt `parse` nicht). Das ist kein Fehler des Modells, der Aufrufer zeigt das Ergebnis dann ungeprüft und wiederholt nichts.

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/obsidian/chat-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/obsidian/chat-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Ein Chat-Aufruf gegen `/v1/chat/completions` (OpenAI-kompatibel) — Streaming, Tool-Calls,
  *  Abbruch, Idle-Timeout, Fehlerbody, Fallback ohne Stream. Kein `obsidian`-Import: der Transport
  *  wird injiziert (`chat-transport.ts` liefert XHR und `requestUrl`), die Uhr ebenso. Damit ist
@@ -242,6 +242,7 @@ export interface ChatClientOptions {
   /** Vorgabe für `ChatRequest.includeUsage`. Default aus. */
   includeUsage?: boolean;
   /** Schwärzung vor dem Senden (Kopfkommentar). Default an mit `DEFAULT_REDACT_RULES` (Geheimnisse);
+   *  `WIDE_REDACT_RULES` schwärzt mehr und gehört nur dorthin, wo die Antwort nichts Vorhandenes ersetzt oder `lostSecrets` sie vor dem Schreiben prüft;
    *  `{ rules }` ersetzt den Regelsatz (E-Mail ist Opt-in: `[...SECRET_REDACT_RULES, EMAIL_REDACT_RULE]`);
    *  `false` schaltet sie ab. */
   redact?: false | { rules?: RedactRules };
