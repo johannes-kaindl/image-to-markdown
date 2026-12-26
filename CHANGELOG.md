@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+## [0.44.0] — 2026-12-26
+
 ### Added
 
 - “Model per function” in the connection settings: describing images and reading embedded PDF text can each use a model of their own. No image is sent for PDF text, so a text model is enough. The choice applies to the endpoint it was made for.
