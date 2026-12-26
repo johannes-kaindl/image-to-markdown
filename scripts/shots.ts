@@ -182,10 +182,10 @@ async function schreibe(cdp: Cdp, name: string, rect: Rect, opts: { thumb?: bool
   console.log(`  ${hinweis} (${Math.round(rect.width)} x ${Math.round(rect.height)} CSS-px)`);
 }
 
-/** Der Stub hört auf :1235, README und Handbuch nennen :1234: nur in der Darstellung ersetzen, der gespeicherte Wert bleibt. */
+/** Der Stub hört auf localhost:1235, README und Handbuch nennen die Vorgabe 127.0.0.1:1234: nur in der Darstellung ersetzen, der gespeicherte Wert bleibt. */
 async function zeigeStandardPort(cdp: Cdp): Promise<void> {
   await cdp.evaluate(`
-    const von = ${q(`localhost:${STUB_PORT}`)}, zu = "localhost:1234";
+    const von = ${q(`localhost:${STUB_PORT}`)}, zu = "127.0.0.1:1234";
     const lauf = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n = lauf.nextNode(); n; n = lauf.nextNode()) if (n.nodeValue.includes(von)) n.nodeValue = n.nodeValue.split(von).join(zu);
     for (const i of document.querySelectorAll("input")) if (i.value.includes(von)) i.value = i.value.split(von).join(zu);
@@ -314,11 +314,15 @@ async function contextMenu(cdp: Cdp): Promise<void> {
   // Der Menue-Eintrag erscheint nur, wenn der Cursor in der Zeile mit der Einbettung steht; ein synthetischer Rechtsklick setzt ihn nicht.
   await cdp.evaluate(`const ed = app.workspace.activeEditor.editor; const n = ed.getValue().split("\\n").findIndex((z) => z.includes("recipe-card.png")); ed.setCursor({ line: n, ch: 4 }); ed.focus(); return true;`);
   await sleep(400);
-  const zeile = `.workspace-split.mod-root .cm-line[data-shot]`;
-  await cdp.evaluate(`const el = [...document.querySelectorAll(".workspace-split.mod-root .cm-line")].find((e) => e.textContent.includes("recipe-card.png")); el.setAttribute("data-shot", "1"); return true;`);
+  // Geklickt wird auf den Dateinamen, nicht auf die Zeile: rechts vom Text markiert der Rechtsklick den Zeilenumbruch, der Cursor steht dann in der nächsten Zeile und der Eintrag fehlt (Obsidian 1.16.2).
+  const nr = await cdp.evaluate<number>(`return [...document.querySelectorAll(".workspace-split.mod-root .cm-content > *")].findIndex((e) => e.textContent.includes("recipe-card.png")) + 1;`);
+  const zeile = `.workspace-split.mod-root .cm-content > :nth-child(${nr}) .cm-hmd-internal-link`;
   await rechtsklickMenue(cdp, zeile);
   const markiert = await cdp.evaluate<boolean>(`const it = [...document.querySelectorAll(".menu .menu-item")].find((e) => /Image → Markdown/.test(e.textContent || "")); if (!it) return false; it.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })); it.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true })); it.classList.add("selected"); return true;`);
-  if (!markiert) throw new Error("context-menu.png — der Eintrag „Image → Markdown“ fehlt im Menue");
+  if (!markiert) {
+    const lage = await cdp.evaluate<string>(`const ed = app.workspace.activeEditor?.editor; const c = ed?.getCursor(); return JSON.stringify({ menue: [...document.querySelectorAll(".menu .menu-item")].map((e) => e.textContent), aktiv: app.workspace.getActiveFile()?.path ?? null, cursor: c ?? null, auswahl: ed?.listSelections() ?? null, zeile: c ? ed.getLine(c.line) : null });`);
+    throw new Error(`context-menu.png — der Eintrag „Image → Markdown“ fehlt im Menue: ${lage}`);
+  }
   await sleep(400);
   const box = await cdp.evaluate<Rect>(`
     const leaf = document.querySelector(".workspace-split.mod-root .view-content").getBoundingClientRect();
@@ -327,7 +331,7 @@ async function contextMenu(cdp: Cdp): Promise<void> {
     const erste = zeilen[0].getBoundingClientRect();
     const letzte = zeilen[zeilen.length - 1].getBoundingClientRect();
     const x = Math.max(leaf.left, erste.left - 40);
-    const y = Math.min(erste.top, menu.top) - 24;
+    const y = Math.max(document.querySelector(".workspace-split.mod-root").getBoundingClientRect().top, Math.min(erste.top, menu.top) - 24);   // nicht in die Fensterleiste
     const rechts = Math.min(leaf.right, Math.max(menu.right + 40, x + 600));
     const unten = Math.max(menu.bottom, letzte.bottom) + 24;
     return { x, y, width: rechts - x, height: unten - y };
@@ -358,43 +362,37 @@ async function reviewChanges(cdp: Cdp): Promise<void> {
   await cdp.evaluate(`document.querySelector(${q(modal)})?.parentElement?.querySelector(".modal-close-button")?.click(); await new Promise((r) => setTimeout(r, 400)); return true;`);
 }
 
-/** Einstellungen: die Uebersicht (`settings.png`) und die Unterseite „Frontmatter mapping“. */
+/** Einstellungen in der Vorgabe „Jump menu“, alles auf einer Seite: Hilfe und Übersicht (`settings.png`), der Bereich „Frontmatter mapping“. */
 async function einstellungen(cdp: Cdp, port: number, vault: string, nur: Set<string>): Promise<void> {
   await frisch(cdp);
   await cdp.evaluate(`app.setting.open(); app.setting.openTabById(${q(PLUGIN_ID)}); await new Promise((r) => setTimeout(r, 900)); return true;`);
   const fenster = await attachTo("settings", port, vault);
   if (!fenster) throw new Error("Kein Einstellungen-Fenster gefunden");
-  const motiv = async (name: string): Promise<void> => {
+  /** Ausschnitt von der ersten Zeile `von` ab `nach` bis zur nächsten Zeile `bis`, über die ganze Breite des Inhaltsbereichs. */
+  const motiv = async (name: string, von: string, bis: string, nach = 0): Promise<void> => {
     const hoehe = await fenster.evaluate<number>(`const el = document.querySelector(".vertical-tab-content"); return el ? Math.ceil(el.scrollHeight) + 120 : 0;`);
     if (!hoehe) throw new Error(`${name} — kein Inhaltsbereich`);
     await withMetrics(fenster, 1000, Math.max(hoehe, 700), async () => {
       await sleep(700);
-      const box = await fenster.evaluate<Rect>(`
+      const box = await fenster.evaluate<Rect | null>(`
         const el = document.querySelector(".vertical-tab-content");
         const r = el.getBoundingClientRect();
-        // Auf den Inhalt kappen: im hohen Fenster ist der Behaelter so hoch wie die Simulation.
-        const unten = Math.max(...[...el.querySelectorAll(".setting-item, .setting-group")].map((k) => k.getBoundingClientRect().bottom));
-        // Der Kopf der Unterseite (Zurueck, Titel) liegt ueber dem Inhaltsbereich.
-        const kopf = [...document.querySelectorAll(".modal-header, .vertical-tab-header-title, .setting-page-header")]
-          .map((k) => k.getBoundingClientRect()).filter((k) => k.height > 0 && k.left >= r.left - 1 && k.bottom <= r.top + 1);
-        const erste = Math.min(...[...el.querySelectorAll(".setting-item, .setting-group")].map((k) => k.getBoundingClientRect().top));
-        const oben = kopf.length ? Math.min(...kopf.map((k) => k.top)) : Math.max(r.top, erste - 16);
-        return { x: r.x, y: oben, width: r.width, height: Math.min(unten + 20, r.bottom) - oben };
+        const zeilen = [...el.querySelectorAll(".setting-item")].map((k) => ({ name: k.querySelector(".setting-item-name")?.textContent ?? "", r: k.getBoundingClientRect() })).filter((k) => k.r.height > 0);
+        const treffer = zeilen.map((z, i) => (z.name === ${q(von)} ? i : -1)).filter((i) => i >= 0);
+        const a = treffer[${nach}] ?? -1, b = zeilen.findIndex((z, i) => i > a && z.name === ${q(bis)});
+        if (a < 0 || b < 0) return null;
+        const oben = Math.max(r.top, zeilen[a].r.top - 16);
+        return { x: r.x, y: oben, width: r.width, height: zeilen[b].r.bottom + 16 - oben };
       `);
+      if (!box) throw new Error(`${name} — Zeilen „${von}“ bis „${bis}“ nicht gefunden`);
       await schreibe(fenster, name, box);
     });
   };
   try {
     await sleep(1200);
-    if (nur.has("settings.png")) await motiv("settings.png");
-    if (nur.has("frontmatter-mapping.png")) {
-      const da = await fenster.evaluate<boolean>(`const z = [...document.querySelectorAll(".vertical-tab-content .setting-item")].find((x) => x.querySelector(".setting-item-name")?.textContent === "Frontmatter mapping"); if (!z) return false; z.click(); return true;`);
-      if (!da) throw new Error("frontmatter-mapping.png — kein Eintrag „Frontmatter mapping“");
-      const offen = await pollUntil<boolean>(fenster, `return /Source image key/.test(document.querySelector(".vertical-tab-content")?.textContent || "") ? true : null;`, 8000, 200);
-      if (!offen) throw new Error("frontmatter-mapping.png — Unterseite ging nicht auf");
-      await sleep(600);
-      await motiv("frontmatter-mapping.png");
-    }
+    if (nur.has("settings.png")) await motiv("settings.png", "Help", "Connection");
+    // Der Name steht zweimal da: im Sprungmenü und als Überschrift des Bereichs.
+    if (nur.has("frontmatter-mapping.png")) await motiv("frontmatter-mapping.png", "Frontmatter mapping", "Kind value: description", 1);
   } finally {
     fenster.close();
     await schliesseEinstellungen(cdp);

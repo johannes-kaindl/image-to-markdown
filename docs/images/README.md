@@ -2,11 +2,11 @@
 
 This folder holds the screenshots referenced by [`README.md`](https://git.jkaindl.de/jkaindl/image-to-markdown/src/branch/main/README.md), [`README.de.md`](https://git.jkaindl.de/jkaindl/image-to-markdown/src/branch/main/README.de.md) and the [manual](https://git.jkaindl.de/jkaindl/image-to-markdown/src/branch/main/docs/manual/). This document is the contract for them: filenames, what each must show, and how to reproduce it.
 
-## Status (2026-12-10)
+## Status (2026-12-26)
 
-`tutorial-sidebar.png` and `review-changes.png` show the obsidian-kit branch of 2026-12-10, the other assets obsidian-kit 0.136.0, all on Obsidian 1.15.1. Fourteen of the 15 PNGs are written by `scripts/shots.ts`; `tutorial-lmstudio.png` is the one hand-captured asset (it shows LM Studio, not Obsidian). `hero-clip.webp` comes from `clipwerk`.
+All PNGs except `tutorial-lmstudio.png` show obsidian-kit 0.171.2 on Obsidian 1.16.2, written by `scripts/shots.ts`. `tutorial-lmstudio.png` is the one hand-captured asset (it shows LM Studio, not Obsidian). `hero-clip.webp` comes from `clipwerk`. None of the images shows a picture from the web or program code, so the rule that such text is written as text changes nothing in them.
 
-**No model is involved in the PNGs.** Every model answer in them comes from a local stub server (`tools/obsidian-cdp/llm-stub.ts`, maintainer-local) on `http://localhost:1235` (shown as `:1234` in the images, the default of README and manual; the recipe replaces the text on screen, not the stored setting), with texts written into the recipe to match the fixture material. The images show the user interface, not the transcription quality of any model; the model name `qwen/qwen3.6-27b` is only the label the stub reports (it determines which thinking levels the dropdown offers).
+**No model is involved in the PNGs.** Every model answer in them comes from a local stub server (`tools/obsidian-cdp/llm-stub.ts`, maintainer-local) on `http://localhost:1235` (shown as `http://127.0.0.1:1234` in the images, the default of README and manual; the recipe replaces the text on screen, not the stored setting), with texts written into the recipe to match the fixture material. The images show the user interface, not the transcription quality of any model; the model name `qwen/qwen3.6-27b` is only the label the stub reports (it determines which thinking levels the dropdown offers).
 
 ## Conventions
 
@@ -28,8 +28,8 @@ This folder holds the screenshots referenced by [`README.md`](https://git.jkaind
 | `refine.png` | both READMEs (Features) | Instruction field with **"Refine"**, **"Preview of round 2"** (the list is now numbered), the **"Rounds"** list with both rounds (the second names the feedback), the footer. |
 | `exists-open.png` | both READMEs (Features) | One list row: unticked checkbox, file name, **"✓ transcript exists"**, **"open"**. |
 | `thinking-toggle.png` | both READMEs (Features) | The model row: model dropdown, thinking level dropdown on **Medium**, reload button. The file keeps its old name (README URLs). |
-| `settings.png` | both READMEs (Configuration) | The settings overview: **"Help"**, then the pages **"Recognition"**, **"PDF"**, **"Frontmatter mapping"**, **"Storage"**, **"Appearance"**, **"Connection"**. |
-| `frontmatter-mapping.png` | both READMEs (Configuration) | The **"Frontmatter mapping"** page with its intro text, all key fields and the two kind values. |
+| `settings.png` | both READMEs (Configuration) | The top of the settings in the default layout “Jump menu”: **"Help"**, then **"Overview"** with **"Recognition"**, **"PDF"**, **"Frontmatter mapping"**, **"Storage"**, **"Appearance"**, **"Connection"**. |
+| `frontmatter-mapping.png` | both READMEs (Configuration) | The **"Frontmatter mapping"** section with its heading, its intro text, all key fields and the two kind values. |
 | `tutorial-lmstudio.png` | `docs/manual/tutorial.md` | LM Studio with a vision-capable model loaded and the server listening. |
 | `tutorial-sidebar.png` | `docs/manual/tutorial.md` | The sidebar before the first run: status line, the note name **"Tutorial.md"**, model row, prompt preset, mode switch, **"Deselect all"**, two ticked images, a disabled `.heic`, instruction field, **"Transcribe"**. |
 | `review-changes.png` | both READMEs (Features) | The **"Review changes"** dialog before an existing transcript is overwritten: two change cards, one **accepted**, one **rejected**, footer **"Cancel"**, **"Don't write, revise"**, **"Apply 1 of 2"**. |
@@ -53,7 +53,7 @@ Things the recipe relies on:
 - `--setup` writes the plugin's `data.json` with the stub endpoint, so a fresh instance never contacts a real server on the default port.
 - The sidebar session lives in the plugin, so every image starts with a discarded session and a reloaded plugin.
 - A mid-stream state is a stub answer that stops partway and keeps the connection open.
-- The context menu entry only appears with the cursor in the embed's source line; right-clicking the rendered image opens Obsidian's own file menu.
+- The context menu entry only appears with the cursor in the embed's source line. The recipe right-clicks the file name: beside it, the click selects the line break and the entry is missing. Right-clicking the rendered image opens Obsidian's own file menu.
 
 `tutorial-lmstudio.png` is captured by hand (LM Studio, macOS screenshot). It is also retouched: the server address was a private LAN IP and was repainted to `http://localhost:1234`. Do the same when re-capturing, or bind LM Studio to localhost first.
 
@@ -71,7 +71,7 @@ From `src/vendor/kit-app/image-to-markdown/strings.ts` and the kit modules under
 - Footer: **"Create note"** / **"Update note"** / **"Save description"** · **"Apply"** · **"Versions"** · **"Discard"**
 - List: **"✓ transcript exists"** / **"✓ description exists"** · **"open"** · **"{name} — unsupported"** · PDF range **"Page [ ] to [ ]"**
 - Commands **"Open sidebar"**, **"Transcribe images in the active note"**, **"Toggle thinking"**, **"Versions of this file"**
-- Settings pages **"Recognition"**, **"PDF"**, **"Frontmatter mapping"**, **"Storage"**, **"Appearance"**, **"Connection"**
+- Settings sections **"Recognition"**, **"PDF"**, **"Frontmatter mapping"**, **"Storage"**, **"Appearance"**, **"Connection"**
 
 ## Store listing
 
