@@ -1,11 +1,11 @@
-// vendored from obsidian-kit@0.171.2, src/obsidian/snapshot-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/obsidian/snapshot-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Texte (EN/DE) für das Zurückholen von Ständen: der Dialog je Lauf (`run-restore-modal`) und „Stände dieser Datei“ (`snapshot-browser`). Muster wie `redline-strings`:
  *  `strings: { lang: "de", title: "…" }` ist ein Teil-Merge über dem Default der Sprache; `state` wird je Eintrag zusammengeführt.
  *  Die Texte des Dialogs je Lauf stammen aus settings-assistant (`restore.*`), „seit dem Anwenden“ heißt hier „seit dem Lauf“. */
 import type { RunRestoreDecision } from "../kit/run-manifest";
 
 /** Zustand einer Zeile im Dialog: die Entscheidung des Rückhol-Plans ohne `done`, dazu `blocked` (der Pfad darf nicht beschrieben werden), `not-text` (die Datei ist kein UTF-8-Text und bleibt, wie sie ist) und `linked` (eine verlinkende Notiz ist kein UTF-8, deshalb wird nicht zurückgeschoben). */
-export type RunRestoreRowState = Exclude<RunRestoreDecision, "done"> | "blocked" | "not-text" | "linked";
+export type RunRestoreRowState = Exclude<RunRestoreDecision, "done"> | "blocked" | "unreadable" | "not-text" | "linked";
 
 export interface RunRestoreStrings {
   title: string;
@@ -104,6 +104,7 @@ export const RUN_RESTORE_STRINGS_EN: RunRestoreStrings = {
     taken: "the old location is occupied — cannot be restored",
     missing: "no saved version — cannot be restored",
     blocked: "outside the notes of this vault — not restored",
+    unreadable: "cannot be read right now — left as it is. Try again in a moment.",
     "not-text": "not a text file, so it cannot be saved first — left as it is",
     linked: "cannot be moved back — a note linking to it is not UTF-8 text and would be damaged",
   },
@@ -132,6 +133,7 @@ export const RUN_RESTORE_STRINGS_DE: RunRestoreStrings = {
     taken: "der alte Ort ist belegt — nicht zurückholbar",
     missing: "kein gesicherter Stand — nicht zurückholbar",
     blocked: "außerhalb der Notizen dieses Vaults — wird nicht zurückgeholt",
+    unreadable: "lässt sich gerade nicht lesen — bleibt, wie sie ist. Versuch es gleich noch einmal.",
     "not-text": "keine Textdatei, lässt sich nicht vorher sichern — bleibt, wie sie ist",
     linked: "lässt sich nicht zurückschieben — eine verlinkende Notiz ist kein UTF-8-Text und nähme Schaden",
   },

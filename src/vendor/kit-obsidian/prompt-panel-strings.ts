@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/obsidian/prompt-panel-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/obsidian/prompt-panel-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Texte des Auftrags-Fensters (`prompt-panel.ts`), Deutsch und Englisch vollständig, formatneutral.
 // Herkunft: svg-studio@0.1.4 `src/i18n/strings.ts` (`panelStrings()` und die Schlüssel `panel.*`, `run.aborted`, `run.start`, `accept.backupFailed`),
 // dort an das Format gebunden („Neues SVG“, „Panel“); hier ohne Format. Das Plugin überschreibt, was fachlich seins ist: Platzhalter, Beispiele,
@@ -41,6 +41,8 @@ export interface PromptPanelStrings {
   /** Überschrift der Vorschau, solange es noch keine Runde gibt und sie den Stand des Ziels zeigt. */
   previewBase: string;
   unsupported: (label: string) => string;
+  /** Unter der Zielzeile, vor dem Senden: Die Datei ist nicht in UTF-8 gespeichert, Übernehmen lehnte ab. */
+  targetNotText: (path: string) => string;
   discardConfirm: (n: number) => string;
   closeConfirm: (n: number) => string;
   confirmDiscard: string;
@@ -93,6 +95,7 @@ export const PROMPT_PANEL_STRINGS_EN: PromptPanelStrings = {
   previewNone: "No preview yet.",
   previewBase: "Current state",
   unsupported: (label) => `${label} can't be changed here.`,
+  targetNotText: (path) => `${path} is not saved as UTF-8. Changes can't be applied to it, because writing would destroy its accented characters. Save the file as UTF-8 first.`,
   discardConfirm: (n) => `Discard ${n} unapplied round(s)?`,
   closeConfirm: (n) => `${n} unapplied round(s) will be lost. Discard them? (Keep brings them back when the window opens again.)`,
   confirmDiscard: "Discard",
@@ -137,6 +140,7 @@ export const PROMPT_PANEL_STRINGS_DE: PromptPanelStrings = {
   previewNone: "Noch keine Vorschau.",
   previewBase: "Aktueller Stand",
   unsupported: (label) => `${label} lässt sich hier nicht ändern.`,
+  targetNotText: (path) => `${path} ist nicht als UTF-8 gespeichert. Änderungen lassen sich nicht übernehmen, denn beim Schreiben gingen Umlaute und Sonderzeichen verloren. Speichere die Datei zuerst als UTF-8.`,
   discardConfirm: (n) => `${n} nicht übernommene Runde(n) verwerfen?`,
   closeConfirm: (n) => `${n} nicht übernommene Runde(n) gehen verloren. Verwerfen? (Behalten bringt sie zurück, wenn das Fenster wieder aufgeht.)`,
   confirmDiscard: "Verwerfen",

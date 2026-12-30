@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/obsidian/file-snapshot.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/obsidian/file-snapshot.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: obsidian-transmute `src/obsidian/snapshot-io.ts` (`snapshotRoot`, `ensureDir`, `writeSnapshot`, `rotateSnapshots`) und `src/core/vault/snapshot.ts`
 // (`snapshotDirName`), auf eine Einzeldatei zugeschnitten; REGISTRY „Rückholbarkeit für Schreibvorgänge“ führte transmute als Kit-Kandidaten, svg-studio ist
 // der zweite Träger (K15, bedingt durch die Messung A4 vom 2026-11-04: Obsidians Dateiwiederherstellung erfasst nur Markdown, `.svg` und andere Dateien nicht).
@@ -91,7 +91,8 @@
 //   Grenze, die negativ oder NaN ist (`Infinity` heißt ohne Grenze).
 
 import { TFile, type App, type DataAdapter, type Plugin } from "obsidian";
-import { sameNoteText, readNoteText, swapNote } from "../kit/note-edit";
+import { isOnDisk, swapConfirmed } from "../kit/edit-confirmed";
+import { NoteBusyError, sameNoteText, readNoteText } from "../kit/note-edit";
 import { isValidPluginId } from "../kit/plugin-id";
 import { vaultDirname } from "../kit/vault-path";
 import { strictText } from "../kit/strict-text";
@@ -101,6 +102,7 @@ import { type GfsCalendar, type GfsPolicy, selectGfsRetention, stampedName, time
 import { ensureDir } from "../kit/ensure-dir";
 import { isSafeRunPath } from "../kit/run-manifest";
 import { bytesEqual } from "../kit/bytes-equal";
+import { NoteNotSavedError } from "./edit-note";
 import { isReplaceRename } from "./replace-file-safely";
 import { isOtherFileByShortName } from "./short-name";
 import { obsidianWritePorts } from "./write-ports";
@@ -737,7 +739,7 @@ export async function listFileSnapshots(app: App, o: { pluginId: string; path: s
 
 export { strictText };
 
-export type CurrentTextResult = { ok: true; text: string | null; inIndex: boolean } | { ok: false; reason: "not-text" | "read-failed"; message: string };
+export type CurrentTextResult = { ok: true; text: string | null; inIndex: boolean } | { ok: false; reason: "not-text" | "read-failed" | "busy"; message: string };
 
 /** Der heutige Text von `path`: aus dem Quell-Editor, wenn die Notiz offen ist, sonst von der Platte; `text: null`, wenn es die Datei nicht gibt. Binärdateien werden nie als Text gelesen. Wirft nie. */
 export async function readCurrentText(app: App, path: string): Promise<CurrentTextResult> {
@@ -749,6 +751,7 @@ export async function readCurrentText(app: App, path: string): Promise<CurrentTe
     if (disk === null) return { ok: false, reason: "not-text", message: `${path} is not UTF-8 text` };
     return { ok: true, text: inIndex ? await readNoteText(obsidianWritePorts(app), path) : disk, inIndex };
   } catch (error) {
+    if (error instanceof NoteBusyError) return { ok: false, reason: "busy", message: error.message };
     return { ok: false, reason: "read-failed", message: errorMessage(error) };
   }
 }
@@ -788,7 +791,7 @@ export interface RestoreFileOptions extends Omit<SnapshotBase, "protect"> {
 export type RestoreFileResult =
   /** `changed: false`: die Datei trug den Stand schon, nichts geschrieben. */
   | { ok: true; changed: boolean; /** Die Datei gab es nicht, sie wurde angelegt. */ created?: true; /** Der vorher gesicherte Stand (voller Pfad). */ safety?: string; /** Der Text ist zurück, der BOM des Stands aber nicht (der Editor speicherte nicht rechtzeitig oder das Schreiben warf). */ bomMissing?: true }
-  | { ok: false; reason: "refused-path" | "no-stand" | "not-text" | "read-failed" | "snapshot-failed" | "stale" | "write-failed"; message: string };
+  | { ok: false; reason: "refused-path" | "no-stand" | "not-text" | "read-failed" | "busy" | "snapshot-failed" | "stale" | "write-failed"; message: string };
 
 export type ReadBytesResult = { ok: true; data: ArrayBuffer } | { ok: false; reason: "no-stand" | "read-failed"; message: string };
 
@@ -890,7 +893,12 @@ export async function restoreFileSnapshot(app: App, o: RestoreFileOptions): Prom
   // `vault.read` und der Editor liefern eine Notiz ohne BOM; ob sie einen trägt, steht nur in den Bytes.
   const bomNow = inIndex && current !== null && (await hasBom(adapter, o.path));
   const wantBom = inIndex && stand.text.startsWith(BOM);
-  if (current !== null && (inIndex ? sameNoteText(current, stand.text) && (!wantBom || bomNow) : current === stand.text)) return { ok: true, changed: false };
+  if (current !== null && !inIndex && current === stand.text) return { ok: true, changed: false };
+  if (current !== null && inIndex && sameNoteText(current, stand.text) && (!wantBom || bomNow)) {
+    // Trägt nur der offene Editor den Stand (das Sichern des letzten Versuchs ist gescheitert), wird jetzt gesichert.
+    return (await isOnDisk(ports, o.path, current, o.persistWaitMs === undefined ? {} : { persistWaitMs: o.persistWaitMs }))
+      ? { ok: true, changed: false } : { ok: false, reason: "write-failed", message: new NoteNotSavedError(o.path).message };
+  }
 
   let safety: string | undefined;
   if (current !== null) {
@@ -913,12 +921,13 @@ export async function restoreFileSnapshot(app: App, o: RestoreFileOptions): Prom
       return { ok: true, changed: true, created: true };
     }
     if (inIndex) {
-      const r = await swapNote(ports, o.path, current, stand.text, o.persistWaitMs === undefined ? {} : { persistWaitMs: o.persistWaitMs });
+      const r = await swapConfirmed(ports, o.path, current, stand.text, o.persistWaitMs === undefined ? {} : { persistWaitMs: o.persistWaitMs });
       if (r.kind === "stale") return stale;
-      if (r.kind === "error") return { ok: false, reason: "write-failed", message: errorMessage(r.error) };
+      if (r.kind === "error") return { ok: false, reason: r.reason === "busy" ? "busy" : "write-failed", message: errorMessage(r.error) };
+      if (!r.persisted) return { ok: false, reason: "write-failed", message: new NoteNotSavedError(o.path).message };
       if (!wantBom || (await hasBom(adapter, o.path))) return r.kind === "same" ? { ok: true, changed: false } : { ok: true, changed: true, safety };
       // Der Editor speichert ohne BOM, rund 2 s nach dem Schreiben (gemessen an 1.15.1): erst danach setzen, sonst überschreibt er ihn wieder.
-      const bom = (r.kind === "same" || r.persisted) && (await putBom(app, o.path, stand.text));
+      const bom = await putBom(app, o.path, stand.text);
       return bom ? { ok: true, changed: true, safety } : { ok: true, changed: true, safety, bomMissing: true };
     }
     if (strictText(await adapter.readBinary(o.path)) !== current) return stale;

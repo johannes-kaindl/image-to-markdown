@@ -4,6 +4,27 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Security
+
+- An API key in the plugin's endpoint list belongs to the server it was entered for on this device (scheme, host and port). If the address of an entry changes to another server, also through sync, the key is not sent there; the row says which server it was entered for and offers “Use it here too”. Endpoints that are already set up keep working: on the first start with this version, a stored key counts for the address in the settings at that moment.
+- A request with a key accepts `http` and `https` addresses only. Error messages no longer repeat the address as typed, and a failed request on mobile no longer quotes a header value or a password.
+
+### Added
+
+- The endpoint list says when an entry uses a key that is not stored on this device, for example on a new one.
+- The text of an answer and of the thoughts in the sidebar can be selected and copied.
+- Changing a note that is not saved as UTF-8: the instruction field says so before anything is sent, and if a click writes nothing, the reason stands next to the buttons.
+- With the LLM Endpoint Manager, requests take over the values of the model profile assigned to the model there, below the plugin's own settings; “Request” names the profile a value comes from. Without the manager or without a profile nothing changes.
+
+### Fixed
+
+- A note that is being edited in a Canvas card or in the page preview is written through that editor. Until now the card or preview could save its old text over a result shortly after it had been reported as written.
+- If a note is open in the main window and in a window of its own, the view you are typing in saves first, so text typed there is no longer lost or doubled.
+- A change is reported as done only when it is saved. If saving fails, for example on a full disk, the message names the note.
+- A result written into a table is no longer reported as not saved only because Obsidian lined up the columns.
+- Renaming the properties in all notes counts a note as updated only once it is saved, and a second message names up to five notes that stayed as they were. If the new names cannot be saved, no note is changed.
+- Rare losses of settings are closed: changes made after a failed start, on a new device that receives a damaged `data.json`, or while another device's version arrives are no longer lost without a notice.
+
 ## [0.44.0] — 2026-12-26
 
 ### Added

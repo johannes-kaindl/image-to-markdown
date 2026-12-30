@@ -22,6 +22,13 @@ Each entry starts with what you see — the wording is the plugin's own English 
 | Answers, but is not an OpenAI-compatible endpoint. | Something answers, but it does not return a model list. Check the address — LM Studio listens on `:1234`, an MLX server on `:8080`. |
 | Access denied — API key missing or invalid. | The server wants an API key. Enter it on that row. |
 
+A note below a row can say why its key is not sent:
+
+| Note below the row | Meaning |
+|---|---|
+| Key belongs to another server | The address changed since the key was entered on this device. Enter the key again, or press **Use it here too** if the new server is meant to get it. |
+| Key missing on this device | The entry uses a key that this device has not stored, or its keychain is locked. Enter it in that row. |
+
 **Fix:** start the server and load a vision model, then press **Test connection** under **Settings → Image to Markdown**. Enter the base address only, for example `http://127.0.0.1:1234`, without a trailing `/v1`. A row that says "Address needs http:// or https://" or "Local LLM servers almost always need a port (e.g. :1234)" is telling you what is missing.
 
 ## The chosen endpoint cannot be used

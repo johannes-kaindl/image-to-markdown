@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/pure/block-writer.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/pure/block-writer.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: 3d-codeblocks `src/obsidian/block-writer.ts` (Kit-Kandidat seit 2026-07-25 laut
 // Dach-REGISTRY, gehoben 2026-11-02 ins Kit nach Bibliothek-ab-Eins fuer svg-studio). Inhalt
 // unveraendert uebernommen: kein obsidian-Import, die Obsidian-Seite steht in
@@ -50,8 +50,9 @@
 // alles ab seinem Anfang bei gleicher Zeilenzahl. Sonst wird nichts geschrieben, und der Grund ist ein eigener (`BlockAmbiguousError`, eine Unterklasse von `BlockChangedError`).
 // Ein Block, der nur einmal vorkommt, verhält sich wie vorher, auch ohne `seen`.
 //
-// `persistWaitMs: 0`: Weder `writeBlockBody` noch `replaceLines` wartet darauf, dass Obsidian den Editor auf die Platte speichert (rund 2 s). Die Aufrufer melden sofort, und sie haben
-// keine `opts`; wer danach von der Platte liest, wartet selbst.
+// `persistWaitMs: 0`: Ohne `confirm` wartet weder `writeBlockBody` noch `replaceLines` darauf, dass Obsidian den Editor auf die Platte speichert (rund 2 s). Wer danach einen Erfolg meldet, übergibt
+// `CONFIRMED` aus `../obsidian/edit-note`: Dann kehrt der Aufruf erst zurück, wenn die Änderung in der Datei steht, und wirft sonst. Übergeben statt importiert, damit wer nur diesen Schreiber
+// vendort, `edit-confirmed` nicht mit braucht.
 //
 // **Undo-Abstand (Pilot `note-edit` P9, Obsidian 1.15.1, siehe Kopf von `note-edit.ts`):** Folgt das Schreiben ueber den Editorweg etwa 100 ms auf eine Tastatureingabe, nimmt Strg+Z das
 // Getippte mit zurueck; bei 600 ms und 2000 ms Abstand nur die Aenderung des Kits. Wo dazwischen die Grenze liegt, ist ungemessen. Ein Klick auf Uebernehmen liegt in der Regel ueber 600 ms
@@ -164,6 +165,36 @@ function provenBy(seen: string | undefined, now: readonly string[], from: number
   return (then.length > to && same(0, to + 1)) || (then.length === now.length && same(from, now.length));
 }
 
+/** Die Zeilen eines Blocks in der ganzen Notiz. In einer Einbettung `![[Notiz#Abschnitt]]` ist `getSectionInfo(el).text` nur der Ausschnitt, und `from`, `to` zählen darin. Steht der Ausschnitt genau einmal
+ *  in `current`, werden die Zeilen verschoben, und `seen` ist dann `current`; steht er mehrmals da, ist offen, welcher Block gemeint ist (`null`). Ist `seen` kein Stück von `current`, bleibt alles, wie es ist.
+ *  Gehört an die Stelle, an der `getSectionInfo` gelesen wird ({@link placeSection}), nie in einen späteren Schreibschritt: Dort ließe sich eine veraltete ganze Notiz nicht von einem Ausschnitt unterscheiden. */
+export function placeInNote(current: string, seen: string | undefined, from: number, to: number): { from: number; to: number; seen: string | undefined } | null {
+  const same = { from, to, seen };
+  if (seen === undefined) return same;
+  const then = linesOf(seen), now = linesOf(current);
+  while (then.length > to + 1 && then[then.length - 1] === "") then.pop();
+  if (then.length >= now.length || then.length <= to) return same;
+  const at: number[] = [];
+  for (let k = 0; k + then.length <= now.length; k++) if (then.every((line, i) => line === now[k + i])) at.push(k);
+  const [k, second] = at;
+  if (k === undefined) return same;
+  if (second !== undefined) return null;
+  return { from: from + k, to: to + k, seen: current };
+}
+
+/** {@link placeInNote} mit dem Notiztext von jetzt (Editor vor Platte), für den Aufrufer von `getSectionInfo`. Das Ergebnis geht so in {@link BlockLocation} oder {@link replaceLines}.
+ *  `null`: Der Ausschnitt steht mehrmals da. Lässt sich die Notiz nicht lesen, bleibt alles, wie es ist; der Schreiber sagt dann, warum. */
+export async function placeSection(ports: WritePorts, path: string, info: { lineStart: number; lineEnd: number; text?: string | undefined }): Promise<{ lineStart: number; lineEnd: number; seen: string | undefined } | null> {
+  let now: string;
+  try {
+    now = ports.editorFor(path)?.getValue() ?? (await ports.vault.read(path));
+  } catch {
+    return { lineStart: info.lineStart, lineEnd: info.lineEnd, seen: info.text };
+  }
+  const at = placeInNote(now, info.text, info.lineStart, info.lineEnd);
+  return at && { lineStart: at.from, lineEnd: at.to, seen: at.seen };
+}
+
 type Ends = (first: string, last: string, atEnd: boolean) => boolean;
 
 /** Die Anfangszeilen, an denen der Block `block` in `lines` steht. `ends` prüft die erste und die letzte Zeile, dazwischen zählt der Text ohne Einzug und Zeichen davor. */
@@ -221,11 +252,20 @@ function decided(current: string, next: string | null, unclear: () => boolean): 
   return { outcome: "ok", next };
 }
 
-/** Ergebnis von `editAtomic` in die Zusage der Schreiber uebersetzen: Fehler des Schreibens kommen unveraendert an, eine nicht mehr passende Stelle ist `BlockChangedError`. */
-function settle(r: EditResult<BlockVerdict>): void {
+/** Schreiben mit Bestätigung: `edit` ist `editConfirmed`, `unsaved` der Fehler, wenn die Änderung nicht in der Datei steht. Der eine Wert dafür ist `CONFIRMED` (`../obsidian/edit-note`). */
+export interface BlockConfirm {
+  edit<T>(ports: WritePorts, path: string, decide: (text: string) => EditDecision<T>): Promise<EditResult<T>>;
+  unsaved(path: string): Error;
+}
+
+/** Schreibt und übersetzt das Ergebnis in die Zusage der Schreiber: Fehler des Schreibens kommen unveraendert an, eine nicht mehr passende Stelle ist `BlockChangedError`, mit `confirm` ist auch
+ *  „nicht gesichert“ ein Fehler. */
+async function write(ports: WritePorts, path: string, decide: (text: string) => EditDecision<BlockVerdict>, confirm: BlockConfirm | undefined): Promise<void> {
+  const r = await (confirm === undefined ? editAtomic(ports, path, decide, { persistWaitMs: 0 }) : confirm.edit(ports, path, decide));
   if (r.kind === "error") throw r.error;
   if (r.outcome === "changed") throw new BlockChangedError();
   if (r.outcome === "ambiguous") throw new BlockAmbiguousError();
+  if (confirm !== undefined && !r.persisted) throw confirm.unsaved(path);
 }
 
 /** Die Entscheidung über einen neuen Rumpf, gegen den Text, über den geschrieben wird. */
@@ -251,16 +291,10 @@ export async function writeBlockBody(
   loc: BlockLocation,
   expectedBody: string,
   nextBody: string,
+  confirm?: BlockConfirm,
 ): Promise<void> {
-  settle(
-    await editAtomic<BlockVerdict>(
-      ports,
-      loc.path,
-      // Geprueft wird gegen den Text, ueber den geschrieben wird (Z1): kein Fenster zwischen Pruefen und Schreiben.
-      (content) => decideBody(content, loc, expectedBody, nextBody),
-      { persistWaitMs: 0 },
-    ),
-  );
+  // Geprueft wird gegen den Text, ueber den geschrieben wird (Z1): kein Fenster zwischen Pruefen und Schreiben.
+  await write(ports, loc.path, (content) => decideBody(content, loc, expectedBody, nextBody), confirm);
 }
 
 /** Ganze Zeilen `from..to` (0-basiert, inklusive) ersetzen — fürs Umwandeln Block ↔ Datei,
@@ -278,10 +312,13 @@ export async function replaceLines(
   expected: string,
   replacement: string,
   seen?: string,
+  confirm?: BlockConfirm,
 ): Promise<void> {
-  settle(await editAtomic<BlockVerdict>(ports, path, (current) => decided(current, replaceLinesIfUnchanged(current, from, to, expected, replacement), () => {
-    const lines = linesOf(current);
-    const [first, last] = [bare(lines[from] ?? ""), bare(lines[to] ?? "")];
-    return unsure(seen, lines, from, to, (a, b) => a === first && b === last);
-  }), { persistWaitMs: 0 }));
+  await write(ports, path, (current) => {
+    return decided(current, replaceLinesIfUnchanged(current, from, to, expected, replacement), () => {
+      const lines = linesOf(current);
+      const [first, last] = [bare(lines[from] ?? ""), bare(lines[to] ?? "")];
+      return unsure(seen, lines, from, to, (a, b) => a === first && b === last);
+    });
+  }, confirm);
 }

@@ -1,15 +1,16 @@
-// vendored from obsidian-kit@0.171.2, src/pure/edit-confirmed.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/pure/edit-confirmed.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // `editAtomic` und `swapNote` für Aufrufer, die danach einen Erfolg melden. `persisted` heißt dort „auf der Platte steht genau der geschriebene Text“: Wer weitertippt, während Obsidian sichert, macht es falsch,
 // obwohl die Änderung längst in der Notiz steht, und der Aufrufer wartet die volle Frist. Hier zählt die Änderung selbst (`changeStands`): `persisted` ist wahr, sobald sie auf der Platte steht, auch neben
 // weiter Getipptem. Bleibt es falsch, hat Obsidian nicht gesichert (Platte voll, keine Rechte) oder die geänderten Zeilen sind inzwischen andere; dann ist es kein Erfolg.
 // Auch wenn nichts zu schreiben ist, zählt die Platte: Der offene Editor kann den Text schon tragen, ohne dass er gesichert ist (eben getippt, oder das Sichern des ersten Versuchs ist gescheitert). Dann wird
 // jetzt gesichert, und `persisted` sagt, ob es gelang. Ohne das meldete der zweite Versuch „nichts zu tun“, während die Platte noch den alten Text trägt (Review-Urteil 73, Welle 50).
 // Kein falscher Erfolg, aber falsche Fehlschläge sind möglich, wenn zugleich getippt wird: bei verschobenen Zeilen, reinen Leerzeilen und mitten in einer geänderten Zeile.
-// Dauer im Normalfall: ein Lesen, ein Sichern, ein Lesen. Nur wenn das Sichern scheitert, die Frist (`persistWaitMs`, Vorgabe 3 s).
+// Dauer im Normalfall: ein Lesen, ein Sichern, ein Lesen. Nur wenn das Sichern scheitert, die Frist (`persistWaitMs`, Vorgabe 3 s). Antwortet die Platte gar nicht mehr, endet jedes Lesen und
+// Sichern nach 10 s (`inTime`), das Ergebnis kommt dann nach höchstens einer halben Minute als „nicht gesichert“.
 // Ports ohne `save` (Nachbauten, ältere Träger) können darüber nichts sagen; dort gilt ein Schreiben als gesichert, und es wird nicht gewartet.
 import { diffLines, groupHunks, type Hunk } from "./diff";
 import type { WritePorts } from "./block-writer";
-import { defaultSleep, editAtomic, plainNoteText, swapNote, type EditDecision, type EditOptions, type EditResult, type SwapResult } from "./note-edit";
+import { defaultSleep, editAtomic, inTime, plainNoteText, saveNow, swapNote, type EditDecision, type EditOptions, type EditResult, type SwapResult } from "./note-edit";
 
 const WAIT_MS = 3000;
 const POLL_MS = 50;
@@ -40,6 +41,73 @@ const MAX_CELLS = 2_000_000;
  *  Ersetzungen weitergeschrieben werden kann. `false` heißt „nicht nachweisbar“, etwa wenn jemand mitten in einer geänderten Zeile weitergeschrieben hat. */
 export function changeStands(text: string, before: string, next: string): boolean {
   const now = plainNoteText(text), was = plainNoteText(before), want = plainNoteText(next);
+  if (stands(now, was, want)) return true;
+  // Obsidians Tabellen-Editor richtet beim Sichern die Spalten neu aus und trägt erst dann ein, was in der offenen Zelle getippt wurde, auch in eine geänderte Zeile (gemessen in 1.16.2).
+  const wasRows = evenRows(was), wantRows = evenRows(want);
+  // Eine Änderung, die nur aus Abständen besteht, bleibt wörtlich verlangt.
+  if (wasRows === wantRows) return false;
+  return stands(evenRows(now), wasRows, wantRows) || tablesStand(now, was, want);
+}
+
+const TABLE_LINE = /^[ \t]*(?:>[ \t]*)*\|/;
+
+/** Die Zellen einer Tabellenzeile ohne Füll-Leerzeichen, in der Trennzeile mit einem Strich je Spalte. */
+function cellsOf(line: string): string[] {
+  // Ein maskierter Strich (`\\|`) trennt keine Zelle. Ohne Lookbehind (iOS vor 16.4).
+  const parts: string[] = [];
+  for (const piece of line.split("|")) {
+    if (parts[parts.length - 1]?.endsWith("\\")) parts.push(`${parts.pop() ?? ""}|${piece}`);
+    else parts.push(piece);
+  }
+  const cells = parts.map((cell) => cell.trim());
+  return /^[\s>|:-]*$/.test(line) ? cells.map((cell) => cell.replace(/-+/g, "-")) : cells;
+}
+
+/** Tabellenzeilen ohne die Ausrichtung; alle anderen Zeilen unverändert. */
+function evenRows(text: string): string {
+  return text.split("\n").map((line) => (TABLE_LINE.test(line) ? cellsOf(line).join("|") : line)).join("\n");
+}
+
+/** Die Tabellen und der Text darum, in dem jede Tabelle als eine Zeile `|` steht. */
+function apart(text: string): { rest: string; tables: string[][][] } {
+  const rest: string[] = [], tables: string[][][] = [];
+  let open: string[][] | null = null;
+  for (const line of text.split("\n")) {
+    if (!TABLE_LINE.test(line)) {
+      rest.push(line);
+      open = null;
+      continue;
+    }
+    if (open === null) {
+      tables.push((open = []));
+      rest.push("|");
+    }
+    open.push(cellsOf(line));
+  }
+  return { rest: rest.join("\n"), tables };
+}
+
+/** Jede geänderte Zelle für sich, an ihrem Platz (Tabelle, Zeile, Spalte): Der neue Wert steht darin und der alte nicht mehr, außer er steckt im neuen. So zählt nichts, was anderswo getippt wurde.
+ *  Haben die Tabellen nicht überall dieselbe Form, ist die Antwort nein. */
+function tablesStand(now: string, was: string, want: string): boolean {
+  const n = apart(now), w = apart(was), x = apart(want);
+  const shape = (tables: string[][][]): string => JSON.stringify(tables.map((rows) => rows.map((cells) => cells.length)));
+  if (shape(n.tables) !== shape(x.tables) || shape(w.tables) !== shape(x.tables)) return false;
+  let proven = false;
+  for (const [t, rows] of x.tables.entries()) {
+    for (const [r, cells] of rows.entries()) {
+      for (const [c, value] of cells.entries()) {
+        const old = w.tables[t]?.[r]?.[c] ?? "", here = n.tables[t]?.[r]?.[c] ?? "";
+        if (old === value) continue;
+        if (!here.includes(value) || (old !== "" && !value.includes(old) && here.includes(old))) return false;
+        proven = true;
+      }
+    }
+  }
+  return w.rest === x.rest ? proven : stands(n.rest, w.rest, x.rest);
+}
+
+function stands(now: string, was: string, want: string): boolean {
   if (now === want) return true;
   const a = was.split("\n"), b = want.split("\n");
   const max = Math.min(a.length, b.length);
@@ -62,7 +130,7 @@ async function onDisk(ports: WritePorts, path: string, before: string, next: str
   const limit = opts.persistWaitMs ?? WAIT_MS;
   try {
     for (let waited = 0; ; waited += POLL_MS) {
-      if (changeStands(await ports.vault.read(path), before, next)) return true;
+      if (changeStands(await inTime(ports.vault.read(path)), before, next)) return true;
       if (waited >= limit) return false;
       await sleep(POLL_MS);
     }
@@ -78,9 +146,9 @@ export async function isOnDisk(ports: WritePorts, path: string, text: string, op
   try {
     const editor = ports.editorFor(path);
     if (editor === null) return true;
-    const disk = await ports.vault.read(path);
+    const disk = await inTime(ports.vault.read(path));
     if (plainNoteText(disk) === plainNoteText(text)) return true;
-    try { await ports.save(path, editor); } catch { /* sagt onDisk */ }
+    await saveNow(ports, path, editor);
     return await onDisk(ports, path, disk, text, opts);
   } catch {
     return false;

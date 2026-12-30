@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/obsidian/llm-connection.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/obsidian/llm-connection.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die LLM-Anbindung eines Fachplugins als EINE Komposition: Endpunkt-Quelle (Manager oder lokale
  *  Liste mit Schlüsselbund), gemerkte Auflösung, Modellliste, Anfrage-Parameter je Modus, Client mit
  *  Transport und Fristen, Prüfung der Antwort und beide Settings-Abschnitte.
@@ -62,10 +62,10 @@ import { type EndpointConfig } from "../kit/endpoint_config";
 import { createModelListCache, type ModelListResult } from "../kit/model-list-cache";
 import {
   checkResponse, mapTruncated, overrideDroppedDeviation, resolveRequestParams, responseFactsOf, thinkingFor, DEFAULT_REQUEST_SETTINGS,
-  type BackendId, type Deviation, type FamilyKey, type ModeId, type RequestSettings, type ResponseFacts, type ThinkingLevel, type TruncatedPolicy,
+  type BackendId, type Deviation, type FamilyKey, type ModeId, type RequestSettings, type ResponseFacts, type ThinkingContext, type ThinkingLevel, type TruncatedPolicy,
 } from "../kit/sampling-profiles";
 import {
-  endpointKeyOf, resolveEndpointSource, describeModel, sanitizeChoice, type Capability, type EndpointChoice, type EndpointSourceResult, type ModelBarEndpoint, type ShortcutTransportConfig,
+  endpointKeyOf, resolveEndpointSource, describeModel, sanitizeChoice, managerProfile, type Capability, type EndpointChoice, type EndpointSourceResult, type ModelBarEndpoint, type ShortcutTransportConfig,
 } from "../kit/endpoint-source";
 import {
   createChatClient, JIT_FIRST_CHUNK_TIMEOUT_MS, DEFAULT_IDLE_TIMEOUT_MS,
@@ -273,6 +273,10 @@ export interface LlmConnection {
    *  (image-to-markdown blendet reine Textmodelle aus, sein PDF-Weg schickt aber nur Text). */
   models(opts?: { force?: boolean; unfiltered?: boolean }): Promise<ModelListResult>;
   source(): RequestSectionState;
+  /** Profil und Modellname, von denen die Denkstufe abhängt: an `thinkingFor(request, mode, …)` und `withThinkingLevel(request, mode, level, …)` durchreichen, sonst zeigt die
+   *  Modellzeile nicht die Stufe, die gesendet wird. Gilt für die ausstehende Wahl von `setModel`, sonst für `source()`. `model`: eine Aufgabe mit eigenem Modell
+   *  (vault-rag Smart Apply) nennt ihres; leer wie weggelassen. */
+  thinkingContext(model?: string): ThinkingContext;
   complete(req: CompleteRequest, handlers?: CompleteHandlers): Promise<LlmResult>;
   /** Ohne `strings` gelten die englischen Default-Texte; `{ lang: "de" }` die deutschen, ein Teil-Bündel
    *  überlagert den Default Feld für Feld (`LLM_CONNECTION_STRINGS_EN/DE`). */
@@ -521,7 +525,23 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
       ...(r.defaultModel ? { defaultModel: r.defaultModel } : {}),
       ...(r.transport ? { transport: r.transport } : {}),
       ...(r.reason ? { reason: r.reason } : {}),
+      ...profilePart(r),
     };
+  }
+  /** Das Profil wird bei jedem Lesen frisch beim Manager gefragt: eine Änderung dort gilt ohne neue Auflösung. */
+  function profilePart(r: Pick<EndpointSourceResult, "kind" | "model" | "sentModel">): Pick<RequestSectionState, "profile"> {
+    const profile = r.kind === "manager" ? managerProfile(findEndpointManager(o.app), r.model, r.sentModel) : undefined;
+    return profile ? { profile } : {};
+  }
+  function thinkingContext(model?: string): ThinkingContext {
+    const chosen = model || pendingModel || "";
+    if (chosen !== "" && shown) {
+      const d = describeModel(chosen, shown.models);
+      return { model: d.sentModel, ...profilePart({ kind: shown.kind, model: chosen, sentModel: d.sentModel }) };
+    }
+    const s = source();
+    const wire = s.sentModel || s.model;
+    return { ...(wire ? { model: wire } : {}), ...(s.profile ? { profile: s.profile } : {}) };
   }
 
   // ── Modellwahl eines Panels ────────────────────────────────────────────────────────────────
@@ -619,6 +639,9 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
       const { displayFamily: _drop, ...rest } = resolved0;
       src = { ...rest, model: wanted, family: d.family, familySource: d.familySource, sentModel: d.sentModel, ...(d.displayFamily ? { displayFamily: d.displayFamily } : {}) };
     }
+    // Das Profil gehört zum Modell dieses Aufrufs (auch zu einem eigenen Modell je Aufruf) und wird frisch gefragt.
+    const { profile: _stale, ...without } = src;
+    src = { ...without, ...profilePart(src) };
     const fail = (kind: "no-endpoint", detail: string, extra: Pick<NoEndpointResult, "reason" | "transport"> = {}): LlmResult => {
       const now = clock.now();
       return { ok: false, kind, detail, ...extra, partial: "", reasoning: "", timing: { startedAt: now, endedAt: now }, redactions: 0, facts: null, deviations: [], source: src };
@@ -634,7 +657,9 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
 
     const mode = h.mode ?? o.mode;
     const settings = o.getSettings().request ?? DEFAULT_REQUEST_SETTINGS;
-    const thinking = h.thinking ?? thinkingFor(settings, mode);
+    const wire = src.sentModel || src.model;
+    const thinkingContextNow: ThinkingContext = { ...(wire ? { model: wire } : {}), ...(src.profile ? { profile: src.profile } : {}) };
+    const thinking = h.thinking ?? thinkingFor(settings, mode, thinkingContextNow);
     const famKey: FamilyKey = src.family ?? "unknown";
     const budget = maxTokensFor(mode);
     const wantStream = h.stream ?? o.stream;
@@ -646,6 +671,7 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
       // Ohne Stream (code-kit 0.66.0): die Reserve von xhigh und max rechnet wie high (16000, nicht 64000), sonst läuft die Anfrage ins Zeitlimit.
       ...(wantStream !== undefined ? { stream: wantStream } : {}),
       overrides: settings.overrides[mode]?.[famKey] ?? {},
+      ...(src.profile ? { profile: src.profile } : {}),
     });
     // Werte je Aufruf, die das Profil nicht annimmt (Claude: temperature), gehen nicht raus und werden gemeldet.
     const call = splitCallOverrides(h.overrides, { family: src.family, backend: src.backend });
@@ -654,7 +680,7 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
     const dropNotice: Deviation[] = dropped ? [dropped] : [];
     // Ein Aufruf mit eigenem Modell oder eigener Denkstufe gehört nicht zur eingestellten Anfrage: die Ansicht „Anfrage“ (Werte und Abweichungen) bleibt, gemeldet wird trotzdem.
     const own = (h.model !== undefined && h.model !== "" && h.model !== (pendingModel ?? resolved0.model))
-      || (h.thinking !== undefined && h.thinking !== thinkingFor(settings, mode));
+      || (h.thinking !== undefined && h.thinking !== thinkingFor(settings, mode, thinkingContextNow));
     if (!own) session.recordRequest(params);
     const how = { notice: h.notices !== false, ...(own ? { record: false } : {}) };
     session.report(dropNotice, how);
@@ -756,7 +782,7 @@ function createChatConnection(o: LlmConnectionOptions): LlmConnection {
   }
 
   return {
-    resolve, invalidate, models, source, complete, renderSettings, setModel, modelInUse,
+    resolve, invalidate, models, source, thinkingContext, complete, renderSettings, setModel, modelInUse,
     endpoints, activeEndpointId, endpointKey, modelsOf, choice, setChoice, subscribe,
     hideSettings: () => { settingsCache.clear(); plumbing.modelContext.clear(); },
     session,

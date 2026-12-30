@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/pure/note-edit.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/pure/note-edit.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: vault-rag `src/note_edit.ts` (Welle 34, Minion rag2; Wunsch ans Kit über das Bibliothek-Gate), aufgenommen in Welle 35. Gegenüber der Vorlage geändert, jeweils mit Grund:
 // (1) Ergebnis mit `changed`, `via`, `persisted` und dem gefangenen Fehler (Z5), (2) ein Wurf von `decide` lehnt das Promise ab, auf beiden Wegen (Z6; die Vorlage meldete ihn auf dem
 // Vault-Weg als `not-found`), (3) Optionen statt einer Zahl, mit einsetzbarem Zeitgeber, (4) `swapNote` vergleicht ohne BOM und mit `\r\n` als `\n` und schreibt in den Zeilenenden der Notiz
@@ -202,13 +202,25 @@ export function sameNoteText(a: string, b: string): boolean { return plainNoteTe
 /** Vorgabe für `opts.sleep`. */
 export const defaultSleep = (ms: number): Promise<void> => new Promise<void>((resolve) => { window.setTimeout(resolve, ms); });
 
+/** So lange wird höchstens auf ein einzelnes Lesen oder Sichern gewartet (ms), wie in `note-settled`. */
+const DISK_LIMIT_MS = 10_000;
+
+/** `work`, aber nicht länger als die Frist: Antwortet die Platte nicht mehr (ein Netzlaufwerk, das weg ist), käme sonst nie eine Meldung, und ein Lauf über viele Notizen bliebe stehen. Dann wirft es; was
+ *  begonnen hat, läuft weiter. Ohne Zeitgeber (Skripte, Tests in Node) gibt es keine Frist. */
+export async function inTime<T>(work: Promise<T>): Promise<T> {
+  if (typeof window === "undefined" || typeof window.setTimeout !== "function") return work;
+  let timer = 0;
+  const late = new Promise<never>((_resolve, reject) => { timer = window.setTimeout(() => { reject(new Error("the disk did not answer in time")); }, DISK_LIMIT_MS); });
+  try { return await Promise.race([work, late]); } finally { window.clearTimeout(timer); }
+}
+
 /** Wartet, bis die Datei auf der Platte `next` trägt, höchstens `maxMs`. `true` = sie trägt es. */
 async function waitPersisted(ports: WritePorts, path: string, next: string, maxMs: number, sleep: (ms: number) => Promise<void>): Promise<boolean> {
   if (!(maxMs > 0)) return false;
   const want = plainNoteText(next);
   let waited = 0;
   for (;;) {
-    try { if (plainNoteText(await ports.vault.read(path)) === want) return true; } catch { return false; }
+    try { if (plainNoteText(await inTime(ports.vault.read(path))) === want) return true; } catch { return false; }
     if (waited >= maxMs) return false;
     const step = Math.min(POLL_MS, maxMs - waited);
     try { await sleep(step); } catch { return false; }
@@ -248,9 +260,10 @@ function holding(ports: WritePorts, path: string, before: string, after: string)
   return message === null ? null : { kind: "error", reason: "busy", error: new NoteFieldError(path, message) };
 }
 
-/** Sichert, was eben in den Editor geschrieben wurde. Ein Fehler zählt hier nicht: Ob der Text auf der Platte steht, sagt `persisted`. */
-async function saving(ports: WritePorts, path: string, editor: EditorHandle): Promise<void> {
-  try { await ports.save?.(path, editor); } catch { /* Obsidian meldet den Fehler selbst */ }
+/** Sichert, was eben in den Editor geschrieben wurde. Wirft nie: Ob der Text auf der Platte steht, sagt danach das Lesen, einen Fehler meldet Obsidian selbst. Wartet höchstens die Frist von `inTime`. */
+export async function saveNow(ports: WritePorts, path: string, editor: EditorHandle): Promise<void> {
+  if (ports.save === undefined) return;
+  try { await inTime(ports.save(path, editor)); } catch { /* siehe oben */ }
 }
 
 const busyError = (ports: WritePorts, path: string): NoteBusyError => new NoteBusyError(path, ports.busyText?.(path));
@@ -308,7 +321,7 @@ async function editIn<T>(ports: WritePorts, path: string, decide: (text: string)
       }
     } catch (error) { return { kind: "error", reason: "write-failed", error }; }
     const wait = opts.persistWaitMs ?? DEFAULT_PERSIST_WAIT_MS;
-    const saved = saving(ports, path, source.editor);
+    const saved = saveNow(ports, path, source.editor);
     if (wait > 0) await saved;
     const persisted = await waitPersisted(ports, path, d.next, wait, opts.sleep ?? defaultSleep);
     return { kind: "done", outcome: d.outcome, changed: true, via: "editor", persisted };

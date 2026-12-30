@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/obsidian/note-flush.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/obsidian/note-flush.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Vor dem Lesen und Schreiben an der Platte (Stand sichern, Lauf zurückholen): Die Platte trägt, was die Person sieht. Obsidian sichert Getipptes erst nach rund 2 s, und wer solange die Platte liest,
 // sichert einen alten Stand; wer sie dann überschreibt, verliert seine Änderung ans nächste Sichern. Gemessen im Nachbau `tests/helpers/ports` (Obsidian 1.16.2), Tests: `note-flush`.
 // Wer eine Notiz über `editNote`, `editAtomic`, `swapNote` oder `readNoteText` liest und schreibt, braucht das nicht: Dort gilt der offene Editor. Wer vor `editNote` ein Vorabbild von der Platte nimmt,
@@ -6,7 +6,7 @@
 import { MarkdownView, type App } from "obsidian";
 import { NoteBusyError, sameNoteText } from "../kit/note-edit";
 import { NoteNotSavedError } from "./edit-note";
-import { noteQuiet, saveSeen } from "./note-settled";
+import { editingEmbeds, noteQuiet, saveSeen } from "./note-settled";
 import { noteBusyText } from "./write-ports";
 
 /** So oft wird höchstens gewartet und gesichert. */
@@ -21,6 +21,8 @@ function isUnsaved(view: MarkdownView): boolean {
 /** Die Ansicht der Notiz `path` mit ungesichertem Text. */
 const unsavedView = (app: App, path: string): MarkdownView | undefined => app.workspace.getLeavesOfType("markdown").map((leaf) => leaf.view)
   .find((view): view is MarkdownView => view instanceof MarkdownView && view.file?.path === path && isUnsaved(view));
+/** Die Canvas-Karte oder Seitenvorschau der Notiz `path` mit ungesichertem Text. */
+const unsavedEmbed = (app: App, path: string) => editingEmbeds(app, path).find((e) => e.dirty === true);
 
 /** Sichert erst, wenn die Ansicht den Stand der Platte kennt, sonst überschriebe sie eine frische Änderung eines anderen Plugins (`saveSeen`). Führt sie `lastSavedData` nicht, sichert sie gleich: Hier
  *  muss der Text auf die Platte. */
@@ -38,11 +40,11 @@ export async function flushNote(app: App, path: string): Promise<boolean> {
       if (!(await busy)) throw new NoteBusyError(path, noteBusyText(path));
       continue;
     }
-    const unsaved = unsavedView(app, path);
-    if (unsaved === undefined) return wrote;
+    const unsaved = unsavedView(app, path), embed = unsavedEmbed(app, path);
+    if (unsaved === undefined && embed === undefined) return wrote;
     wrote = true;
-    try { await saveNow(app, unsaved); } catch (error) { throw new NoteNotSavedError(path, error); }
+    try { await (unsaved === undefined ? embed!.save(embed!.editor.getValue(), true) : saveNow(app, unsaved)); } catch (error) { throw new NoteNotSavedError(path, error); }
   }
-  if (noteQuiet(app, path) !== null || unsavedView(app, path) !== undefined) throw new NoteBusyError(path, noteBusyText(path));
+  if (noteQuiet(app, path) !== null || unsavedView(app, path) !== undefined || unsavedEmbed(app, path) !== undefined) throw new NoteBusyError(path, noteBusyText(path));
   return wrote;
 }

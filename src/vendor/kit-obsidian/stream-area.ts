@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/obsidian/stream-area.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/obsidian/stream-area.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Streaming-Antwortbereich (UI-STANDARD §8): der Bereich, in dem eine laufende
  * LLM-Antwort sichtbar wird — Gedankenblock, fertiger Text, laufender Absatz,
@@ -397,6 +397,8 @@ export const STREAM_AREA_CSS = `
 /* Rollt der Wirt selbst, ist der Body KEIN eigener Scroll-Container — sonst entstuende
    ein zweiter Rollbereich im ersten. Wird per Wurzelklasse geschaltet, nicht vom Consumer. */
 .okit-stream--host-scroll .okit-stream-body { flex: 0 0 auto; min-height: auto; overflow-y: visible; }
+/* Obsidian stellt in Seitenleisten das Markieren ab; Antwort und Denktext lassen sich sonst nicht kopieren. */
+.okit-stream-body, .okit-stream-reasoning > pre { user-select: text; }
 .okit-stream-block > :first-child { margin-top: 0; }
 .okit-stream-block > :last-child { margin-bottom: 0; }
 /* Abstand zwischen zwei Absatzblöcken (Aufgabe aus kuro-gamification, Welle 26: ohne ihn klebten die Absätze einer Antwort aneinander, weil jedem Block der erste und letzte Rand genommen wird). */

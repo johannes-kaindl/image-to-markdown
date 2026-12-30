@@ -1,10 +1,11 @@
-// vendored from obsidian-kit@0.171.2, src/obsidian/note-settled.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/obsidian/note-settled.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Steht die Notiz noch fertig geladen in ihrer Ansicht? Wer nach einem `await` (Anhang geschrieben, Anfrage beantwortet) in den Editor schreibt, fragt das zuerst.
 // Gelesen an Obsidian 1.16.2: Beim Wechsel sichert die Ansicht erst die alte Notiz und leert dann den Editor, und bis dahin nennt `view.file` noch die alte. Wer in dieser Zeit einfügt, verliert den Text
 // ohne Meldung, und Obsidian reicht den geleerten oder fremden Editorinhalt an andere Ansichten der neuen Notiz weiter, die ihn sichern. `view.file` und `getMode()` allein genügen deshalb nicht.
 // Herkunft: local-image-generator (Welle 50, Review-Urteil 51, bild-1 und bild-7).
 
-import { MarkdownView, type App, type TFile } from "obsidian";
+import { FileView, MarkdownView, TFile, type App, type Editor } from "obsidian";
+import { mainMarkdownView } from "./main-markdown-view";
 
 const ROUNDS = 20;
 
@@ -53,6 +54,71 @@ export async function saveSeen(app: App, view: MarkdownView): Promise<void> {
   }
 }
 
+/** Ist in `view` eine Tabellenzelle zum Tippen offen? Obsidian setzt dafür einen kleinen Editor in die Tabelle. Eine Ansicht, die sich nicht befragen lässt (Nachbau in einem Test), hat keine: Daran darf kein Schreiben scheitern. */
+export const cellOpen = (view: { containerEl?: Partial<ParentNode> }): boolean => (view.containerEl?.querySelector?.(".cm-table-widget .cm-editor") ?? null) !== null;
+
+/** Wer zuerst sichert, wenn ein Bereich ungesichert ist: der, in dem getippt wird (offene Tabellenzelle, sonst der zuletzt benutzte im Bearbeitungsmodus), auch wenn er selbst gesichert ist; sein Stand ist der neueste.
+ *  Sonst der erste ungesicherte. Sichert ein anderer zuerst, lädt der Tippende dessen Stand nach: Seine offene Zelle geht zu, und was man weitertippt, kommt nirgends an; ohne Zelle mischt Obsidian Gleiches doppelt
+ *  hinein (gemessen in 1.16.2 im eigenen Fenster, Welle 50). Wer in `done` schon gesichert hat und seither wieder ungesichert ist (weitergetippt), ist noch einmal dran. */
+function saveFirst(app: App, open: OpenNote[], done: ReadonlySet<MarkdownView>): OpenNote | undefined {
+  const unsaved = open.find((o) => o.unsaved);
+  if (unsaved === undefined || open.length === 1) return unsaved;
+  const rest = open.filter((o) => (!done.has(o.view) || o.unsaved) && o.view.getMode() === "source");
+  const used = mainMarkdownView(app)?.view;
+  return rest.find((o) => cellOpen(o.view)) ?? rest.find((o) => o.view === used) ?? unsaved;
+}
+
+/** Eine Einbettung, in der eine Notiz ohne Reiter bearbeitet wird: Canvas-Karte oder Seitenvorschau. Was hier steht, steht nicht in Obsidians Typen. `save(text, true)` schreibt die Datei. */
+export interface EditingEmbed { editor: Editor; dirty?: unknown; subpath?: unknown; save(text: string, now: boolean): Promise<void> }
+
+/** Die Einbettungen der Notiz `path` im Bearbeitungsmodus: die Karten aller Canvas-Blätter und `activeEditor` (nur darüber ist die Seitenvorschau zu finden). Sie sichern erst 2 s nach dem Tippen ihren ganzen
+ *  Text und laden bis dahin nichts nach: Ein `vault.process` an ihnen vorbei ist danach weg (20 von 20 Mal, gemessen in 1.16.2, Welle 50). */
+export function editingEmbeds(app: App, path: string): EditingEmbed[] {
+  const found = new Set<unknown>([app.workspace.activeEditor]);
+  for (const leaf of app.workspace.getLeavesOfType("canvas")) {
+    const { canvas } = leaf.view as { canvas?: { nodes?: Map<string, { child?: unknown }> } };
+    for (const node of canvas?.nodes?.values() ?? []) found.add(node.child);
+  }
+  return [...found].filter((e): e is EditingEmbed => {
+    // Keine Ansicht mit Datei, auch keine fremde: `save(true)` leert eine `TextFileView`.
+    if (e === null || typeof e !== "object" || e instanceof FileView) return false;
+    const { file, editor, save } = e as { file?: { path?: unknown } | null; editor?: unknown; save?: unknown };
+    return file?.path === path && typeof editor === "object" && editor !== null && typeof save === "function";
+  });
+}
+
+/** Die Einbettung, in deren Editor geschrieben wird, wenn kein Reiter die Notiz im Bearbeitungsmodus zeigt: eine mit der ganzen Notiz, zuerst eine ungesicherte. Eine Karte mit nur einem Abschnitt hat nicht
+ *  den Text der Notiz im Editor. */
+export function embedTarget(app: App, path: string): EditingEmbed | undefined {
+  const whole = editingEmbeds(app, path).filter((e) => !e.subpath);
+  return whole.find((e) => e.dirty === true) ?? whole[0];
+}
+
+/** Ungesicherte Einbettungen, an deren Editor das Schreiben vorbeigeht: Sie sichern vorher, sonst legen sie danach den alten Text darüber. */
+function unsavedEmbeds(app: App, path: string): EditingEmbed[] {
+  const target = inSourceTab(app, path) ? undefined : embedTarget(app, path);
+  return editingEmbeds(app, path).filter((e) => e !== target && e.dirty === true);
+}
+
+type Cache = { isCacheClean?: () => boolean; onCleanCache?: (done: () => void) => void };
+const inSourceTab = (app: App, path: string): boolean => app.workspace.getLeavesOfType("markdown").some(({ view }) => view instanceof MarkdownView && view.file?.path === path && view.getMode() === "source");
+
+/** Eine Einbettung erfährt den Stand der Datei erst über den Metadaten-Index. Steht dort noch ihr eigenes Sichern aus, hält sie es nach unserem Schreiben für einen fremden Stand, lädt den alten Text nach und
+ *  nimmt den neuen nicht mehr an (2 von 20 Mal, gemessen in 1.16.2, Welle 50). Wahr, solange das Schreibziel eine Einbettung ist und noch eine Meldung kommen kann. `saving` und der Cache stehen nicht in Obsidians Typen. */
+function behind(app: App, path: string): boolean {
+  if (inSourceTab(app, path) || embedTarget(app, path) === undefined) return false;
+  const saving = (app.vault.getAbstractFileByPath(path) as { saving?: unknown } | null)?.saving;
+  return (typeof saving === "number" && saving > 0) || (app.metadataCache as Cache | undefined)?.isCacheClean?.() === false;
+}
+
+/** Wartet, bis das laufende Sichern geschrieben und der Index fertig ist. */
+async function caughtUp(app: App, path: string): Promise<void> {
+  const file = app.vault.getAbstractFileByPath(path);
+  if (file instanceof TFile) await app.vault.read(file);
+  const cache = app.metadataCache as Cache;
+  await new Promise<void>((done) => { if (cache.onCleanCache) cache.onCleanCache(done); else done(); });
+}
+
 /** So lange wird höchstens gewartet (ms), auch wenn ein Lesen oder Sichern gar nicht zurückkommt. */
 const QUIET_LIMIT_MS = 10_000;
 
@@ -76,10 +142,10 @@ function openNotes(app: App, path: string): OpenNote[] {
 
 const quiet = (open: OpenNote[]): boolean => !open.some((o) => o.busy || o.unsaved);
 
-/** `null`, wenn keine Ansicht der Notiz `path` lädt, sichert oder wechselt; sonst das Warten darauf: `true` = ruhig, `false` = kam nicht zur Ruhe, dann nichts schreiben.
+/** `null`, wenn keine Ansicht der Notiz `path` lädt, sichert oder wechselt und keine Einbettung am Schreibziel vorbei Ungesichertes trägt; sonst das Warten darauf: `true` = ruhig, `false` = kam nicht zur Ruhe, dann nichts schreiben.
  *  Steht die Notiz in mehreren Bereichen, wird ungesicherter Text dabei zuerst gesichert. */
 export function noteQuiet(app: App, path: string, limitMs = QUIET_LIMIT_MS): Promise<boolean> | null {
-  if (quiet(openNotes(app, path))) return null;
+  if (quiet(openNotes(app, path)) && unsavedEmbeds(app, path).length === 0 && !behind(app, path)) return null;
   return new Promise<boolean>((resolve) => {
     const timer = window.setTimeout(() => { resolve(false); }, limitMs);
     void untilQuiet(app, path).catch(() => false).then((done) => { window.clearTimeout(timer); resolve(done); });
@@ -87,12 +153,15 @@ export function noteQuiet(app: App, path: string, limitMs = QUIET_LIMIT_MS): Pro
 }
 
 async function untilQuiet(app: App, path: string): Promise<boolean> {
+  const saved = new Set<MarkdownView>();
   for (let i = 0; i < ROUNDS; i++) {
+    for (const embed of unsavedEmbeds(app, path)) await embed.save(embed.editor.getValue(), true);
+    if (behind(app, path)) await caughtUp(app, path);
     const open = openNotes(app, path);
-    if (quiet(open)) return true;
+    if (quiet(open) && unsavedEmbeds(app, path).length === 0 && !behind(app, path)) return true;
     // Eine Ansicht nach der anderen, und nie, während eine andere sichert: Jede muss den Stand der vorigen erst nachladen, sonst überschreibt sie ihn.
-    const unsaved = open.some((o) => o.busy) ? undefined : open.find((o) => o.unsaved);
-    if (unsaved !== undefined) await saveSeen(app, unsaved.view);
+    const next = open.some((o) => o.busy) ? undefined : saveFirst(app, open, saved);
+    if (next !== undefined) { saved.add(next.view); await saveSeen(app, next.view); }
     await Promise.all(open.map((o) => noteSettled(app, o.view, o.file)));
   }
   return false;

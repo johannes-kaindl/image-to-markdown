@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/obsidian/chat-transport.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/obsidian/chat-transport.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die zwei Transporte für `chat-client`: `fetch` für den Stream, `requestUrl`/Node für die Anfrage ohne
  *  Stream (Fallback). Beide erfüllen `SseTransport`.
  *
@@ -31,12 +31,18 @@ function namedError(message: string, name: string): Error {
 
 const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
 
+/** Wie eine Meldung den Server nennt: nur der Ursprung. Die Adresse selbst kann Benutzer, Passwort oder Token tragen. */
+function namedServer(url: string): string {
+  const origin = URL.canParse(url) ? new URL(url).origin : "null";
+  return origin === "null" ? "(unreadable-address)" : origin;
+}
+
 export const xhrSseTransport: SseTransport = {
   async postStream(url, body, headers, onChunk, signal) {
     if (signal.aborted) throw namedError("aborted", "AbortError");
     const payload = JSON.stringify(body);
     const allHeaders = { "Content-Type": "application/json", ...headers };
-    const broken = (): Error => (signal.aborted ? namedError("aborted", "AbortError") : namedError(`network error POST ${url}`, "StreamNetworkError"));
+    const broken = (): Error => (signal.aborted ? namedError("aborted", "AbortError") : namedError(`network error POST ${namedServer(url)}`, "StreamNetworkError"));
     let res: Response;
     try {
       res = await window.fetch(url, { method: "POST", headers: allHeaders, body: payload, signal, redirect: "manual" });
@@ -47,7 +53,7 @@ export const xhrSseTransport: SseTransport = {
     if (res.type === "opaqueredirect" || REDIRECT_STATUS.has(res.status)) {
       const status = await postWithoutForeignRedirect(url, payload, allHeaders, onChunk, signal);
       if (status !== null) return status;
-      throw new TransportError("desktop-required", `the server at ${url} answered with a redirect; this device cannot check where it leads, so nothing further was sent. Enter the final address.`);
+      throw new TransportError("desktop-required", `the server at ${namedServer(url)} answered with a redirect; this device cannot check where it leads, so nothing further was sent. Enter the final address.`);
     }
     const reader = res.body?.getReader();
     const decoder = new TextDecoder();

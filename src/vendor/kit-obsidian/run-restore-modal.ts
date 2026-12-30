@@ -1,9 +1,9 @@
-// vendored from obsidian-kit@0.171.2, src/obsidian/run-restore-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/obsidian/run-restore-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Dialog „Lauf zurückholen“ (Welle 42, K-A, Design Runde A, F2). Herkunft: settings-assistant `src/obsidian/restore-modal.ts` (hier im Kit unter `src/apps/settings-assistant/`, bestes Exemplar laut Spec),
 // gehoben mit dem Ablauf aus `apply-service.ts`/`snapshots.ts` (Sicherungslauf davor, `force` nur für angehakte geänderte Dateien, beim ersten Fehler anhalten).
 //
 // - **Eine Zeile je Datei.** Unveränderte Dateien sind angehakt, geänderte, ungeprüfte und seither gelöschte nicht — anhaken heißt bewusst überschreiben (`force`). Der Zustand steht als Text, nie nur als Farbe.
-//   Zeilen, die nie geholt werden dürfen (`taken`, `missing`, `blocked`), haben keinen Haken; ebenso `linked`: das Zurückschieben würde abgewiesen, weil eine verlinkende Notiz kein UTF-8 ist (der Zusatz nennt sie).
+//   Zeilen, die nie geholt werden dürfen (`taken`, `missing`, `blocked`) oder sich gerade nicht lesen lassen (`unreadable`), haben keinen Haken; ebenso `linked`: das Zurückschieben würde abgewiesen, weil eine verlinkende Notiz kein UTF-8 ist (der Zusatz nennt sie).
 // - **Kanon (UI-STANDARD §8 Confirm-Modal):** Abbrechen links, Bestätigen rechts, nativer Container; Schließen heißt Abbrechen (`null`).
 // - **`restoreRunInteractive`** ist der ganze Weg: Plan (`restoreRun` mit `dryRun`), Dialog, **Sicherungslauf** (`origin: "restore:<id>"`) über jeden Pfad, den das Zurückholen anfasst, erst dann Zurückholen
 //   mit `only` und `force` für die angehakten, `stopOnError`. Scheitert die Sicherung, wird nichts zurückgeholt. Der Sicherungslauf steht danach selbst in der Liste und lässt sich zurückholen.
@@ -116,7 +116,8 @@ async function planRows(
   for (const e of manifest.entries) {
     const step = steps.get(e.path);
     if (run.seal && e.saved !== null && !checked.saved.has(e.saved) && permitted.includes(e)) { rows.push({ path: e.path, decision: "missing", checked: false }); continue; }
-    if (step === undefined) { rows.push({ path: e.path, decision: "blocked", checked: false }); continue; }
+    // Ein erlaubter Eintrag ohne Schritt ließ sich nicht lesen, etwa weil Obsidian die Notiz gerade lädt oder sichert.
+    if (step === undefined) { rows.push({ path: e.path, decision: permitted.includes(e) ? "unreadable" : "blocked", checked: false }); continue; }
     const row = toRow(step, strings);
     if (row === null) continue;
     const linkers = linked.get(e.path);

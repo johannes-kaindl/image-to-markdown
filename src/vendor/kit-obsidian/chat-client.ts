@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/obsidian/chat-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/obsidian/chat-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Ein Chat-Aufruf gegen `/v1/chat/completions` (OpenAI-kompatibel) — Streaming, Tool-Calls,
  *  Abbruch, Idle-Timeout, Fehlerbody, Fallback ohne Stream. Kein `obsidian`-Import: der Transport
  *  wird injiziert (`chat-transport.ts` liefert XHR und `requestUrl`), die Uhr ebenso. Damit ist
@@ -78,7 +78,7 @@ import { errorMessageFromText } from "../kit/error_body";
 import { createRedactionSession, DEFAULT_REDACT_RULES, type RedactionSession, type RedactRules } from "../kit/redact";
 import { realClock, type ClockPort } from "./clock";
 import { isRecord } from "../kit/is-record";
-import { capText } from "../kit/text-clip";
+import { capText, wellFormedDeep } from "../kit/text-clip";
 import { normalizeModelChars } from "../kit/llm-answer";
 
 /** Der Transport-Vertrag der Koda-Linie (koda-agent, kuro-gamification, neurovim-obsidian):
@@ -507,9 +507,10 @@ export function createChatClient(opts: ChatClientOptions & { totalTimeoutMs?: nu
     const body: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(req.params ?? {})) if (!RESERVED.has(k)) body[k] = v;
     body.model = req.model;
-    body.messages = req.messages;
+    // Ein halbes Zeichenpaar (in der Mitte eines Emojis gekürzter Text) beantwortet ein strenger Server mit HTTP 400 — es geht als U+FFFD hinaus.
+    body.messages = wellFormedDeep(req.messages);
     body.stream = stream;
-    if (req.tools && req.tools.length > 0) body.tools = req.tools;
+    if (req.tools && req.tools.length > 0) body.tools = wellFormedDeep(req.tools);
     if (rs) {
       body.response_format = { type: "json_schema", json_schema: { name: rs.name ?? "response", schema: sentSchema, ...(rs.strict !== undefined ? { strict: rs.strict } : {}) } };
     }

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/obsidian/embedding-connection.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/obsidian/embedding-connection.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die Embedding-Anbindung eines Fachplugins (`createLlmConnection({ capability: "embedding" })`): Endpunkt-Quelle (Manager oder
  *  lokale Liste mit Schlüsselbund), gemerkte Auflösung mit Index-Passung, Modellliste, ein `Embedder` (code-kit) und der
  *  Settings-Abschnitt für Quelle und Liste. Schmaler als die Chat-Verbindung: kein Modus, kein Anfrage-Abschnitt, kein Streaming,
@@ -174,7 +174,7 @@ export function createEmbeddingConnection(o: EmbeddingConnectionOptions): Embedd
     const model = (src.sentModel || src.model).trim();
     if (model === "") return { source: src, state: "no-model", skipped: [] };
     if (!(await probeOf(src.config).catch(() => false))) {
-      return { source: { ...src, config: null, reason: "unreachable" }, state: "no-endpoint", skipped: [] };
+      return { source: { ...src, config: null, reason: "unreachable", downUrl: src.config.url }, state: "no-endpoint", skipped: [] };
     }
     const verdict = accepts(src.config, model);
     if (verdict === true) return { source: src, state: "active", skipped: [] };

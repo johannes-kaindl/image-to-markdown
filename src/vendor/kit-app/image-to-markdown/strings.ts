@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/apps/image-to-markdown/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/image-to-markdown/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Image to Markdown — UI-Texte (EN kanonisch, DE Übersetzung; Kit-Konvention `…_STRINGS_EN/DE`). Aus image-to-markdown@0.38.0 `src/i18n.ts` gehoben (Welle 42).
 // EN und DE müssen dieselben Schlüssel tragen (Test `tests/apps/image-to-markdown/i18n.test.ts`). Die Sprache setzt `mountImageToMarkdown` mit `initPluginLanguage`, die Module lesen `t()` aus code-kit `i18n`.
 
@@ -226,6 +226,7 @@ export const IMAGE_TO_MARKDOWN_STRINGS_EN: Record<string, string> = {
   "migration.cancel": "Cancel",
   "migration.confirm": "Rewrite {0} notes now? Their previous versions are saved first and can be restored under “Versions of this file”.",
   "migration.reportDone": "Migration: {0} updated · {1} failed · {2} conflicts",
+  "migration.failedNotes": "Not updated, because they changed, or Obsidian could not load or save them: {0}",
   "migration.failed": "Field mapping not saved: {0}. The previous mapping stays active.",
   "migration.noRun": "Migration not started: the previous versions could not be saved. Notes and mapping stay unchanged.",
   "migration.appliedNoMigrate": "Mapping applied. {0} existing notes keep the old keys and won't be recognized (duplicate risk).",
@@ -451,6 +452,7 @@ export const IMAGE_TO_MARKDOWN_STRINGS_DE: Record<string, string> = {
   "migration.cancel": "Abbrechen",
   "migration.confirm": "Jetzt {0} Notizen umschreiben? Die bisherigen Stände werden vorher gesichert und lassen sich unter „Stände dieser Datei“ zurückholen.",
   "migration.reportDone": "Migration: {0} aktualisiert · {1} fehlgeschlagen · {2} Konflikte",
+  "migration.failedNotes": "Nicht aktualisiert, weil sie sich geändert haben oder Obsidian sie nicht laden oder sichern konnte: {0}",
   "migration.failed": "Zuordnung nicht gespeichert: {0}. Die bisherige Zuordnung gilt weiter.",
   "migration.noRun": "Migration nicht begonnen: Die bisherigen Stände ließen sich nicht sichern. Notizen und Zuordnung bleiben unverändert.",
   "migration.appliedNoMigrate": "Mapping angewendet. {0} bestehende Notizen behalten die alten Keys und werden nicht mehr erkannt (Dubletten-Risiko).",

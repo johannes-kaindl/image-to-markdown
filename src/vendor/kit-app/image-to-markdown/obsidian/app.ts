@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/apps/image-to-markdown/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/image-to-markdown/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { type App, type Plugin, WorkspaceLeaf, Notice, Editor, Menu, Platform, type TFile } from "obsidian";
 import { FUNCTION_DESCRIBE, FUNCTION_PDF_TEXT, migrateVisionModel, defaultSettings, ImageToMarkdownSettings, ImageToMarkdownSettingTab, migrateEndpoints, fmMapFromSettings } from "./settings";
 import { mergeSettings } from "../../../kit/settings";
@@ -22,6 +22,7 @@ import { ImgToMdView, VIEW_TYPE_IMGMD } from "./view";
 import { ImgDesk, type ImgToMdViewDeps } from "./desk";
 import { registerThinkingCommand } from "../../../kit-obsidian/model-bar";
 import { statusBarEnabled } from "../../../kit-obsidian/status-bar-item";
+import { saveDataOrThrow } from "../../../kit-obsidian/save-checked";
 import { withHint } from "../core/prompts";
 import { ImgItem } from "../core/img-to-md-state";
 import { buildDescribePrompt } from "../core/describe";
@@ -31,6 +32,8 @@ import { binaryToDataUrl } from "../../../kit/data-url";
 import { localDate } from "../../../kit/local-stamp";
 import { createPdfRenderer, type PdfEngine, type PdfRenderer } from "../../../kit-obsidian/pdf-render";
 import { writePdfTranscript, countNonWhitespace, PDF_TEXTLAYER_MIN_CHARS } from "../core/pdf-to-md";
+import { obsidianWritePorts } from "../../../kit-obsidian/write-ports";
+import { readNoteText } from "../../../kit/note-edit";
 import { MIGRATION_RUN_ORIGIN, currentNoteText, editNoteText, replaceNoteText, runMigrationWrites } from "./guarded-write";
 import { CHANGE_REVIEW_DEFAULT, changeFeedbackText, createChangeReviewHook, openChangeReview } from "../../../kit-obsidian/change-review";
 import { addSnapshotBrowserCommand, type SnapshotBrowserOptions } from "../../../kit-obsidian/snapshot-browser";
@@ -434,7 +437,7 @@ export class ImageToMarkdownApp {
   thinkingState(): { family: FamilyId | null; backend: BackendId; level: ThinkingLevel; onLevel: ThinkingLevel } {
     const r = this.settings.request;
     const src = this.llm.source();
-    return { family: src.family, backend: src.backend, level: thinkingFor(r, MODE), onLevel: onLevelFor(r, MODE) };
+    return { family: src.family, backend: src.backend, level: thinkingFor(r, MODE, this.llm.thinkingContext()), onLevel: onLevelFor(r, MODE) };
   }
 
   /** Zeichnet die Modellzeile samt Denk-Steuerung jeder offenen Sidebar aus dem Zustand neu (ohne Abruf). */
@@ -552,8 +555,9 @@ export class ImageToMarkdownApp {
       const choice = await askMigration(this.app, plan, changes);
       if (choice === "migrate") {
         // Gespeichert wird die neue Zuordnung erst, wenn der Lauf angelegt ist: ohne Stände bleiben Notizen UND Zuordnung beim Alten.
-        const { ok, failed, started } = await runMigrationWrites(this.app, this.plugin.manifest.id, plan.migrations, () => this.saveFmMap(newMap));
+        const { ok, failed, started, failedPaths = [] } = await runMigrationWrites(this.app, this.plugin.manifest.id, plan.migrations, () => this.saveFmMap(newMap));
         new Notice(started ? t("migration.reportDone", String(ok), String(failed), String(plan.conflicts.length)) : t("migration.noRun"));
+        if (failedPaths.length > 0) new Notice(t("migration.failedNotes", failedPaths.slice(0, 5).join(", ") + (failedPaths.length > 5 ? ` (+${failedPaths.length - 5})` : "")), 15000);
       } else if (choice === "apply") {
         await this.saveFmMap(newMap);
         new Notice(t("migration.appliedNoMigrate", String(plan.migrations.length + plan.conflicts.length)));
@@ -569,18 +573,20 @@ export class ImageToMarkdownApp {
   private async saveFmMap(next: FrontmatterMap): Promise<void> {
     const before = this.settings.frontmatterMap;
     this.settings.frontmatterMap = next;
-    try {
-      await this.saveSettings();
-    } catch (e) {
-      this.settings.frontmatterMap = before;
-      throw e;
-    }
+    // Danach werden Notizen umgeschrieben, und ein verlorenes Schreiben wirft in Obsidian nicht: zurücklesen.
+    await saveDataOrThrow(this.plugin, () => this.settings, {
+      kept: (found) => JSON.stringify((found as { frontmatterMap?: unknown } | null)?.frontmatterMap) === JSON.stringify(next),
+      // Nur den eigenen Wert: gilt inzwischen ein Stand vom anderen Gerät, bleibt er.
+      undo: () => { if (this.settings.frontmatterMap === next) this.settings.frontmatterMap = before; },
+    });
   }
 
   /** Liest alle Notizen und plant die Migration, ohne zu schreiben: Dialog der Einstellungen und CLI `fm-migration-preview`. */
   private async planFmMigration(oldMap: FrontmatterMap, newMap: FrontmatterMap): Promise<MigrationPlan> {
     const files = this.app.vault.getMarkdownFiles();
-    const withContent = await Promise.all(files.map(async f => ({ path: f.path, content: await this.app.vault.read(f) })));
+    // Wie geschrieben wird: aus dem offenen Editor, sonst von der Platte.
+    const ports = obsidianWritePorts(this.app);
+    const withContent = await Promise.all(files.map(async f => ({ path: f.path, content: await readNoteText(ports, f.path) })));
     return planMigration(withContent, oldMap, newMap);
   }
 

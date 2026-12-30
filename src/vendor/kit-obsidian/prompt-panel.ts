@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/obsidian/prompt-panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/obsidian/prompt-panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Rahmen der Auftrags-Fenster (K9, Welle 36): zeichnet die acht Stationen eines Fensters, das einen Auftrag an ein Modell gibt, das Ergebnis zeigt und es auf Knopfdruck schreibt.
 // Herkunft: svg-studio@0.1.4 `src/obsidian/panel/shell.ts` (`buildPanelShell`, 628 Zeilen), verschoben und auf den Halter umgebaut; die Tests stammen aus `tests/obsidian/panel-shell.test.ts`
 // (17 Tests, von happy-dom auf das Fake-DOM des Kits umgeschrieben). Spec: Cockpit `_SDD/2026-11-15-auftrags-fenster-rahmen-design`, Plan `…-plan-etappe-1-3`.
@@ -122,7 +122,7 @@
 //
 // Ungemessen: iOS und iPadOS, Windows, Linux, der Kompaktmodus der Seitenleiste, Layout mit mehr als zwei Wegen und anderen Sprachen als Deutsch und Englisch, ein echter Endpunkt (der Lauf ist ein Zeitgeber).
 
-import { normalizePath, type App } from "obsidian";
+import { normalizePath, TFile, type App } from "obsidian";
 import { sameTarget, taskKind, type PanelSession, type Target } from "../kit/panel-session";
 import { selectRound } from "../kit/rounds";
 import { errorMessage } from "../kit/error-message";
@@ -133,7 +133,7 @@ import { confirmAction } from "./confirm";
 import { createCopyButton } from "./copy-button";
 import type { LlmConnection } from "./llm-connection";
 import { buildModelBar, type ModelBar, type ModelBarThinkingResult } from "./model-bar";
-import { acceptPanel, snapshotBeforeWrite, type AcceptEnv, type AcceptOutcome, type AcceptSpec } from "./panel-accept";
+import { acceptPanel, isNotUtf8, snapshotBeforeWrite, type AcceptEnv, type AcceptOutcome, type AcceptSpec } from "./panel-accept";
 import type { PromptHistoryStep } from "./prompt-history-types";
 import type { ImageInputStep } from "./prompt-images-types";
 import { resolvePromptPanelStrings, type PromptPanelStrings } from "./prompt-panel-strings";
@@ -447,6 +447,12 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
   let placedFeedback = "";
   /** Das Ziel, dessen Nachzug nach einem Zurückholen eine andere Datei nannte, samt Meldung (`retargetAfterRestore`). */
   let refused: { target: Target; message: string } | null = null;
+  /** Der Grund, aus dem der letzte Klick auf einen Weg nichts geschrieben hat. Er steht neben den Knöpfen: die Statuszeile liegt über Vorschau und Prüfliste und ist beim Lesen der Karten weggescrollt
+   *  (HTML Composer, Obsidian 1.16.2, 2026-12-25). Er gilt für genau diesen Stand der Sitzung. */
+  let denial: { text: string; target: Target; rounds: S["rounds"] } | null = null;
+  /** Das zuletzt geprüfte Ziel (`checkTarget`) und, wenn seine Datei nicht in UTF-8 gespeichert ist, der Hinweis dazu: ihr Übernehmen lehnte ab. */
+  let checked: Target | null = null;
+  let foreign: string | null = null;
   const confirm = deps.confirm ?? ((message, labels) => confirmAction(deps.app, { message, confirmLabel: labels.confirm, cancelLabel: labels.cancel, warning: true }));
   let destroyed = false;
   /** Ohne Runde: der Text des Ziels, den die Vorschau zeigt (nur wenn `canPreviewBase` ihn zulässt); sonst `null`. */
@@ -550,6 +556,8 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
 
   // ---- Station 7: Übernehmen ----------------------------------------------------------------
   const end = panelEl.createDiv({ cls: "okit-prompt-panel-end" });
+  // Kein `aria-live`: angesagt wird der Grund schon von der Statuszeile.
+  const denialEl = end.createDiv({ cls: "okit-prompt-panel-refusal is-hidden" });
   const hintsEl = end.createDiv({ cls: "okit-prompt-panel-accept-hints" });
   const endActions = end.createDiv({ cls: "okit-prompt-panel-actions" });
   // Wege und Verwerfen stehen in EINEM Umbruch-Behälter: im schmalen Blatt teilen sie sich die Zeilen (300 px: zwei statt drei, Welle 36, k9u). Verwerfen bleibt der letzte Knopf und wird nie umgehängt;
@@ -660,8 +668,43 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
     } else if (draft === "" && input.value !== "") input.value = "";
   }
 
+  /** Führt jeder Weg in die Datei des Ziels? Ein eigener Weg, ein neuer Ort oder ein anderes Ziel hat dort nichts zu schreiben. */
+  function onlyIntoTarget(): boolean {
+    const s = session();
+    const ways = slots.acceptWays(s);
+    return ways.length > 0 && ways.every((w) => w.apply === undefined && w.where === undefined && pathOf(w.target?.(s) ?? s.target) === pathOf(s.target));
+  }
+
+  /** Liest, ob die Datei des Ziels in UTF-8 gespeichert ist. Bytes, die es nicht sind, stehen im Text als U+FFFD: nur dann lohnt der Blick auf die Platte. Nicht lesbar heißt kein Hinweis, das sagt der Weg danach. */
+  async function checkTarget(): Promise<void> {
+    const target = session().target;
+    const path = pathOf(target);
+    let found = false;
+    try {
+      const file = path === null ? null : deps.app.vault.getAbstractFileByPath(path);
+      found = path !== null && file instanceof TFile && (await deps.app.vault.cachedRead(file)).includes("\uFFFD") && (await isNotUtf8(deps.app, path));
+    } catch { /* kein Hinweis */ }
+    if (destroyed || path === null || !sameTarget(session().target, target)) return;
+    foreign = found ? st.targetNotText(path) : null;
+    renderHint();
+  }
+
+  /** Senden bei bekannter Fremdkodierung: Die Datei kann inzwischen umgespeichert sein, also noch einmal nachsehen. Bleibt es dabei, geht keine Anfrage hinaus, deren Ergebnis nicht übernommen werden kann. */
+  async function sendAfterCheck(): Promise<void> {
+    const { target } = session();
+    await checkTarget();
+    // Ein Wechsel des Ziels währenddessen: der Klick galt dem alten.
+    if (destroyed || !sameTarget(session().target, target)) return;
+    if (foreign !== null) host.setStatus("error", foreign);
+    else send();
+  }
+
   function send(): void {
     if (!canSend()) return;
+    if (foreign !== null && onlyIntoTarget()) {
+      track(sendAfterCheck());
+      return;
+    }
     const instruction = input.value.trim();
     if (instruction === "" && slots.instructionOptional !== true && images?.hasImage() !== true) return;
     sent = instruction;
@@ -746,6 +789,7 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
   async function applyOwn(way: PromptPanelOwnWay<S>): Promise<void> {
     if (applyingOwn.has(way.id)) return;
     applyingOwn.add(way.id);
+    denial = null;
     renderControls();
     let result: PromptPanelApplyResult | void;
     try {
@@ -755,7 +799,12 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
     }
     applyingOwn.delete(way.id);
     if (result !== undefined && (!result.ok || !host.busy())) host.setStatus(result.ok ? "ok" : "error", result.message);
+    if (result !== undefined && !result.ok) deny(result.message);
     renderControls();
+  }
+
+  function deny(text: string): void {
+    denial = { text, target: session().target, rounds: session().rounds };
   }
 
   /** Der Klick auf einen Weg (und `accept(id)`): eigener Weg oder Schreiben über den Rahmen. */
@@ -767,8 +816,9 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
   }
 
   async function acceptVia(way: PromptPanelWay<S>): Promise<void> {
-    const done: { outcome?: AcceptOutcome } = {};
-    await host.accept(async (s): Promise<HostAcceptOutcome> => {
+    const done: { outcome?: AcceptOutcome; refused?: string } = {};
+    denial = null;
+    const write = async (s: S): Promise<HostAcceptOutcome> => {
       if (refused !== null && way.where !== "note" && sameTarget(way.target?.(s) ?? s.target, refused.target)) return { ok: false, message: deps.accept.strings.notApplied(refused.message) };
       try {
         await way.prepare?.(s);
@@ -784,8 +834,16 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
       // Ziel der Sitzung (auch über `target`), bleibt das `retarget`: sonst behielte die Sitzung einen veralteten Fingerabdruck (Gegenlesung B2, Befund 8). Ein `where: "note"` legt immer neu an.
       const elsewhere = way.where === "note" || !sameTarget(target, s.target);
       return elsewhere && out.ok ? { ok: true, message: out.message } : out;
+    };
+    await host.accept(async (s) => {
+      const out = await write(s);
+      // Eine Entscheidung in der Prüfung vor dem Schreiben ist keine Absage (`afterReview`).
+      if (!out.ok && (done.outcome === undefined || done.outcome.ok || done.outcome.review === undefined)) done.refused = out.message;
+      return out;
     });
+    if (done.refused !== undefined) deny(done.refused);
     if (done.outcome !== undefined) afterReview(done.outcome);
+    renderControls();
   }
 
   /** Nach der Prüfung vor dem Schreiben: eine Entscheidung des Nutzers ist kein Fehlerzustand, und die Rückmeldung geht ins Auftragsfeld (die nächste Runde). Bei „Abbrechen“ nur, wenn kommentiert
@@ -880,7 +938,12 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
     const t = session().target;
     const label = t.kind === "new" ? st.targetNew : t.label;
     targetEl.setText(host.kept() ? st.targetKept(label) : t.kind === "new" ? st.targetNew : st.targetEdit(label));
-    hintEl.setText(t.kind === "other" ? st.unsupported(t.label) : "");
+    if (checked === null || !sameTarget(checked, t)) {
+      checked = t;
+      foreign = null;
+      track(checkTarget());
+    }
+    renderHint();
     const task = taskKind(session());
     const q = slots.quality(model(), task);
     // Ungemessen heißt: keine Zeile (auch nicht der Verweis auf ein kleines Referenzmodell). Der Text wird nicht gesetzt, damit er auch im `aria-label` nicht steht.
@@ -890,6 +953,11 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
     sendBtn.setText(own !== undefined && own !== "" ? own : task === "create" ? st.create : st.refine);
     input.setAttribute("placeholder", slots.instructionOptional === true ? st.instructionOptional : task === "create" ? st.placeholderCreate : st.placeholderRefine);
     renderControls();
+  }
+
+  function renderHint(): void {
+    const t = session().target;
+    hintEl.setText(t.kind === "other" ? st.unsupported(t.label) : (foreign ?? ""));
   }
 
   const lock = (el: HTMLElement, selector: string): void => {
@@ -994,6 +1062,9 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
       if (blocked === null) v.btn.removeAttribute("aria-describedby");
       else v.btn.setAttribute("aria-describedby", v.hintId);
     }
+    if (denial !== null && (running || denial.rounds !== session().rounds || !sameTarget(denial.target, session().target))) denial = null;
+    denialEl.setText(denial?.text ?? "");
+    denialEl.toggleClass("is-hidden", denial === null);
     discardBtn.disabled = n === 0 || busy;
     newBtn.disabled = busy;
     for (const b of Array.from(noticesHost.querySelectorAll<HTMLButtonElement>("button"))) b.disabled = busy;
@@ -1475,6 +1546,13 @@ export const PROMPT_PANEL_CSS = `
 .okit-prompt-panel-answer-actions {
   display: flex;
   justify-content: flex-end;
+}
+
+/* Der Grund einer Absage: ganz lesbar, ohne Aufklappen, denn er beantwortet den Klick eben. */
+.okit-prompt-panel-refusal {
+  color: var(--text-error);
+  font-size: var(--font-ui-small);
+  overflow-wrap: anywhere;
 }
 
 .okit-prompt-panel-accept-hints {

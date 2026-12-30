@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/obsidian/number-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/obsidian/number-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // obsidian-kit/src/obsidian/number-setting.ts
 //
 // Das Zahlenfeld für Einstellungen mit mehr als etwa 20 Stufen (UI-STANDARD §8, Entscheidung Johannes 2026-12-13; Welle 47): statt eines Schiebers, auf dem man einen genauen Wert nicht trifft.
@@ -10,7 +10,7 @@
 // Zwei Abweichungen, beide mit Grund:
 // - Gespeichert wird beim Übernehmen (`change`, also Verlassen oder Enter) und beim Abbau der Zeile, nie je Ziffer: auf dem Weg zu „200“ stünde sonst kurz „2“ im Speicher, und eine Grenze wie die
 //   Aufbewahrung alter Chats löscht danach.
-// - Ohne `defaultValue` speichert ein leeres Feld nichts und zeigt wieder den gespeicherten Wert (nativ wäre es `0`).
+// - Ohne `defaultValue` speichert ein leeres Feld nichts und zeigt wieder den gespeicherten Wert (nativ wäre es `0`). Mit `onClear` ist „leer“ selbst eine Wahl (ein Wert, der auch fehlen darf).
 import type { Setting, SettingDefinitionRender } from "obsidian";
 import { heldValue } from "./setting-status";
 
@@ -32,8 +32,15 @@ export interface NumberSettingOptions {
   onChange: (value: number) => void | Promise<void>;
 }
 
+/** Ein Feld, dessen Wert fehlen darf: `undefined` zeigt ein leeres Feld, ein geleertes ruft `onClear`, statt den alten Wert zurückzuholen (`defaultValue` gilt dann nicht). Nur für {@link applyNumberSetting}. */
+export type OptionalNumberSettingOptions = Omit<NumberSettingOptions, "value" | "defaultValue"> & {
+  value: number | undefined | (() => number | undefined);
+  defaultValue?: undefined;
+  onClear: () => void | Promise<void>;
+};
+
 /** Zeichnet das Feld in eine vorhandene Zeile (Name und Beschreibung setzt es mit) und gibt den Abbau zurück, der eine offene Eingabe übernimmt. */
-export function applyNumberSetting(setting: Setting, o: NumberSettingOptions): () => void {
+export function applyNumberSetting(setting: Setting, o: NumberSettingOptions | OptionalNumberSettingOptions): () => void {
   setting.setName(o.name);
   if (o.desc !== undefined) setting.setDesc(o.desc);
   let stored = typeof o.value === "function" ? o.value() : o.value;
@@ -45,7 +52,8 @@ export function applyNumberSetting(setting: Setting, o: NumberSettingOptions): (
     if (o.max !== undefined) tx.inputEl.setAttribute("max", String(o.max));
     tx.inputEl.setAttribute("step", String(o.step ?? "any"));
     tx.inputEl.setAttribute("aria-label", o.name);
-    tx.setValue(String(stored));
+    const shownValue = (): string => (stored === undefined ? "" : String(stored));
+    tx.setValue(shownValue());
     tx.onChange(() => { dirty = true; });
     commit = (): void => {
       if (!dirty) return;
@@ -53,7 +61,11 @@ export function applyNumberSetting(setting: Setting, o: NumberSettingOptions): (
       const raw = tx.getValue().trim();
       let n = raw === "" ? NaN : Number(raw);
       if (!Number.isFinite(n)) {
-        if (o.defaultValue === undefined) { tx.setValue(String(stored)); return; }
+        if ("onClear" in o && raw === "") {
+          if (stored !== undefined) { stored = undefined; void o.onClear(); }
+          return;
+        }
+        if (o.defaultValue === undefined) { tx.setValue(shownValue()); return; }
         n = o.defaultValue;
       }
       if (o.integer === true) n = Math.round(n);

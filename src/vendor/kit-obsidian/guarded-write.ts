@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/obsidian/guarded-write.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/obsidian/guarded-write.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Eine bestehende Notiz überschreiben: erst den heutigen Stand sichern (Kit `file-snapshot`), dann nur über GENAU dem gesicherten Text schreiben (Kit `swapConfirmed`, also Editor, wenn offen, sonst `vault.process`).
 // Scheitert die Sicherung, wird nicht geschrieben. Herkunft: App `image-to-markdown` `obsidian/guarded-write.ts` (gehoben Welle 48, E20). Unterschied zur Vorlage, mit Grund: Ergebnisse sind Werte statt
 // geworfener, übersetzter Fehler (Kit-Konvention; der Text gehört dem Aufrufer). Die Migration über viele Notizen als EIN Lauf (`run-snapshot`) bleibt in der App: ihre Datenform ist app-eigen.
@@ -18,8 +18,10 @@ export type GuardedWriteFailure =
   /** Der Stand ließ sich nicht sichern; nichts geschrieben. */
   | "no-stand"
   | "not-text"
+  /** Obsidian lädt oder sichert die Notiz noch; nichts geschrieben. `message` ist der fertige Satz in der Sprache des Plugins, mit dem Namen der Notiz. */
+  | "busy"
   | "read-failed"
-  /** Auch, wenn der Text in der offenen Notiz steht, aber nicht nachweislich auf der Platte: Wer danach etwas wegräumt, lässt es dann liegen. `message` ist dann ein fertiger Satz in der Sprache des Plugins. */
+  /** Auch, wenn der Text in der offenen Notiz steht, aber nicht nachweislich auf der Platte: Wer danach etwas wegräumt, lässt es dann liegen. `message` ist dann ein fertiger Satz wie bei `busy`. */
   | "write-failed";
 
 /** `ok: true` heißt: Der Text steht auf der Platte. */
@@ -46,7 +48,7 @@ async function secureAndSwap(app: App, pluginId: string, path: string, current: 
   const saved = await snapshotFile(app, { pluginId, path, content: current });
   if (!saved.ok) return fail("no-stand", saved.message);
   const r = await swapConfirmed(obsidianWritePorts(app), path, current, next);
-  if (r.kind === "error") return fail("write-failed", errorMessage(r.error));
+  if (r.kind === "error") return fail(r.reason === "busy" ? "busy" : "write-failed", errorMessage(r.error));
   if (r.kind === "stale") return fail("changed", `the note changed: ${path}`);
   return r.persisted ? { ok: true, changed: r.kind === "swapped" } : fail("write-failed", new NoteNotSavedError(path).message);
 }

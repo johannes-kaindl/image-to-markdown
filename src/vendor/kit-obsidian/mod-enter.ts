@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/obsidian/mod-enter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/obsidian/mod-enter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Mod+Enter (Cmd am Mac, Strg unter Windows und Linux) erreicht die Eingabefelder einer Ansicht.
  *  Obsidian belegt Mod+Enter mit „Link unter dem Cursor in neuem Tab öffnen“ (`editor:open-link-in-new-leaf`). Sein Tastatur-Zuhörer sitzt in der Fangphase am Fenster und hält jede Taste an, zu der ein Befehl gehört, auch wenn
  *  der Befehl nichts tut: ein `keydown` am Feld einer Ansicht sieht sie nie (gemessen in Obsidian 1.16.2 mit `pilot/senden-taste.ts`). Jede Ansicht mit `buildChatWindow` oder `buildPromptPanel` ruft deshalb in `onOpen` diese

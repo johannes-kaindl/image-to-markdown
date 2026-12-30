@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/obsidian/endpoint-plumbing.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/obsidian/endpoint-plumbing.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die Verdrahtung der lokalen Endpunkt-Liste, die `createLlmConnection` (Chat) und `createLlmConnection` mit
  *  `capability: "embedding"` gemeinsam brauchen: der synchrone `persist`-Wächter, Erreichbarkeit und Modellliste einer Zeile
  *  (`GET /v1/models`, 5 s), die hydrierte Kopie mit Schlüssel und die Modellwahl eines Panels. Eigenes Modul statt zwei
@@ -15,7 +15,7 @@ import type { ModelContext } from "../kit/model-context";
 import type { EndpointChoice, EndpointSourceResult, LlmEndpointManagerApi } from "../kit/endpoint-source";
 import type { ClockPort } from "./clock";
 import { fetchEndpointContext } from "./backend-probe";
-import { hydrateLocalEndpoints, migrateStoredEndpoints } from "./endpoint-secrets";
+import { hydrateLocalEndpoints, migrateStoredEndpoints, rememberKeyServers } from "./endpoint-secrets";
 import { findEndpointManager } from "./endpoint-source";
 
 const PROBE_TIMEOUT_MS = 5_000;
@@ -114,7 +114,8 @@ export function createEndpointPlumbing<S extends PlumbingSettings>(o: EndpointPl
       headers = authHeaders(cfg.apiKey, { url: cfg.url, allowInsecureHttp: cfg.allowInsecureHttp });
     } catch (e) {
       if (!(e instanceof EndpointInsecureError)) throw e;
-      return { status: classifyEndpointStatus({ kind: "error", message: "the key is not sent unencrypted to this address" }), ids: [] };
+      // Eine unlesbare Adresse scheitert an derselben Prüfung; der Grund ist ein anderer.
+      return { status: classifyEndpointStatus({ kind: "error", message: URL.canParse(cfg.url) ? "the key is not sent unencrypted to this address" : "the address cannot be read" }), ids: [] };
     }
     // Mit Schlüssel: kein Sprung auf einen fremden Ursprung (am Desktop Node, mobil `fetch` ohne Folgen).
     const request = createSafeRedirectRequest({ crossOrigin: "refuse", withoutNode: "fetch" })({ url: `${normalizeEndpoint(cfg.url)}/v1/models`, headers, throw: false });
@@ -202,6 +203,8 @@ export function createEndpointPlumbing<S extends PlumbingSettings>(o: EndpointPl
     });
   };
   function migrateOnLoad(): void {
+    // Sofort, nicht erst nach dem Layout: Kurz nach dem Start bringt der Sync oft schon die geänderte Adresse eines anderen Geräts.
+    try { rememberKeyServers(o.app, o.pluginId, o.getSettings().endpoints, o.otherEndpoints?.() ?? []); } catch { /* Einstellungen noch nicht geladen: die erste Auflösung holt es nach */ }
     try { o.app.workspace.onLayoutReady(() => { o.clock.setTimeout(migrateStored, LOAD_MIGRATION_DELAY_MS); }); }
     catch { /* ohne Workspace (Test, fremder Host): die erste Auflösung migriert */ }
   }

@@ -288,6 +288,7 @@ Use this when you sync your vault across devices (desktop, iPhone, iPad) and the
 
 Notes:
 
+- **Keys and addresses:** a key is bound to the server it was entered for on this device. If you change a row to another server, enter the key again or press **"Use it here too"**.
 - **Order = priority.** The plugin tries endpoints from top to bottom and uses the first one that responds. Reorder by editing the fields: clear a lower field and re-enter it higher up.
 - **Removing an endpoint:** clear the field and click away (blur). The empty slot disappears.
 - **All offline:** if no endpoint responds the plugin reports offline and falls back to the first entry for display. Check the per-field icons to see which addresses are reachable.

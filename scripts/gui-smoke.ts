@@ -123,6 +123,17 @@ let verbindung = { port: 0, vault: "image-to-markdown" };
 /** Soll-Liste aller Pruefpunkte = der Nenner der Bilanz (CORE-TEST-19). Ein Punkt, der hier
  *  steht und nie aufgezeichnet wird, zaehlt als „nichts gemessen"; ein Tippfehler in
  *  `PRUEFPUNKTE[].key` faellt am Typ auf. */
+/** Schlüsselbund-Einträge, die V10 mit einem Platzhalter angelegt hat; der Aufräum-Schritt löscht sie auch nach einem Abbruch. */
+const platzhalterIds = new Set<string>();
+const loeschePlatzhalter = async (cdp: Cdp): Promise<boolean> => {
+  if (platzhalterIds.size === 0) return true;
+  const weg = await cdp.evaluate<boolean>(`
+    return ${JSON.stringify([...platzhalterIds])}.every((id) => { app.secretStorage.deleteSecret(id); return !app.secretStorage.getSecret(id); });
+  `).catch(() => false);
+  if (weg) platzhalterIds.clear();
+  return weg;
+};
+
 /** Optional: mit `SHOT_DIR=<ordner>` nimmt der Lauf die Flaeche nach dem Gemma-Punkt auf (Sichtpruefung des Denkblocks). Aufnahmen gehoeren
  *  unter `--exclusive focus`: unter einem Port-Lock haengt `Page.captureScreenshot` bei verdecktem Fenster. */
 async function haltePanelBild(cdp: Cdp, name: string, selector: string): Promise<void> {
@@ -293,7 +304,7 @@ async function messeDiagramm(cdp: Cdp, antwort: string, gueltig: boolean): Promi
 
 const PUNKTE = [
   "A1", "A2", "B1", "B2", "C1", "C2", "B3", "D1", "E1", "E2", "E3", "F1", "F2", "F3", "CL1", "CL2", "CL3",
-  "N1", "N2", "N3", "N4", "N5", "N6", "ML1", "ML2", "ML3", "ML4", "ML5", "ML6", "ML7", "ML8", "ML9", "ML10", "LK1", "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8", "V9", "R1", "P1", "P1b", "P2", "P2b", "G1", "G2", "G3",
+  "N1", "N2", "N3", "N4", "N5", "N6", "ML1", "ML2", "ML3", "ML4", "ML5", "ML6", "ML7", "ML8", "ML9", "ML10", "LK1", "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8", "V9", "V10", "R1", "P1", "P1b", "P2", "P2b", "G1", "G2", "G3",
   "DG1", "DG2", "HI1", "MF1", "PD1", "NB1", "SM1", "SM2",
 ] as const;
 type PunktName = (typeof PUNKTE)[number];
@@ -1931,6 +1942,89 @@ const PRUEFPUNKTE: Pruefpunkt[] = [
   // dafuer VORUEBERGEHEND in die Einstellungen gelegt (`setzeGEndpoint`) und im finally zurueckgestellt.
   // Endpunkt/Modell per Umgebung ueberschreibbar (I2M_SMOKE_ENDPOINT / I2M_SMOKE_MODEL).
   {
+    key: "V10",
+    titel: "Verbindung: ein gespeicherter Schluessel gehoert zu seinem Server — nach Adresswechsel nennt die Zeile es, die Anfrage traegt ihn nicht, „Use it here too“ gibt ihn frei",
+    async run(cdp) {
+      await entferneManager(cdp);
+      if (await cdp.evaluate<boolean>(`return !!app.plugins.plugins[${JSON.stringify(CL_MANAGER_ID)}];`)) throw new Error("ein LLM Endpoint Manager ist aktiv — gemessen wird die eigene Endpunkt-Liste");
+      const alt = await startFakeChat();
+      const neu = await startFakeChat();
+      const vor = await verbindungVorher(cdp);
+      const KEY = "sk-v10-platzhalter-0123456789";
+      const mitSchluessel = (rq: FakeRequest): boolean => String(rq.headers.authorization ?? "").includes(KEY);
+      const anfrage = (): Promise<string | null> => cdp.evaluate<string | null>(`
+        const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
+        p.llm.invalidate();
+        const src = await p.llm.resolve({ force: true });
+        try { await p.testVision("google/gemma-4-e4b", "data:image/png;base64,AAAA"); } catch (e) { return "Vision-Test: " + String(e && e.message || e); }
+        return src.config ? src.config.url : null;
+      `);
+      try {
+        const secretId = await cdp.evaluate<string | null>(`
+          const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
+          p.settings.visionEndpoints = [{ url: ${JSON.stringify(alt.url)}, apiKey: ${JSON.stringify(KEY)}, model: "google/gemma-4-e4b" }];
+          p.settings.choice = {};
+          await p.saveSettings();
+          p.llm.invalidate();
+          await p.llm.resolve({ force: true });
+          await new Promise((x) => setTimeout(x, 600));
+          return p.settings.visionEndpoints[0].secretId ?? null;
+        `);
+        if (!secretId) throw new Error("der Platzhalter-Schluessel kam nicht in den Schluesselbund");
+        platzhalterIds.add(secretId);
+        await anfrage();
+        const altMit = alt.requests.filter(mitSchluessel).length;
+        // Die Adresse aendert sich wie durch Sync: nur `url`, der Schluesselbund-Eintrag bleibt an der Zeile.
+        await cdp.evaluate(`
+          const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
+          p.settings.visionEndpoints = [{ ...p.settings.visionEndpoints[0], url: ${JSON.stringify(neu.url)} }];
+          await p.saveSettings();
+          return true;
+        `);
+        await anfrage();
+        const sicht = await oeffneEinstellungen(cdp, SEITE_VERBINDUNG);
+        if (!sicht) throw new Error("Einstellungen-Fenster nicht erreichbar");
+        let zeile: { hinweis: boolean; knopf: boolean };
+        let vorFreigabe: FakeRequest[];
+        try {
+          const wurzel = `(document.querySelector(".modal.mod-settings") ?? document.body)`;
+          const knopf = `[...${wurzel}.querySelectorAll("button")].find((b) => b.textContent === "Use it here too")`;
+          zeile = await sicht.evaluate<{ hinweis: boolean; knopf: boolean }>(`
+            const hinweis = ${wurzel}.textContent.includes("Key belongs to another server");
+            const b = ${knopf};
+            const ziel = b ?? ${wurzel}.querySelector(".setting-item");
+            if (ziel) ziel.scrollIntoView({ block: "center" });
+            await new Promise((r) => setTimeout(r, 400));
+            return { hinweis, knopf: !!b };
+          `);
+          vorFreigabe = neu.requests;
+          const dir = process.env.SHOT_DIR;
+          if (dir) {
+            try {
+              mkdirSync(dir, { recursive: true });
+              writeFileSync(join(dir, "v10-schluessel.png"), await capture(sicht, undefined, 1, {}));
+              console.log(`  · Bild: ${join(dir, "v10-schluessel.png")}`);
+            } catch (e) { console.log(`  · Bild v10-schluessel nicht aufgenommen: ${(e as Error).message}`); }
+          }
+          if (zeile.knopf) await sicht.evaluate(`${knopf}.click(); await new Promise((r) => setTimeout(r, 900)); return true;`);
+        } finally {
+          await schliesseEinstellungenMitSicht(cdp, sicht);
+        }
+        await anfrage();
+        const danachMit = neu.requests.slice(vorFreigabe.length).filter(mitSchluessel).length;
+        const vorMit = vorFreigabe.filter(mitSchluessel).length;
+        const ok = altMit > 0 && zeile.hinweis && zeile.knopf && vorFreigabe.length > 0 && vorMit === 0 && danachMit > 0;
+        const weg = await loeschePlatzhalter(cdp);
+        return { ok: ok && weg, detail: `alter Server: ${altMit} Anfragen mit Schluessel · neuer Server vor der Freigabe: ${vorFreigabe.length} Anfragen, davon ${vorMit} mit Schluessel · Zeile „Key belongs to another server“: ${zeile.hinweis} · Knopf „Use it here too“: ${zeile.knopf} · nach der Freigabe mit Schluessel: ${danachMit} · Platzhalter geloescht: ${weg}` };
+      } finally {
+        await loeschePlatzhalter(cdp);
+        await alt.close();
+        await neu.close();
+        await stelleVerbindungWieder(cdp, vor);
+      }
+    },
+  },
+  {
     key: "R1",
     titel: "Nachbessern mit Verzweigung: nach der Rueckwahl auf Runde 1 geht die zweite Runde nicht mehr an das Modell (0.30.0)",
     async run(cdp) {
@@ -2582,6 +2676,7 @@ async function main(): Promise<void> {
   // Einstellungen kommen aus dem Schnappschuss `vorher` zurueck, wenn sie abweichen (das schliesst G und V ein).
   const zustandZurueck = async (): Promise<void> => {
     await entferneManager(cdp).catch(() => undefined);
+    await loeschePlatzhalter(cdp);
     if (vorher && vorher !== "null") {
       const gleich = await cdp.evaluate<boolean | null>(`
         const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];

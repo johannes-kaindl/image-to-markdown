@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/obsidian/panel-accept-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/obsidian/panel-accept-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { INSERT_STRINGS_DE, INSERT_STRINGS_EN } from "./insert-at-cursor";
 import type { AcceptStrings } from "./panel-accept";
 
@@ -44,6 +44,9 @@ export const ACCEPT_STRINGS_EN: AcceptStringsFull = {
         : `Saved ${path}. The active note changed meanwhile; no link was inserted.`,
   savedFileAppended: (path) => `Saved ${path}. The note is in reading view, so its link was added at the end of the note.`,
   savedFileReferenceFailed: (path, reason) => `Saved ${path}, but the link could not be inserted: ${reason}`,
+  savedFileNoteBusy: (path, note) => `Saved ${path}, but “${note}” is still being loaded or saved, so no link was inserted. Insert it yourself.`,
+  savedFileLinkUnsaved: (path, note) => `Saved ${path} and inserted its link in “${note}”, but could not confirm that the note was saved. Check the note.`,
+  notSaved: (note) => `Could not confirm that the change was saved in “${note}”. Check the note before you try again.`,
   unclosedFence: INSERT_STRINGS_EN.unclosedFence,
   missingSpec: (what) => (what === "note" ? "Could not apply: this plugin defines no new note for this result; nothing was written." : "Could not apply: this plugin defines no file format for this result; nothing was written."),
   nestedFence: INSERT_STRINGS_EN.nestedFence,
@@ -84,6 +87,9 @@ export const ACCEPT_STRINGS_DE: AcceptStringsFull = {
         : `${path} gespeichert. Die aktive Notiz hat inzwischen gewechselt; kein Link eingefügt.`,
   savedFileAppended: (path) => `${path} gespeichert. Die Notiz steht im Lesemodus, deshalb steht der Link am Ende der Notiz.`,
   savedFileReferenceFailed: (path, reason) => `${path} gespeichert, aber der Link ließ sich nicht einfügen: ${reason}`,
+  savedFileNoteBusy: (path, note) => `${path} gespeichert, aber „${note}“ wird noch geladen oder gesichert; kein Link eingefügt. Füge ihn selbst ein.`,
+  savedFileLinkUnsaved: (path, note) => `${path} gespeichert und in „${note}“ verlinkt. Ob die Notiz gesichert ist, ließ sich nicht feststellen; sieh dort nach.`,
+  notSaved: (note) => `Ob die Änderung in „${note}“ gesichert ist, ließ sich nicht feststellen. Sieh in der Notiz nach, bevor du es noch einmal versuchst.`,
   unclosedFence: INSERT_STRINGS_DE.unclosedFence,
   missingSpec: (what) => (what === "note" ? "Übernehmen nicht möglich: dieses Plugin legt für dieses Ergebnis keine neue Notiz an; nichts geschrieben." : "Übernehmen nicht möglich: dieses Plugin kennt für dieses Ergebnis kein Dateiformat; nichts geschrieben."),
   nestedFence: INSERT_STRINGS_DE.nestedFence,

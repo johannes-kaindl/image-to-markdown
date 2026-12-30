@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/obsidian/request-section.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/obsidian/request-section.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, Setting } from "obsidian";
 import { buildStatus, paintStatus, type StatusParts } from "./status-indicator";
 import { collapsibleSection, type CollapsibleStorage } from "./collapsible";
@@ -7,8 +7,8 @@ import type { RequestSession } from "./request-session";
 import type { EndpointTransport, SourceReason } from "../kit/endpoint-source";
 import { isModelLoaded, type LoadedModel } from "../kit/capabilities";
 import {
-  BACKENDS, FAMILY_IDS, resolveRequestParams, resolveThinkingLevel, thinkingFor, thinkingLevels, validateOverride, withThinkingLevel,
-  type BackendId, type FamilyId, type FamilyKey, type FieldExplain, type FieldId, type ModeId, type ModelFamilyId,
+  BACKENDS, FAMILY_IDS, profileThinking, resolveRequestParams, resolveThinkingLevel, thinkingFor, thinkingLevels, validateOverride, withThinkingLevel,
+  type BackendId, type FamilyId, type FamilyKey, type FieldExplain, type FieldId, type ModeId, type ModelFamilyId, type ModelProfile,
   type RequestSettings, type ThinkingLevel, type DeviationKind,
 } from "../kit/sampling-profiles";
 
@@ -32,6 +32,8 @@ export interface RequestSectionState {
   /** Seit 0.87.0: der Grund der Auflösung (`EndpointSourceResult.reason`), wenn sie einen trägt: eine verwaiste Wahl (`disabled`, `not-found`, `secret-missing`)
    *  fiel auf „Automatisch“ zurück, oder es gibt keinen Endpunkt. Die Modellzeile zeigt daraus das Warnzeichen mit Grund. */
   reason?: SourceReason;
+  /** Das Profil, das der Manager diesem Modell zugewiesen hat: seine Werte stehen unter den eigenen und über Familie und Aufgabe. */
+  profile?: ModelProfile;
 }
 export interface RequestSectionStrings {
   title: string;
@@ -52,6 +54,8 @@ export interface RequestSectionStrings {
   reset: string;
   thinkingLevel: string;
   level(l: ThinkingLevel): string;
+  /** Optional: Beschreibung der Zeile „Denkstufe“, wenn die angezeigte Stufe aus dem Profil `name` kommt. */
+  levelFromProfile?(name: string): string;
   levelPicker: string;
   levelPickerDesc: string;
   dormant(family: FamilyKey): string;
@@ -136,7 +140,8 @@ export function buildRequestSection(opts: RequestSectionOptions): void {
   // Das Modell, das auf den Draht geht (ein Alias des Managers ist hier schon aufgelöst): seine Zeile in der Stufentabelle von code-kit gilt, und mit ihm klemmt `resolveRequestParams`
   // die gespeicherte Stufe, damit der Abschnitt zeigt, was `LlmConnection` sendet (0.73.0).
   const model = state.sentModel || state.model;
-  const modelPart = { ...(model !== "" ? { model } : {}), ...(opts.stream !== undefined ? { stream: opts.stream } : {}) };
+  const modelPart = { ...(model !== "" ? { model } : {}), ...(opts.stream !== undefined ? { stream: opts.stream } : {}), ...(state.profile ? { profile: state.profile } : {}) };
+  const thinkingContext = { ...(model !== "" ? { model } : {}), ...(state.profile ? { profile: state.profile } : {}) };
 
   // Speichern: ein Fehler wird zur Notice und färbt den Status-Indikator (entsteht erst weiter unten).
   const ui: { status?: StatusParts } = {};
@@ -173,7 +178,7 @@ export function buildRequestSection(opts: RequestSectionOptions): void {
   // 2b. Backend oder Familie unbekannt (neuerer Manager als diese Tabelle): ehrlich zeigen, was daraus wurde.
   const firstMode = opts.modes[0];
   if (firstMode !== undefined && st.unrecognised) {
-    const probe = resolveRequestParams({ family: state.family, mode: firstMode, backend: state.backend, thinking: thinkingFor(settings, firstMode), ...modelPart });
+    const probe = resolveRequestParams({ family: state.family, mode: firstMode, backend: state.backend, thinking: thinkingFor(settings, firstMode, thinkingContext), ...modelPart });
     if (probe.unrecognised) body.createDiv({ cls: "okit-request-warning mod-warning", text: st.unrecognised(probe.unrecognised) });
   }
 
@@ -181,7 +186,7 @@ export function buildRequestSection(opts: RequestSectionOptions): void {
   for (const mode of opts.modes) {
     new Setting(body).setName(st.modeHeading(mode)).setHeading();
     const ov = settings.overrides[mode]?.[key] ?? {};
-    const level = thinkingFor(settings, mode);
+    const level = thinkingFor(settings, mode, thinkingContext);
     const resolved = resolveRequestParams({
       family: state.family, mode, backend: state.backend, thinking: level, ...modelPart,
       ...(opts.maxTokens(mode) !== undefined ? { maxTokens: opts.maxTokens(mode) } : {}),
@@ -230,11 +235,15 @@ export function buildRequestSection(opts: RequestSectionOptions): void {
     // Ohne Stufen (Haiku 4.5, Claude über Open WebUI) gibt es keine Zeile: sie zeigte etwas, das nie gesendet wird.
     const offered = thinkingLevels(state.family, state.backend, model);
     if (offered.levels.length > 0) {
-      new Setting(body).setName(st.thinkingLevel).addDropdown((d) => {
+      const levelSetting = new Setting(body).setName(st.thinkingLevel);
+      // Kommt die Stufe aus dem Profil (keine eigene Wahl für dieses Modell), sagt die Zeile es.
+      const fromProfile = profileThinking(state.profile, mode);
+      if (fromProfile !== undefined && level === fromProfile && state.profile && st.levelFromProfile) levelSetting.setDesc(st.levelFromProfile(state.profile.name));
+      levelSetting.addDropdown((d) => {
         for (const l of offered.levels) d.addOption(l, st.level(l));
         d.setValue(resolveThinkingLevel(level, state.family, state.backend, model)).onChange((v) => {
           // Der Handler klont vorher: `withThinkingLevel` teilt `overrides` und was es nicht ändert mit dem Eingang, und das Ergebnis geht in `save`.
-          persist(withThinkingLevel(clone(opts.settings()), mode, v as ThinkingLevel), () => opts.rerender());
+          persist(withThinkingLevel(clone(opts.settings()), mode, v as ThinkingLevel, thinkingContext), () => opts.rerender());
         });
       });
     }

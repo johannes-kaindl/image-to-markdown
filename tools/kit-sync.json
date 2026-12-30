@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.171.2"
+      "ref": "0.172.0"
     },
     "code-kit": {
-      "ref": "0.149.2"
+      "ref": "0.152.0"
     }
   },
   "targets": [
@@ -156,7 +156,8 @@
         "read-value",
         "visible-line",
         "quiet-text",
-        "kept-lines"
+        "kept-lines",
+        "model-profiles"
       ]
     },
     {
@@ -288,7 +289,11 @@
         "transport-error-texts",
         "trash-path",
         "foreign-note",
-        "mod-enter"
+        "mod-enter",
+        "device-store",
+        "key-servers",
+        "save-checked",
+        "write-in-view"
       ],
       "rewrite": [
         [
