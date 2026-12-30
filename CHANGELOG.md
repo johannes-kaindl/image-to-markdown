@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+## [0.45.0] — 2026-12-30
+
 ### Security
 
 - An API key in the plugin's endpoint list belongs to the server it was entered for on this device (scheme, host and port). If the address of an entry changes to another server, also through sync, the key is not sent there; the row says which server it was entered for and offers “Use it here too”. Endpoints that are already set up keep working: on the first start with this version, a stored key counts for the address in the settings at that moment.
