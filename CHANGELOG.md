@@ -4,8 +4,6 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
-## [0.46.0] — 2026-12-31
-
 ### Changed
 
 - The request history is on from the start and keeps 50 entries. A value you have already stored stays as it is, including 0 (off). The history files hold the requests and their results, so with the history on they are written to your vault. “Request” in the settings and the history folder are unchanged.
