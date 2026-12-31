@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+## [0.46.0] — 2026-12-31
+
+### Changed
+
+- The request history is on from the start and keeps 50 entries. A value you have already stored stays as it is, including 0 (off). The history files hold the requests and their results, so with the history on they are written to your vault. “Request” in the settings and the history folder are unchanged.
+- “New” in the sidebar no longer asks when the history holds every round: the rounds are saved first, then the sidebar is cleared. It still asks when the history is off, keeps fewer entries than the session has rounds, or saving fails.
+- In the “Request” settings, models with a thinking level no longer show a second field for `reasoning_effort` (a stored value keeps working and stays visible). Each field says what it does, and a locked one says why.
+
+### Fixed
+
+- A model you choose while a run is under way, by hand or from another device, is no longer replaced by the model the server reported for that run.
+
 ## [0.45.0] — 2026-12-30
 
 ### Security
