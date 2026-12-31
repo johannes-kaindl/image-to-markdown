@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/obsidian/chat-archive-dialog.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.174.0, src/obsidian/chat-archive-dialog.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Dialog „Vergangene Chats“ (UI-STANDARD § 8, Baustein Chat-Verlauf): `SuggestModal` mit Suche, Titel und Datum je Zeile und zwei Zeilenaktionen, Export und Löschen.
  *
  *  Die Klasse ist dünn. Was sich ohne Obsidians Dialog prüfen lässt, steht außerhalb und wird ohne Stub getestet: `filterArchiveEntries`, `formatArchiveDate`,
@@ -81,6 +81,8 @@ export interface ArchiveRowContext {
   now: number;
   onExport: (entry: ChatArchiveEntry) => void;
   onDelete: (entry: ChatArchiveEntry) => void;
+  /** Die Zeile selbst öffnet den Chat: Titel und Datum sind dann ein Knopf (Liste in einer Ansicht; im Dialog wählt Obsidian die Zeile). */
+  onOpen?: (entry: ChatArchiveEntry) => void;
   /** Zusätzliche Zeilenaktionen (Auftrags-Verlauf), vor Export und Löschen. */
   extra?: readonly { id: string; icon: string; label: string; run: (entry: ChatArchiveEntry) => void }[];
 }
@@ -88,14 +90,23 @@ export interface ArchiveRowContext {
 /** Eine Zeile: Titel, darunter Datum und Modell, rechts die zwei Symbole. Ein Klick auf ein Symbol ruft nur seine Aktion und hält die Wahl der Zeile an. */
 export function drawArchiveRow(el: HTMLElement, entry: ChatArchiveEntry, ctx: ArchiveRowContext): void {
   el.addClass("okit-chat-archive-row");
-  const text = el.createDiv({ cls: "okit-chat-archive-text" });
-  text.createDiv({ cls: "okit-chat-archive-title", text: entry.title });
-  text.createDiv({ cls: "okit-chat-archive-date", text: withModelName(formatArchiveDate(entry.updated, ctx.now, ctx.lang, ctx.strings), entry.model) });
+  const onOpen = ctx.onOpen;
+  const text = onOpen === undefined
+    ? el.createDiv({ cls: "okit-chat-archive-text" })
+    : el.createEl("button", { cls: "okit-chat-archive-text okit-chat-archive-open", attr: { type: "button" } });
+  if (onOpen !== undefined) text.addEventListener("click", () => { onOpen(entry); });
+  // Im Knopf stehen Spans (ein Knopf enthält keine Blöcke); die Spalte macht das CSS.
+  const line = (cls: string, value: string): void => { if (onOpen === undefined) text.createDiv({ cls, text: value }); else text.createSpan({ cls, text: value }); };
+  line("okit-chat-archive-title", entry.title);
+  line("okit-chat-archive-date", withModelName(formatArchiveDate(entry.updated, ctx.now, ctx.lang, ctx.strings), entry.model));
   const actions = el.createDiv({ cls: "okit-chat-archive-actions" });
-  const action = (cls: string, icon: string, label: string, run: (e: ChatArchiveEntry) => void): void => {
+  const action = (cls: string, icon: string, name: string, run: (e: ChatArchiveEntry) => void): void => {
+    // In der Liste stehen die Zeilen nebeneinander in der Tab-Reihenfolge: der Knopf nennt, welchen Chat er trifft. Im Dialog nennt ihn die gewählte Zeile.
+    const label = onOpen === undefined ? name : `${name}: ${entry.title}`;
     const btn = actions.createEl("button", { cls: `clickable-icon ${cls}`, attr: { type: "button", "aria-label": label } });
     setIcon(btn, icon);
-    btn.addEventListener("click", (evt) => { evt.preventDefault(); evt.stopPropagation(); run(entry); });
+    // In der Liste bleibt die Zeile stehen: der zweite Klick eines Doppelklicks zählt nicht.
+    btn.addEventListener("click", (evt) => { evt.preventDefault(); evt.stopPropagation(); if (onOpen !== undefined && (evt as MouseEvent).detail > 1) return; run(entry); });
   };
   for (const a of ctx.extra ?? []) action(`okit-chat-archive-${a.id}`, a.icon, a.label, a.run);
   action("okit-chat-archive-export", "file-down", ctx.strings.rowExport, ctx.onExport);
@@ -131,6 +142,34 @@ const DELETE_MESSAGE: Record<ArchiveLang, string> = {
   de: "Diesen Chat löschen? Wohin er kommt, bestimmt Obsidians Einstellung „Gelöschte Dateien“.",
 };
 
+/** Sprache und Texte, wie Dialog und Liste sie benutzen. */
+export function resolveArchiveUi(strings: ChatArchiveStringsOverride | undefined): { lang: ArchiveLang; strings: ChatArchiveStrings } {
+  const lang: ArchiveLang = strings?.lang === "de" ? "de" : "en";
+  return { lang, strings: resolveChatArchiveStrings({ deleteMessage: DELETE_MESSAGE[lang], ...strings }) };
+}
+
+/** Liest einen Eintrag; ist er nicht mehr lesbar, meldet es das und liefert `null`. */
+export async function loadArchiveRecord(archive: ChatArchive, strings: ChatArchiveStrings, entry: ChatArchiveEntry): Promise<ChatRecord | null> {
+  const record = await archive.load(entry.name);
+  if (record === null) new Notice(strings.openFailed);
+  return record;
+}
+
+/** Als Notiz speichern. Der Speicher meldet einen Fehler selbst (`onError`); eine Erfolgsmeldung gibt es nur mit einem Pfad. */
+export async function exportArchiveEntry(archive: ChatArchive, strings: ChatArchiveStrings, entry: ChatArchiveEntry, render: OpenChatArchiveOptions["render"]): Promise<void> {
+  const path = await archive.exportNote(entry.name, render);
+  if (path !== null) new Notice(strings.exported(path));
+}
+
+/** Nach Rückfrage löschen. `"gone"`: der Speicher hat nichts entfernt (die Datei fehlt schon, oder er hat den Fehler selbst gemeldet). */
+export async function deleteArchiveEntry(app: App, archive: ChatArchive, strings: ChatArchiveStrings, entry: ChatArchiveEntry): Promise<"cancelled" | "removed" | "gone"> {
+  const ok = await confirmAction(app, {
+    message: strings.deleteMessage, confirmLabel: strings.deleteConfirm, cancelLabel: strings.deleteCancel, warning: true,
+  });
+  if (!ok) return "cancelled";
+  return (await archive.remove(entry.name)) ? "removed" : "gone";
+}
+
 export class ChatArchiveModal extends SuggestModal<ChatArchiveEntry> {
   private readonly strings: ChatArchiveStrings;
   private readonly lang: ArchiveLang;
@@ -140,8 +179,7 @@ export class ChatArchiveModal extends SuggestModal<ChatArchiveEntry> {
 
   constructor(app: App, private readonly archive: ChatArchive, private readonly opts: OpenChatArchiveOptions) {
     super(app);
-    this.lang = opts.strings?.lang === "de" ? "de" : "en";
-    this.strings = resolveChatArchiveStrings({ deleteMessage: DELETE_MESSAGE[this.lang], ...opts.strings });
+    ({ lang: this.lang, strings: this.strings } = resolveArchiveUi(opts.strings));
     this.clock = opts.clock ?? realClock;
     this.limit = 0;
     this.emptyStateText = this.strings.empty;
@@ -202,30 +240,22 @@ export class ChatArchiveModal extends SuggestModal<ChatArchiveEntry> {
   onChooseSuggestion(entry: ChatArchiveEntry): void { void this.pick(entry); }
 
   private async pick(entry: ChatArchiveEntry): Promise<void> {
-    const record = await this.archive.load(entry.name);
-    if (record === null) { new Notice(this.strings.openFailed); return; }
-    this.opts.onPick(record, entry);
+    const record = await loadArchiveRecord(this.archive, this.strings, entry);
+    if (record !== null) this.opts.onPick(record, entry);
   }
 
   private async runAction(action: ChatArchiveAction, entry: ChatArchiveEntry): Promise<void> {
     if (action.close === true) this.close();
-    const record = await this.archive.load(entry.name);
-    if (record === null) { new Notice(this.strings.openFailed); return; }
-    await action.run(record, entry);
+    const record = await loadArchiveRecord(this.archive, this.strings, entry);
+    if (record !== null) await action.run(record, entry);
   }
 
-  private async exportEntry(entry: ChatArchiveEntry): Promise<void> {
-    // Der Speicher meldet einen Fehler selbst (`onError`); eine Erfolgsmeldung gibt es nur mit einem Pfad.
-    const path = await this.archive.exportNote(entry.name, this.opts.render);
-    if (path !== null) new Notice(this.strings.exported(path));
+  private exportEntry(entry: ChatArchiveEntry): Promise<void> {
+    return exportArchiveEntry(this.archive, this.strings, entry, this.opts.render);
   }
 
   private async deleteEntry(entry: ChatArchiveEntry): Promise<void> {
-    const ok = await confirmAction(this.app, {
-      message: this.strings.deleteMessage, confirmLabel: this.strings.deleteConfirm, cancelLabel: this.strings.deleteCancel, warning: true,
-    });
-    if (!ok) return;
-    if (!(await this.archive.remove(entry.name))) return;
+    if ((await deleteArchiveEntry(this.app, this.archive, this.strings, entry)) !== "removed") return;
     this.cache = null;
     // So zeichnet Obsidian die Liste neu: das Eingabefeld meldet eine Eingabe, `getSuggestions` liest die Liste frisch.
     this.inputEl.dispatchEvent(new Event("input"));

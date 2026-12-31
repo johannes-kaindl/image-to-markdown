@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/obsidian/write-in-view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.174.0, src/obsidian/write-in-view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Ein Schreibzug an einer Stelle genau EINER Ansicht (Schreibmarke, Markierung), für die Zeit nach einem `await`: wartet, bis Obsidian die Notiz geladen und gesichert hat, schreibt und sichert sofort.
 // `editNote` ändert die Notiz, egal wo sie offen ist; hier zählt die Ansicht, denn eine Schreibmarke gibt es nur in ihr. Steht dort inzwischen etwas anderes, wird nichts geschrieben, auch nicht in die Datei.
 // Herkunft: `insertIntoNote` und koda-agent `edit_active_note` (Welle 50, Schreibweg).

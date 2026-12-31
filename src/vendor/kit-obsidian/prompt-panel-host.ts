@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/obsidian/prompt-panel-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.174.0, src/obsidian/prompt-panel-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Verdrahtung des Halters eines Auftrags-Fensters (K9, Welle 36): der Halter-Kern aus code-kit (`createPanelHost`, vendort aus `panel-host`) plus das, was ein Plugin im Obsidian-Raum
 // dazu braucht, wenn das Fenster zu ist: ein Eintrag in der Statusleiste und eine Meldung am Ende des Laufs. Der Kern bleibt ohne `obsidian`; hier hängt es dran.
 //
@@ -56,10 +56,12 @@ type Exec<S> = (call: HostRunCall<S>) => Promise<HostRunResult<S>>;
 function stamped<S extends PanelSession<unknown>>(exec: Exec<S>): Exec<S> {
   return async (call) => {
     let asked = false;
-    const res = await exec({ ...call, io: { ...call.io, start: () => { asked = true; call.io.start(); } } });
+    // Der Lauf darf `model` am Auftrag umsetzen (Modell für Läufe mit Bild): gestempelt wird, was er am weitergereichten Auftrag hinterlässt.
+    const sent = { ...call, io: { ...call.io, start: () => { asked = true; call.io.start(); } } };
+    const res = await exec(sent);
     if (res.ok && asked) {
       const round = activeRound(res.session.rounds);
-      if (!call.session.rounds.rounds.includes(round)) stampRoundModel(round, call.model);
+      if (!call.session.rounds.rounds.includes(round)) stampRoundModel(round, sent.model);
     }
     return res;
   };

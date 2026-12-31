@@ -1,4 +1,4 @@
-// vendored from code-kit@0.152.0, src/ts/pure/model-profiles.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.153.0, src/ts/pure/model-profiles.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Model profiles as stored data: reading them from an untrusted source and finding the one of a model. The values and their
  *  ranking live in `sampling-profiles` ({@link ModelProfile}, `resolveRequestParams`, `thinkingFor`); the profiles themselves are
  *  owned by the Obsidian plugin llm-endpoint-manager, which assigns them by model name.

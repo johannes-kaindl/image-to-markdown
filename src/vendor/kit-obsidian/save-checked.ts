@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/obsidian/save-checked.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.174.0, src/obsidian/save-checked.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** `data.json` speichern und wissen, ob es dort steht (Welle 50, SK-05).
  *
  *  `Plugin.saveData` wirft bei einem Schreibfehler nicht: Obsidian fängt ihn in `writeJson`, gibt `false` zurück, und `writePluginData` verwirft den Wert (am Programmtext von 1.16.2 gelesen).

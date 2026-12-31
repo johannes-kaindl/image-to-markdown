@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/obsidian/prompt-history.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.174.0, src/obsidian/prompt-history.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Auftrags-Verlauf der Auftrags-Fenster (Welle 50): jeder gelungene Lauf wird als `.json` im Vault abgelegt (Auftrag, Ziel, Modell, Ergebnis), ein Knopf „Verlauf“ neben „Neu“ öffnet den Dialog „Vergangene
  *  Aufträge“: Auftrag wieder ins Feld, Ergebnis als Ausgangslage einer neuen Runde, als Notiz speichern, löschen, optional „In Bibliothek übernehmen“.
  *
@@ -7,7 +7,7 @@
  *
  *  Verdrahtung: `const history = createPromptHistory({...})`; `history.step` als `deps.history` an `buildPromptPanel`; `run: history.wrapRun(run)` an `createPromptPanelHost`. Aufgezeichnet wird am Lauf, nicht am
  *  Fenster: auch ein Lauf bei geschlossenem Fenster und jedes Ziel einer Warteschlange landet im Verlauf. Läufe mit eigener Anfrage (`ctx.run` eines Hinweises) und lokale Regelrunden werden nicht aufgezeichnet.
- *  **Aufbewahrung 0 (Vorgabe) heißt aus:** nichts wird geschrieben, kein Knopf, und nichts wird gelöscht. CSS: `CHAT_ARCHIVE_CSS` und `PROMPT_HISTORY_CSS` in die `styles.css` kopieren.
+ *  **Vorgabe sind 50 Einträge, Aufbewahrung 0 heißt aus:** nichts wird geschrieben, kein Knopf, und nichts wird gelöscht. CSS: `CHAT_ARCHIVE_CSS` und `PROMPT_HISTORY_CSS` in die `styles.css` kopieren.
  *
  *  **Schwärzung (nur bekannte Schlüsselformate):** Auftrag, Ziel, Ergebnis und Zusatzdaten laufen vor dem Schreiben durch `redactText` (Schlüssel, Token, Bearer, PEM; ein Schlüssel ohne bekanntes Muster wird nicht erkannt). Auch Titel und
  *  Dateiname entstehen aus dem geschwärzten Text. Ein geschwärzter Eintrag trägt `redacted`; sein Ergebnis wird nicht zur Ausgangslage und nicht in die Bibliothek übernommen (sonst würde ein Platzhalter geschrieben).
@@ -28,8 +28,8 @@ import { runExclusive } from "../kit/run-exclusive";
 import { errorMessage } from "../kit/error-message";
 import { quietBlock } from "../kit/quiet-code";
 import { quietMarks } from "../kit/quiet-marks";
-import { stampRoundModel } from "../kit/round-model";
-import { openChatArchive, type ChatArchiveAction } from "./chat-archive-dialog";
+import { roundModel, stampRoundModel } from "../kit/round-model";
+import { openChatArchive, type ChatArchiveAction, type OpenChatArchiveOptions } from "./chat-archive-dialog";
 import { chatArchiveSettingDefinitions, type ChatArchiveSettingsOptions } from "./chat-archive-settings";
 import type { PromptHistoryEnv, PromptHistoryStep } from "./prompt-history-types";
 
@@ -142,12 +142,14 @@ export const PROMPT_HISTORY_STRINGS_DE: PromptHistoryStrings = {
   },
 };
 
-/** Die Vorgabe der Aufbewahrung: aus. */
-export const DEFAULT_PROMPT_HISTORY_KEEP = 0;
+/** Die Vorgabe der Aufbewahrung. */
+export const DEFAULT_PROMPT_HISTORY_KEEP = 50;
 
 /** Ganze Zahl von 0 bis 500; alles andere ist 0 (aus: es wird nichts geschrieben und nichts gelöscht). */
 export function clampPromptHistoryKeep(value: unknown): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) return DEFAULT_PROMPT_HISTORY_KEEP;
+  // Ohne Eintrag gilt die Vorgabe; ein kaputter Wert schaltet nie etwas ein.
+  if (value === undefined) return DEFAULT_PROMPT_HISTORY_KEEP;
+  if (typeof value !== "number" || !Number.isFinite(value)) return 0;
   return Math.min(500, Math.max(0, Math.floor(value)));
 }
 
@@ -186,8 +188,17 @@ export interface PromptHistoryOptions<R> {
    *  Schreibweg eine fremde Änderung. Ohne die Funktion fehlt dieser Stand; dann muss `toRound` den Fall ablehnen, sonst überschreibt das Übernehmen ungeprüft. */
   readTarget?: (target: Target) => Promise<string | null>;
   strings?: Partial<Omit<PromptHistoryStrings, "archive">>;
+  /** Der Wirt zeigt den Verlauf selbst, etwa im Tab „Verlauf“ (`ai-tabs`, mit `listOptions`): der Knopf neben „Neu“ ruft das statt des Dialogs. */
+  openHistory?: () => void;
   /** Standard: `new Notice`. */
   onError?: (message: string, error?: unknown) => void;
+}
+
+export interface PromptHistoryViewBinding {
+  step: PromptHistoryStep;
+  /** Die Optionen des Dialogs für eine Liste in der Ansicht. `onTaken` läuft, wenn ein Eintrag übernommen ist (Auftrag im Feld oder Ergebnis als neue Runde), der Wirt wechselt dann auf „Arbeiten“.
+   *  Solange `step` noch kein Fenster gebaut hat, geschieht beim Wählen und bei „Ergebnis verwenden“ nichts. */
+  listOptions(onTaken?: () => void): OpenChatArchiveOptions;
 }
 
 export interface PromptHistory<R> {
@@ -197,6 +208,9 @@ export interface PromptHistory<R> {
   wrapRun<S extends PanelSession<R>>(run: (call: HostRunCall<S>) => Promise<HostRunResult<S>>): (call: HostRunCall<S>) => Promise<HostRunResult<S>>;
   /** Der Speicher (für einen eigenen Befehl oder eine Aufräumfunktion). */
   archive: ChatArchive;
+  /** Für den Tab „Verlauf“, je Ansicht einmal: `const view = history.view()`; `view.step` als `deps.history` ihres Auftrags-Fensters, `chatHistoryTab(app, history.archive, view.listOptions(toWork))` als Tab.
+   *  So bedient die Liste das Fenster ihrer eigenen Ansicht, auch wenn daneben ein zweites offen ist. */
+  view(): PromptHistoryViewBinding;
   /** Zieht die Quellpfade (`pathKeys`) nach, nachdem die Datei oder der Ordner `from` nach `to` umbenannt oder verschoben wurde. Wirft nie. */
   moveSources(from: string, to: string): Promise<void>;
   /** Testnaht: wartet auf die begonnenen Ablagen. */
@@ -320,7 +334,16 @@ export function createPromptHistory<R>(opts: PromptHistoryOptions<R>): PromptHis
     return track(done);
   }
 
-  function record(instruction: string, target: Target, model: string, round: R): void {
+  /** Je Runde, ob sie vollständig im Verlauf steht. Eine geänderte Runde ist ein neues Objekt und wird neu abgelegt. */
+  /** Je Runde, was beim Ablegen bekannt war, und wo sie liegt (`save`: `null`, wenn das Ablegen scheiterte). */
+  interface Kept { instruction: string; target: Target; model: string; save: Promise<{ name: string; redacted: boolean } | null> }
+  const stored = new WeakMap<object, Kept>();
+  const remember = (round: R, kept: Kept): void => {
+    if (typeof round === "object" && round !== null) stored.set(round, kept);
+  };
+  const storedOf = (round: R): Kept | undefined => (typeof round === "object" && round !== null ? stored.get(round) : undefined);
+
+  function record(instruction: string, target: Target, model: string, round: R): Kept["save"] {
     let redacted = false;
     const scrub = (s: string): string => {
       const out = redactText(s);
@@ -332,22 +355,49 @@ export function createPromptHistory<R>(opts: PromptHistoryOptions<R>): PromptHis
     const cleanTarget = label === null ? null : scrub(label);
     const text = scrub(opts.roundText(round));
     let data: JsonValue | null = opts.roundData?.(round) ?? null;
-    // Zusatzdaten werden nicht stückweise geschwärzt: ein Treffer wirft sie ganz weg. Geprüft wird Wert für Wert, nicht am JSON-Text (dort klebt ein `\n` als Buchstabe vor dem Schlüssel).
     if (data !== null && redactFields(data, { text: SECRET_REDACT_RULES }).redacted.length > 0) { data = null; redacted = true; }
-    // Eine spätere Umbenennung darf nicht vor diesem Ablegen laufen.
+    // Eine Umbenennung nach diesem Eintrag läuft als eigener Lauf dahinter: in einem gesammelten davor fände sie ihn nicht.
     moves = null;
-    void track(archive.save({
-      // NFC: `normalizePath` legt NFC ab; ein zerlegter Titel fände den belegten Namen nicht und überschriebe ihn.
-      // Ohne Auftragstext (freiwilliger Zusatz) unterscheidet nur das Ziel die Einträge.
+    const done = track(archive.save({
       title: (cleanInstruction.trim() === "" ? (cleanTarget ?? "") : cleanInstruction).normalize("NFC"),
       model: model === "" ? null : model,
       thinking: null,
       payloadType: PROMPT_HISTORY_PAYLOAD,
       payload: { instruction: cleanInstruction, target: cleanTarget, text, data, redacted },
-    }));
+    })).then((saved) => (saved === null ? null : { name: saved.name, redacted }), () => null);
+    remember(round, { instruction, target, model, save: done });
+    return done;
   }
 
-  function actions(env: PromptHistoryEnv): ChatArchiveAction[] {
+  /** Vor „Neu“: was nicht (mehr) im Ordner liegt, wird abgelegt, auch ein ausgedünnter oder gelöschter Eintrag; danach entscheidet die Liste des Ordners, nicht die Erinnerung an ein gelungenes Ablegen. */
+  async function secure(session: PanelSession<R>): Promise<boolean> {
+    const rounds = session.rounds.rounds;
+    if (!archive.enabled() || rounds.length > clampPromptHistoryKeep(opts.keep())) return false;
+    const listed = async (): Promise<Set<string>> => new Set((await archive.list()).entries.map((e) => e.name));
+    try {
+      // Zweimal: ein nachgelegter Eintrag kann beim Ausdünnen eine andere Runde dieser Sitzung verdrängen.
+      for (let pass = 0; pass < 2; pass++) {
+        const present = await listed();
+        for (const round of rounds) {
+          const kept = storedOf(round);
+          const saved = await kept?.save;
+          if (saved && present.has(saved.name)) continue;
+          if (!(await record(kept?.instruction ?? "", kept?.target ?? session.target, kept?.model ?? roundModel(round) ?? "", round))) return false;
+        }
+      }
+      const present = await listed();
+      for (const round of rounds) {
+        const saved = await storedOf(round)?.save;
+        if (!saved || saved.redacted || !present.has(saved.name)) return false;
+      }
+    } catch (e) {
+      onError(st.archive.saveFailed ?? "", e);
+      return false;
+    }
+    return true;
+  }
+
+  function actions(env: PromptHistoryEnv, onTaken?: () => void): ChatArchiveAction[] {
     const out: ChatArchiveAction[] = [];
     const usable = (r: ChatRecord): PromptHistoryEntry | null => {
       const entry = parseEntry(r);
@@ -359,7 +409,7 @@ export function createPromptHistory<R>(opts: PromptHistoryOptions<R>): PromptHis
     if (toRound !== undefined) {
       out.push({
         id: "use-result", icon: "corner-down-left", label: st.useResult, close: true,
-        run: async (r) => {
+        run: async (r, source) => {
           const entry = usable(r);
           if (entry === null) return;
           let session = env.session() as PanelSession<R>;
@@ -376,7 +426,10 @@ export function createPromptHistory<R>(opts: PromptHistoryOptions<R>): PromptHis
           try { round = toRound(entry, session); } catch (e) { onError(st.useResultFailed(errorMessage(e)), e); return; }
           if (round === null) { new Notice(st.noResult); return; }
           stampRoundModel(round, entry.model);
-          if (!env.setSession({ ...session, rounds: pushRound(session.rounds, round) })) new Notice(st.busy);
+          // Sie stammt aus dem Verlauf: „Neu“ legt sie nicht ein zweites Mal ab.
+          remember(round, { instruction: entry.instruction, target: session.target, model: entry.model ?? "", save: Promise.resolve({ name: source.name, redacted: false }) });
+          if (env.setSession({ ...session, rounds: pushRound(session.rounds, round) })) onTaken?.();
+          else new Notice(st.busy);
         },
       });
     }
@@ -394,38 +447,74 @@ export function createPromptHistory<R>(opts: PromptHistoryOptions<R>): PromptHis
     return out;
   }
 
+  function dialogOptions(env: PromptHistoryEnv, onTaken?: () => void): OpenChatArchiveOptions {
+    return {
+      strings: dialogStrings,
+      actions: actions(env, onTaken),
+      render: (r) => {
+        const e = parseEntry(r);
+        // Am fertigen Text, nicht je Teil: die Notiz ist neu, und ihr Rohtext trägt Auftrag und Antwort.
+        return e === null ? null : quietMarks(`## ${st.archive.exportQuestion ?? ""}\n\n${instructionInNote(e.instruction)}\n\n## ${st.archive.exportAnswer ?? ""}\n\n${fenced(e.text)}\n`);
+      },
+      onPick: (r) => {
+        const entry = parseEntry(r);
+        if (entry === null) { new Notice(st.noResult); return; }
+        env.takeInstruction(entry.instruction);
+        if (entry.redacted) new Notice(st.redactedPick);
+        onTaken?.();
+      },
+    };
+  }
+
   const step: PromptHistoryStep = (parent, env) => {
     const button = parent.createEl("button", { cls: "clickable-icon okit-prompt-history", attr: { type: "button", "aria-label": st.button } });
     setIcon(button, "history");
     const open = (): boolean => {
       if (!archive.enabled()) return false;
-      openChatArchive(env.app, archive, {
-        strings: dialogStrings,
-        actions: actions(env),
-        render: (r) => {
-          const e = parseEntry(r);
-          // Am fertigen Text, nicht je Teil: die Notiz ist neu, und ihr Rohtext trägt Auftrag und Antwort.
-          return e === null ? null : quietMarks(`## ${st.archive.exportQuestion ?? ""}\n\n${instructionInNote(e.instruction)}\n\n## ${st.archive.exportAnswer ?? ""}\n\n${fenced(e.text)}\n`);
-        },
-        onPick: (r) => {
-          const entry = parseEntry(r);
-          if (entry === null) { new Notice(st.noResult); return; }
-          env.takeInstruction(entry.instruction);
-          if (entry.redacted) new Notice(st.redactedPick);
-        },
-      });
+      if (opts.openHistory !== undefined) opts.openHistory();
+      else openChatArchive(env.app, archive, dialogOptions(env));
       return true;
     };
     button.addEventListener("click", () => { open(); });
     return {
       render: () => { button.toggleClass("is-hidden", !archive.enabled()); },
       open,
+      secure: (session) => secure(session as PanelSession<R>),
     };
   };
+
+  function view(): PromptHistoryViewBinding {
+    /** Das Auftrags-Fenster dieser Ansicht; ein Neuaufbau ruft `step` wieder. */
+    let live: PromptHistoryEnv | null = null;
+    const panel = (): PromptHistoryEnv => {
+      if (live === null) throw new Error("prompt history: no prompt panel built yet");
+      return live;
+    };
+    const listEnv: PromptHistoryEnv = {
+      app: opts.app,
+      lang: opts.lang,
+      session: () => panel().session(),
+      setSession: (next) => live?.setSession(next) ?? false,
+      setStatus: (phase, text) => { live?.setStatus(phase, text); },
+      takeInstruction: (text) => { live?.takeInstruction(text); },
+    };
+    return {
+      step: (parent, env) => { live = env; return step(parent, env); },
+      listOptions: (onTaken) => {
+        const options = dialogOptions(listEnv, onTaken);
+        return {
+          ...options,
+          onPick: (r, entry) => { if (live !== null) options.onPick(r, entry); },
+          actions: (options.actions ?? []).map((a) => (a.id !== "use-result" ? a : { ...a, run: async (r: ChatRecord, entry: Parameters<ChatArchiveAction["run"]>[1]) => { if (live !== null) await a.run(r, entry); } })),
+        };
+      },
+    };
+  }
 
   return {
     step,
     archive,
+    view,
     moveSources,
     wrapRun: (run) => async (call) => {
       const result = await run(call);
@@ -434,7 +523,7 @@ export function createPromptHistory<R>(opts: PromptHistoryOptions<R>): PromptHis
           const after = result.session.rounds;
           const round = after.rounds[after.active];
           // Nur eine neue Runde ist ein Ergebnis dieses Laufs.
-          if (round !== undefined && !call.session.rounds.rounds.includes(round)) record(call.instruction, call.queued?.target ?? call.session.target, call.model, round);
+          if (round !== undefined && !call.session.rounds.rounds.includes(round)) void record(call.instruction, call.queued?.target ?? call.session.target, call.model, round);
         } catch (e) {
           onError(st.archive.saveFailed ?? "", e);
         }

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/apps/image-to-markdown/obsidian/desk.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.174.0, src/apps/image-to-markdown/obsidian/desk.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Der Ablauf hinter dem Auftrags-Fenster: eine Sitzung (`../core/session`) im Halter des Kits, Karten nacheinander über seine Warteschlange (E5/E6), Nachbessern, Schreibwege. Kein DOM: die Ansicht
 // (`./view`) zeichnet nur. Der Desk lebt so lange wie das Plugin; Lauf, Karten und Runden überleben deshalb das Schließen des Fensters.
 //
@@ -187,7 +187,9 @@ export class ImgDesk {
   }
 
   private watch(started: boolean): boolean {
-    if (started) void this.panelHost.settled().then(() => this.afterRun());
+    if (!started) return started;
+    const chosenAtStart = this.deps.getModel();
+    void this.panelHost.settled().then(() => this.afterRun(chosenAtStart));
     return started;
   }
 
@@ -422,15 +424,16 @@ export class ImgDesk {
     }
   }
 
-  /** Nach dem Ende eines Laufs (der ganzen Warteschlange): das real verwendete Modell nachziehen. Bei einer konkreten Wahl folgt sie dem Server (LM Studio ignoriert das model-Feld); „Automatisch“ bleibt. */
-  private async afterRun(): Promise<void> {
+  /** Nach dem Ende eines Laufs (der ganzen Warteschlange): das real verwendete Modell nachziehen. Bei einer konkreten Wahl folgt sie dem Server (LM Studio ignoriert das model-Feld); „Automatisch“ bleibt.
+   *  Eine seit dem Start geänderte Wahl (von Hand oder aus neu eingelesenen Einstellungen) ist jünger als der Lauf und bleibt stehen. */
+  private async afterRun(chosenAtStart: string): Promise<void> {
     if (this.disposed || this.panelHost.running()) return;
     this.dropForeign();
     const actual = this.lastModel;
     this.lastModel = "";
     const chosen = this.deps.getModel();
     if (actual && chosen === "") this.modelNote = t("view.modelRan", actual);
-    else if (actual && actual !== chosen) {
+    else if (actual && actual !== chosen && chosen === chosenAtStart) {
       try {
         await this.deps.llm.setModel(actual);
         if (this.deps.getModel() === actual) this.modelNote = t("view.modelChanged", actual);

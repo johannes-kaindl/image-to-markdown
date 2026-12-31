@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/obsidian/prompt-panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.174.0, src/obsidian/prompt-panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Rahmen der Auftrags-Fenster (K9, Welle 36): zeichnet die acht Stationen eines Fensters, das einen Auftrag an ein Modell gibt, das Ergebnis zeigt und es auf Knopfdruck schreibt.
 // Herkunft: svg-studio@0.1.4 `src/obsidian/panel/shell.ts` (`buildPanelShell`, 628 Zeilen), verschoben und auf den Halter umgebaut; die Tests stammen aus `tests/obsidian/panel-shell.test.ts`
 // (17 Tests, von happy-dom auf das Fake-DOM des Kits umgeschrieben). Spec: Cockpit `_SDD/2026-11-15-auftrags-fenster-rahmen-design`, Plan `…-plan-etappe-1-3`.
@@ -918,11 +918,22 @@ export function buildPromptPanel<R, S extends PanelSession<R>>(root: HTMLElement
     host.discard();
   }
 
+  let newPending = false;
+  /** „Neu“ fragt nur, wenn der Verlauf die Runden nicht übernimmt (aus, zu klein oder Ablegen gescheitert). */
   async function startNew(): Promise<void> {
-    if (host.busy()) return;
-    if (!(await confirmDiscard(st.discardConfirm))) return;
-    // Der stehengebliebene Auftrag gehört zur alten Sitzung: Feld und Entwurf leeren (der Halter tut es nicht). Getipptes bleibt wie bisher.
-    const stale = holdsSent();
+    if (host.busy() || newPending) return;
+    newPending = true;
+    try { await freshSession(); } finally { newPending = false; }
+  }
+  async function freshSession(): Promise<void> {
+    const before = session();
+    const secured = roundCount() > 0 && history !== undefined && (await history.secure(before));
+    // Während des Ablegens ging das Fenster zu, kam eine Runde dazu oder wechselte die Sitzung: dann nichts leeren.
+    if (destroyed || host.busy() || session().rounds !== before.rounds) return;
+    if (!secured && !(await confirmDiscard(st.discardConfirm))) return;
+    // Der stehengebliebene Auftrag gehört zur alten Sitzung: Feld und Entwurf leeren (der Halter tut es nicht). Getipptes bleibt wie bisher, ebenso ein
+    // Auftrag ohne Ergebnis: der Verlauf kennt ihn nicht.
+    const stale = holdsSent() && answered === sent;
     if (!host.startNew()) return;
     images?.clear();
     if (stale) {

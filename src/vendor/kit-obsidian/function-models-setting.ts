@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/obsidian/function-models-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.174.0, src/obsidian/function-models-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /* Die zugeklappte Gruppe „Modell je Funktion“. Das Kit zeichnet nur Rahmen und Zeilen; die Modellwahl jeder Zeile (Liste,
  * Rückfall „wie Plugin“) zeichnet der Aufrufer in `render`, die Wahl selbst liegt in `LlmSettings.functions`
  * (`pure/llm-settings`). Ein Plugin mit nur einer Funktion bekommt nichts: dort ist die Wahl des Plugins schon die je Funktion. */
@@ -112,14 +112,15 @@ export function renderFunctionModelPicker(setting: Setting, opts: FunctionModelP
   const current = (key: string | undefined, reachable: boolean): string =>
     (key === undefined && !reachable ? functionChoice(choices.get(), opts.id).model?.trim() ?? "" : functionModelAt(choices.get(), opts.id, key));
   let drawnKey: string | undefined;
-  const show = (choice: ModelChoice, key: string | undefined): void => {
+  const show = (choice: ModelChoice, key: string | undefined, noEndpoint = false): void => {
     setting.controlEl.empty();
-    setting.setDesc(opts.desc ?? "");
+    // Ohne Endpunkt bleibt die Beschreibung stehen und nennt den Grund dazu: „nicht erreichbar“ träfe nicht, wenn für diese Funktion gar keiner da ist.
+    setting.setDesc([opts.desc, noEndpoint ? texts.noFunctionEndpoint : ""].filter(Boolean).join(" "));
     renderModelPicker({
       setting,
       choice: { ...choice, options: choice.options.map((o) => (o.value === "" ? { ...o, label: opts.emptyLabel } : o)) },
       ariaLabel: opts.name, placeholder: opts.emptyLabel,
-      hint: st.modelHint(choice.hintKey), savedSuffix: `(${st.savedSuffix})`, refreshTooltip: st.refreshModels,
+      hint: noEndpoint ? "" : st.modelHint(choice.hintKey), savedSuffix: `(${st.savedSuffix})`, refreshTooltip: st.refreshModels,
       onPick: (picked) => {
         const model = picked.trim();
         if (model === functionModelAt(choices.get(), opts.id, key)) return;
@@ -137,7 +138,7 @@ export function renderFunctionModelPicker(setting: Setting, opts: FunctionModelP
     const list = await llm.models(args).catch((): ModelListResult => ({ models: [], reachable: false }));
     if (drawing.get(setting)?.turn !== turn) return;
     drawnKey = llm.endpointKey();
-    show(resolveModelChoice({ ...list, current: current(drawnKey, list.reachable), allowEmpty: true }), drawnKey);
+    show(resolveModelChoice({ ...list, current: current(drawnKey, list.reachable), allowEmpty: true }), drawnKey, !list.reachable && drawnKey === undefined);
   };
 
   drawing.get(setting)?.release();
